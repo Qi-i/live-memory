@@ -328,6 +328,23 @@
 
 .v3-collection{box-shadow:none;background:var(--v3-card-bg);border-color:var(--v3-card-border)}
 .v3-collection>header>span{display:none}
+.v3-tour-collection{display:grid;gap:18px}
+.v3-tour-artist{display:grid;gap:10px;min-width:0}
+.v3-tour-artist-heading,.v3-tour-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.v3-tour-artist-heading h3{margin:0;font-size:21px;letter-spacing:0}
+.v3-tour-artist-heading small,.v3-tour-heading small{font-size:12px;color:var(--v3-muted)}
+.v3-tour-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px;align-items:start}
+.v3-tour-grid>article{border:1px solid var(--v3-card-border);border-radius:12px;padding:12px;min-width:0;background:var(--v3-card-bg)}
+.v3-tour-heading h4{margin:0 0 4px;font-size:16px;overflow-wrap:anywhere}
+.v3-tour-heading button,.v3-tour-artist-heading button{border:1px solid var(--v3-card-border);border-radius:8px;padding:7px 10px;min-height:36px;color:var(--v3-accent);background:var(--v3-accent-tint);font:inherit;font-size:13px;cursor:pointer}
+.v3-tour-poster-strip{display:flex;gap:8px;overflow-x:auto;padding:10px 0 4px;scroll-snap-type:x proximity}
+.v3-tour-poster-strip>button{flex:0 0 clamp(86px,9vw,132px);min-width:0;display:grid;align-content:start;gap:4px;text-align:left;border:0;background:transparent;color:var(--v3-ink);padding:0;font:inherit;cursor:pointer;scroll-snap-align:start}
+.v3-tour-poster-strip>button>span{font-size:13px;font-weight:600}
+.v3-tour-poster-strip>button>small{font-size:11px;color:var(--v3-muted)}
+.v3-tour-corrections{font-size:12px;color:var(--v3-muted);margin-top:8px;border-top:1px solid var(--v3-card-border);padding-top:8px}
+.v3-tour-corrections summary{cursor:pointer}
+.v3-tour-corrections button{display:block;text-align:left;min-height:32px;border:0;background:transparent;color:var(--v3-accent);font:inherit;cursor:pointer}
+.is-presentation :is(.v3-tour-artist-heading button,.v3-tour-heading button,.v3-tour-corrections){display:none}
 .v3-memory-journal-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:14px;align-items:start}
 .v3-memory-journal-grid>article{display:grid;grid-template-columns:minmax(84px,30%) minmax(0,1fr);gap:14px;padding:14px;background:#fcfaf4;border:1px solid #e5dfd1;border-radius:12px;color:#29382e}
 .v3-memory-journal-grid>article>div{min-width:0;display:grid;gap:7px}

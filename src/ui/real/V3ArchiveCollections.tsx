@@ -5,9 +5,10 @@ import {categoryLabels,primaryMedia,statusLabels,effectiveStatus} from "../../do
 import {useCachedMediaSrc} from "../../mediaCache";
 import {AdaptivePoster} from "./AdaptivePoster";
 import {groupByCity,groupByArtist,summarizeRecordedPrices,groupCalendarDays} from "./collectionMetrics";
+import {groupConcertThemes} from "../../core/application/concertThemes";
 
-export type CollectionMode="画报"|"票夹"|"票根"|"日历"|"城市/场馆"|"票价"|"汇总"|"回忆"|"行程";
-export const collectionModes:CollectionMode[]=["画报","票夹","票根","日历","城市/场馆","票价","汇总","回忆","行程"];
+export type CollectionMode="画报"|"票夹"|"票根"|"日历"|"城市/场馆"|"票价"|"汇总"|"回忆"|"行程"|"巡演主题";
+export const collectionModes:CollectionMode[]=["画报","票夹","票根","日历","城市/场馆","票价","汇总","回忆","行程","巡演主题"];
 
 interface Props {
   mode:CollectionMode;
@@ -15,6 +16,7 @@ interface Props {
   onOpen:(id:string)=>void;
   onEdit?:(record:EventRecord)=>void;
   onShare:(record:EventRecord)=>void;
+  onShareGroup?:(records:EventRecord[],title:string)=>void;
 }
 
 /** Native V3 experiences own their layout; the old V2 archive is not mounted. */
@@ -268,7 +270,28 @@ function Itinerary({records,onOpen}:Pick<Props,"records"|"onOpen">){
     })}</div>
   </section>;
 }
-export function V3ArchiveCollections({mode,records,onOpen,onEdit,onShare}:Props){
+function TourThemes({records,onOpen,onEdit,onShareGroup}:Omit<Props,"mode"|"onShare">){
+  const groups=useMemo(()=>groupConcertThemes(records),[records]);
+  const [artist,setArtist]=useState("");
+  const selected=groups.find(g=>g.artist===artist);
+  const shown=selected?[selected]:groups;
+  return <section className="v3-collection v3-tour-collection" aria-label="巡演主题视图">
+    <header><h2>巡演主题收藏</h2><p>按艺人、巡演主题归档 · 人工标签优先，无法确认的主题独立保留</p></header>
+    <label className="v3-collection-local-filter">艺人<select aria-label="巡演艺人" value={selected?.artist||""} onChange={e=>setArtist(e.target.value)}><option value="">全部艺人</option>{groups.map(g=><option key={g.artist}>{g.artist}</option>)}</select></label>
+    {!groups.length&&<p className="v3-collection-empty">暂无已填写艺人的演唱会档案</p>}
+    {shown.map(group=><section className="v3-tour-artist" key={group.artist}>
+      <div className="v3-tour-artist-heading"><div><h3>{group.artist}</h3><small>{group.records.length} 场 · {group.themes.filter(g=>g.key!=="unknown").length} 个已识别主题</small></div>
+        {onShareGroup&&<button type="button" onClick={()=>onShareGroup(group.records,group.artist+" · 我的现场")}>分享歌手全部场次</button>}</div>
+      <div className="v3-tour-grid">{group.themes.map(theme=><article key={theme.key}>
+        <div className="v3-tour-heading"><div><h4>{theme.name}</h4><small>{theme.records.length} 场 · {new Set(theme.records.map(r=>r.city).filter(Boolean)).size} 座城市 · {theme.key==="unknown"?"待核对":theme.sources.has("manual")?"含人工标注":"自动识别"}</small></div>
+          {onShareGroup&&<button type="button" onClick={()=>onShareGroup(theme.records,group.artist+" · "+theme.name)}>分享主题</button>}</div>
+        <div className="v3-tour-poster-strip">{theme.records.map(r=><button type="button" key={r.id} onClick={()=>onOpen(r.id)} aria-label={"查看 "+r.title}><Artwork record={r}/><span>{r.city||"城市待补"}</span><small>{r.date||"日期待补"}</small></button>)}</div>
+        {onEdit&&<details className="v3-tour-corrections"><summary>核对主题 · 编辑标签</summary><p>在演出标签中填写「主题：巡演名称」，替换旧主题标签。不会修改原始标题。</p>{theme.records.map(r=><button type="button" key={r.id} onClick={()=>onEdit(r)}>{r.city} · {r.date} · 编辑</button>)}</details>}
+      </article>)}</div>
+    </section>)}
+  </section>;
+}
+export function V3ArchiveCollections({mode,records,onOpen,onEdit,onShare,onShareGroup}:Props){
   const [presentation,setPresentation]=useState(false);
   useEffect(()=>{
     if(!presentation)return;
@@ -287,6 +310,7 @@ export function V3ArchiveCollections({mode,records,onOpen,onEdit,onShare}:Props)
     mode==="票价"?<Costs records={records} onOpen={onOpen}/>:
     mode==="回忆"?<Memories {...props}/>:
     mode==="行程"?<Itinerary records={records} onOpen={onOpen}/>:
+    mode==="巡演主题"?<TourThemes records={records} onOpen={onOpen} onEdit={onEdit} onShareGroup={onShareGroup}/>:
     <Summary records={records} onOpen={onOpen}/>;
   return <div className={`v3-collection-presentation${presentation?" is-presentation":""}`}>
     <div className="v3-collection-presentation-tools">

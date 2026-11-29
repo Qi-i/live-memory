@@ -38,7 +38,7 @@ type Page = "档案" | "统计" | "城市" | "数据";
 type Mode = "海报"|"时间线"|"列表"|CollectionMode;
 const navigation: Array<Exclude<Page,"数据">> = ["档案", "统计", "城市"];
 const archiveModes:Mode[]=["海报","时间线","列表"];
-const viewGroups=[{label:"收藏",items:[["海报",Images],["画报",Sparkles],["票夹",Wallet],["票根",Ticket],["回忆",BookOpen]]},{label:"浏览",items:[["时间线",Clock3],["日历",CalendarDays],["城市/场馆",MapPin],["行程",CalendarCheck],["列表",List]]},{label:"分析",items:[["票价",CircleDollarSign],["汇总",ChartBar]]}] as const;
+const viewGroups=[{label:"收藏",items:[["海报",Images],["画报",Sparkles],["票夹",Wallet],["票根",Ticket],["回忆",BookOpen],["巡演主题",Ticket]]},{label:"浏览",items:[["时间线",Clock3],["日历",CalendarDays],["城市/场馆",MapPin],["行程",CalendarCheck],["列表",List]]},{label:"分析",items:[["票价",CircleDollarSign],["汇总",ChartBar]]}] as const;
 const viewPreferenceKey="live-memory-v3-archive-view";
 const autoSyncPreferenceKey="live-memory-v3-auto-sync";
 function readAutoSyncPreference(){
@@ -270,6 +270,7 @@ export function V3RealWorkspace() {
   const [selectedId,setSelectedId]=useState<string|null>(null);
   const [sharing,setSharing]=useState(false);
   const [shareRecord,setShareRecord]=useState<EventRecord|null>(null);
+  const [shareGroup,setShareGroup]=useState<{scope:string;ids:string[];title:string}|null>(null);
   const [zoomMedia,setZoomMedia]=useState<MediaAsset|null>(null);
   const [deleteCandidate,setDeleteCandidate]=useState<EventRecord|null>(null);
   const [importOpen,setImportOpen]=useState(false);
@@ -417,6 +418,7 @@ export function V3RealWorkspace() {
     setDeleteCandidate(null);
     setImportOpen(false);
     setSharing(false);
+    setShareGroup(null);
     setPosters([]);
     setSnapshot({scope,records:[],error:"",busy:true});
     if (!validScope) {
@@ -848,7 +850,7 @@ export function V3RealWorkspace() {
           {canEditLocal?"新增本机演出":"新增演出"}</button>}
         {canEditAccount && <button className="v3-real-sync-trigger" type="button" onClick={()=>void safeSync()} disabled={syncBusy||snapshot.busy}>
           {syncBusy?"安全检查与同步中…":"安全同步"}</button>}
-        <button type="button" onClick={()=>{setShareRecord(null);setSharing(true);}}
+        <button type="button" onClick={()=>{setShareRecord(null);setShareGroup(null);setSharing(true);}}
           disabled={!records.length}>制作分享图</button>
         {canEdit && <button type="button" onClick={()=>setImportOpen(true)}
           disabled={snapshot.busy||syncBusy||restoreBusy}>批量导入</button>}
@@ -913,13 +915,13 @@ export function V3RealWorkspace() {
       : zoomMedia
         ? <ImageZoom media={zoomMedia} onClose={()=>setZoomMedia(null)}/>
       : sharing
-      ? <ShareStudio experience="v3" records={shareRecord?[shareRecord]:(page==="档案"?active:records)} format={shareFormat} setFormat={setShareFormat}
+      ? <ShareStudio key={actualScope+":"+(shareGroup?.title||"archive")} experience="v3" initialHeadline={shareGroup?.scope===actualScope?shareGroup.title:undefined} records={shareGroup?records.filter(r=>shareGroup.scope===actualScope&&shareGroup.ids.includes(r.id)):shareRecord?records.filter(r=>r.id===shareRecord.id):(page==="档案"?active:records)} format={shareFormat} setFormat={setShareFormat}
           mapSettings={readSettings().map}
           onOpenMapSettings={()=>{
             setSharing(false);
             setMapEditor({scope:actualScope,map:readSettings().map});
           }}
-          onClose={()=>{setSharing(false);setShareRecord(null);}}/>
+          onClose={()=>{setSharing(false);setShareRecord(null);setShareGroup(null);}}/>
       : editing && editing.scope===actualScope && canEdit
       ? <RecordEditor record={editing.draft} cloudMediaSyncEnabled={false}
           onCancel={()=>setEditing(null)} onSave={saveLocalDraft}/>
@@ -928,7 +930,7 @@ export function V3RealWorkspace() {
             onEdit={canEdit?startEdit:undefined}
             onDuplicate={canEdit?requestDuplicate:undefined}
             onTrash={canEdit?setDeleteCandidate:undefined}
-            onShare={record=>{setShareRecord(record);setSelectedId(null);setSharing(true);}}
+            onShare={record=>{setShareGroup(null);setShareRecord(record);setSelectedId(null);setSharing(true);}}
             onZoom={setZoomMedia}/>
         : undefined}
   >
@@ -1013,7 +1015,8 @@ export function V3RealWorkspace() {
           <V3ArchiveCollections mode={mode as CollectionMode} records={active}
             onOpen={setSelectedId}
             onEdit={canEdit?startEdit:undefined}
-            onShare={record=>{setShareRecord(record);setSelectedId(null);setSharing(true);}}/>:
+            onShare={record=>{setShareGroup(null);setShareRecord(record);setSelectedId(null);setSharing(true);}}
+            onShareGroup={(rows,title)=>{setShareRecord(null);setShareGroup({scope:actualScope,ids:rows.map(r=>r.id),title});setSelectedId(null);setSharing(true);}}/>:
                 mode==="海报"?<section className="v3-real-panel v3-real-gallery-panel" aria-label="全部演出">
           <div className="v3-real-poster-grid" data-poster-size={posterSize}>
             {active.map(record=><PosterCard key={record.id} record={record}

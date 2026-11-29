@@ -1,0 +1,32 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import ts from "typescript";
+const source=readFileSync(new URL("../src/core/application/concertThemes.ts",import.meta.url),"utf8");
+const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+const {identifyConcertTheme,groupConcertThemes}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+const record=(id,artist,title,extras={})=>({id,category:"concert",artists:[artist],title,tags:[],city:"北京",venue:"体育馆",date:"2026-01-01",...extras});
+const rows=[
+ record("1","周深","周深9.29赫兹巡回演唱会"),
+ record("2","周深","周深 ９．２９Ｈｚ 郑州站",{city:"郑州"}),
+ record("3","周深","周深深深的巡回演唱会"),
+ record("4","薛之谦","薛之谦天外来物演唱会"),
+ record("5","薛之谦","薛之谦万兽之王演唱会"),
+ record("6","歌手甲","歌手甲《海的另一端》巡回演唱会"),
+ record("7","歌手甲","歌手甲 海的另一端 巡回演唱会"),
+ record("8","歌手甲","歌手甲 北京演唱会",{note:"天外来物",setlist:["深深的"]}),
+ record("9","歌手甲","歌手甲《别的主题》演唱会",{tags:["主题：海的另一端"]}),
+ record("10","周深","周深9.29Hz", {deletedAt:"2026-01-01"}),
+ record("11","周深","周深音乐节",{category:"festival"}),
+];
+const groups=groupConcertThemes(rows);
+const g=a=>groups.find(g=>g.artist===a);
+assert.equal(g("周深").records.length,3);
+assert.deepEqual(g("周深").themes.map(x=>[x.name,x.records.length]),[["9.29Hz",2],["深深的",1]]);
+assert.equal(g("薛之谦").themes.length,2);
+assert.equal(g("歌手甲").themes.find(t=>t.name==="海的另一端").records.length,3);
+assert.equal(g("歌手甲").themes.find(t=>t.key==="unknown").records.length,1);
+assert.equal(identifyConcertTheme(record("x","周深","周深 深深的 9.29Hz"),"周深").source,"unknown");
+assert.equal(identifyConcertTheme(record("x","周深","周深 9.29Hz",{tags:["主题：深深的"]}),"周深").name,"深深的");
+assert.equal(identifyConcertTheme(record("x","周深","周深 9.29Hz",{tags:["主题：深深的","主题：9.29Hz"]}),"周深").source,"unknown");
+assert.equal(identifyConcertTheme(record("x","歌手甲","歌手乙《海》巡演",{artists:["歌手甲","歌手乙"]}),"歌手甲").source,"unknown");
+console.log("Artist-scoped tours: aliases, explicit title extraction, overrides, ambiguous and deleted records passed");
