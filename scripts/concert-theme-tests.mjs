@@ -30,3 +30,12 @@ assert.equal(identifyConcertTheme(record("x","周深","周深 9.29Hz",{tags:["�
 assert.equal(identifyConcertTheme(record("x","周深","周深 9.29Hz",{tags:["主题：深深的","主题：9.29Hz"]}),"周深").source,"unknown");
 assert.equal(identifyConcertTheme(record("x","歌手甲","歌手乙《海》巡演",{artists:["歌手甲","歌手乙"]}),"歌手甲").source,"unknown");
 console.log("Artist-scoped tours: aliases, explicit title extraction, overrides, ambiguous and deleted records passed");
+const seed=record("seed","歌手甲","歌手甲《海的另一端》巡回演唱会");
+const short=record("short","歌手甲","海的另一端 · 郑州站",{city:"郑州"});
+const other=record("other","歌手乙","海的另一端 · 郑州站",{city:"郑州"});
+assert.equal(groupConcertThemes([short],[seed,short])[0].themes[0].name,"海的另一端");
+assert.ok(groupConcertThemes([short],[seed,short])[0].themes[0].sources.has("learned"));
+assert.equal(groupConcertThemes([other],[seed,other])[0].themes[0].key,"unknown");
+assert.equal(groupConcertThemes([short],[{...seed,deletedAt:"2026-01-01"},short])[0].themes[0].key,"unknown");
+assert.equal(groupConcertThemes([{...short,tags:["主题：未知"]}],[seed])[0].themes[0].key,"unknown");
+assert.equal(groupConcertThemes([record("conflict","周深","周深 9.29Hz 深深的")],[rows[0]])[0].themes[0].key,"unknown");

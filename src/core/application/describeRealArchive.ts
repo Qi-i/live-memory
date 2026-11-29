@@ -21,7 +21,7 @@ export function describeRealArchive(records: readonly EventRecord[], search = ""
     .filter(row => !row.deletedAt)
     .filter(row => !q || [
       row.title, row.city, row.venue, row.date, row.status, effectiveStatus(row,now), row.recordState,
-      row.note, row.seat, ...row.artists, ...row.tags, ...row.setlist,
+      row.note, row.seat, ...(Array.isArray(row.artists)?row.artists:[]), ...(Array.isArray(row.tags)?row.tags:[]), ...(Array.isArray(row.setlist)?row.setlist:[]),
     ].some(value => String(value || "").toLocaleLowerCase().includes(q)))
     .sort((a,b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
   const byCity = new Map<string,RealArchiveCity>();

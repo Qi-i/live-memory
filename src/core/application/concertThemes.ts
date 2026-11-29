@@ -1,6 +1,6 @@
 import type {EventRecord} from "../../domain";
 
-export type ConcertTheme={name:string;source:"manual"|"alias"|"title"|"unknown"};
+export type ConcertTheme={name:string;source:"manual"|"alias"|"title"|"learned"|"unknown"};
 export type ThemeGroup={key:string;name:string;records:EventRecord[];sources:Set<ConcertTheme["source"]>};
 export type ArtistCollection={artist:string;records:EventRecord[];themes:ThemeGroup[]};
 // These seed aliases come from the requested examples. They are artist-scoped,
@@ -10,10 +10,12 @@ const aliases:Record<string,readonly (readonly [string,RegExp])[]>={
   "周深":[["9.29Hz",/9[.．]29\s*(?:hz|赫[兹茲]|贺[兹茲]|赫芝)/iu],["深深的",/深深的/]],
   "薛之谦":[["天外来物",/天外来物/],["万兽之王",/万兽之王/]],
 };
-const clean=(s:string)=>s.normalize("NFKC").trim().replace(/\s+/g," ");
+// Keep normalization identical to the Dart implementation, including
+// full-width Latin letters, digits and punctuation.
+const clean=(s:string)=>s.replace(/[\u3000\uff01-\uff5e]/g,c=>c==="\u3000"?" ":String.fromCharCode(c.charCodeAt(0)-0xfee0)).trim().replace(/\s+/g," ");
 export const themeKey=(s:string)=>clean(s).toLowerCase().replace(/[\s·•・]/g,"");
 const themeTag=/^主题\s*[:：]\s*(.+)$/u;
-const generic=/^(?:演唱会|巡演|巡回演唱会|音乐会|个人演唱会|专场|现场|世界巡演|中国巡演|主题待确认|未识别|未知)$/u;
+const generic=/^(?:演唱会|巡演|巡回演唱会|音乐会|个人演唱会|专场|现场|世界巡演|中国巡演|主题待确认|未识别|未知|unknown)$/iu;
 function usable(value:string,record:EventRecord,artist:string){
   const s=clean(value);
   return s.length>=2&&s.length<=48&&!generic.test(s)&&
@@ -22,9 +24,9 @@ function usable(value:string,record:EventRecord,artist:string){
 }
 export function identifyConcertTheme(record:EventRecord,artist:string):ConcertTheme{
   // A single theme tag refers to a concert, not to each festival guest.
-  if(record.category!=="concert"||!record.artists.includes(artist))return {name:"主题待确认",source:"unknown"};
+  if(record.category!=="concert"||!record.artists.some(a=>a.trim()===artist))return {name:"主题待确认",source:"unknown"};
   const title=clean(record.title);
-  const manual=[...new Set(record.tags.map(t=>clean(t).match(themeTag)?.[1]).filter((t):t is string=>!!t).map(clean))];
+  const manual=[...new Map(record.tags.map(t=>clean(t).match(themeTag)?.[1]).filter((t):t is string=>!!t).map(t=>[themeKey(t),clean(t)])).values()];
   const ownsTheme=record.artists.length===1||title.includes(artist);
   if(!ownsTheme)return {name:"主题待确认",source:"unknown"};
   if(manual.length===1&&usable(manual[0],record,artist)){
@@ -51,7 +53,25 @@ export function identifyConcertTheme(record:EventRecord,artist:string):ConcertTh
   }
   return {name:"主题待确认",source:"unknown"};
 }
-export function groupConcertThemes(records:readonly EventRecord[]):ArtistCollection[]{
+export function confirmedThemeDraft(record:EventRecord,artist:string,value:string):EventRecord{
+  const name=clean(value);
+  if(record.category!=="concert"||record.deletedAt||record.artists.length!==1||record.artists[0].trim()!==artist||!usable(name,record,artist))
+    throw Error("请为同一位歌手的有效演唱会填写明确主题（2–48字）");
+  return {...record,tags:[...record.tags.filter(t=>!/^主题\s*[:：]/u.test(clean(t))),"主题："+name],updatedAt:new Date().toISOString()};
+}
+export function groupConcertThemes(records:readonly EventRecord[],evidence:readonly EventRecord[]=records):ArtistCollection[]{
+  const known=new Map<string,Map<string,string>>();
+  for(const r of evidence){
+    if(r.deletedAt||r.category!=="concert")continue;
+    for(const artist of new Set(r.artists.map(s=>s.trim()).filter(Boolean))){
+      const theme=identifyConcertTheme(r,artist);
+      if(theme.source==="unknown")continue;
+      const names=known.get(artist)||new Map<string,string>();
+      const key=themeKey(theme.name);
+      if(theme.source==="manual"||!names.has(key))names.set(key,theme.name);
+      known.set(artist,names);
+    }
+  }
   const groups=new Map<string,ArtistCollection>();
   for(const r of records){
     if(r.deletedAt||r.category!=="concert")continue;
@@ -59,7 +79,16 @@ export function groupConcertThemes(records:readonly EventRecord[]):ArtistCollect
       const group=groups.get(artist)||{artist,records:[],themes:[]};
       if(group.records.some(row=>row.id===r.id))continue;
       group.records.push(r);
-      const theme=identifyConcertTheme(r,artist);
+      let theme=identifyConcertTheme(r,artist);
+      // Only infer from another unambiguous title/manual tag, never from a
+      // previously learned result. Manual conflicts are never overridden.
+      if(theme.source==="unknown"&&r.artists.length===1&&!r.tags.some(t=>themeTag.test(clean(t)))&&
+        !/[《「『“"]/.test(r.title)&&(aliases[artist]||[]).filter(([,p])=>p.test(clean(r.title))).length<2){
+        const title=themeKey(r.title);
+        const hits=[...(known.get(artist)||[])].filter(([key,name])=>
+          key.length>=3&&usable(name,r,artist)&&title.includes(key));
+        if(hits.length===1)theme={name:hits[0][1],source:"learned"};
+      }
       const key=theme.source==="unknown"?"unknown":themeKey(theme.name);
       let existing=group.themes.find(g=>g.key===key);
       if(!existing){existing={key,name:theme.name,records:[],sources:new Set()};group.themes.push(existing)}
