@@ -54,7 +54,7 @@ try {
       };
     });
   },{rows:[
-    fixture("s1","北京现场 · 真实本机回归","北京","watched",{note:"合成测试备注",tags:["主题：合成巡演甲"],coordinates:{lat:39.90,lng:116.40,provider:"wgs84"}}),
+    fixture("s1","北京现场 · 真实本机回归","北京","watched",{note:"合成测试备注",seat:"隐私座位测试",price:9876,tags:["主题：合成巡演甲"],coordinates:{lat:39.90,lng:116.40,provider:"wgs84"}}),
     fixture("s2","郑州巡回演出 · 真实本机回归","郑州","planned",{tags:["主题：合成巡演乙"],date:"2099-09-27",coordinates:{lat:34.75,lng:113.62,provider:"wgs84"}}),
     fixture("s3","应该排除的软删除记录","北京","watched",{deletedAt:"2026-11-08T00:00:00.000Z"}),
   ]});
@@ -148,6 +148,10 @@ try {
   await groupCard.getByRole("button",{name:"分享主题",exact:true}).click();
   await page.locator(".share-headline-input").waitFor();
   if(await page.locator(".share-headline-input").inputValue()!=="测试艺人 · 合成巡演甲")throw Error("Incorrect scoped share title");
+  if(await page.getByRole("checkbox",{name:/允许显示票务信息/}).isChecked())throw Error("Tour share exposes private data by default");
+  if(!(await page.locator(".share-studio-summary strong").innerText()).startsWith("1"))throw Error("Scoped share contains unrelated records");
+  await page.locator(".share-preview").waitFor();
+  if((await page.locator(".share-preview").innerText()).includes("隐私座位测试"))throw Error("Private seat leaked in share preview");
   await page.keyboard.press("Escape");
   await page.locator(".share-headline-input").waitFor({state:"detached"});
   await page.getByRole("button",{name:"海报",exact:true}).click();
@@ -312,6 +316,23 @@ try {
     return JSON.stringify(all);
   });
   if(initial!==after)throw Error("Read-only browsing modified IndexedDB");
+  if(width===390||width===1690){
+    await page.getByRole("button",{name:"档案",exact:true}).first().click();
+    await selectMode("巡演主题");
+    const theme=page.locator(".v3-tour-grid>article").filter({hasText:"合成巡演甲"});
+    await theme.getByRole("button",{name:"批量确认 / 更名",exact:true}).click();
+    await theme.getByRole("textbox",{name:"批量确认主题"}).fill("合成巡演甲确认版");
+    await theme.getByRole("button",{name:"保存这些场次"}).click();
+    await page.locator(".v3-tour-heading").getByRole("heading",{name:"合成巡演甲确认版",exact:true}).waitFor();
+    const changed=await page.evaluate(async()=>{
+      const db=await new Promise((resolve,reject)=>{const request=indexedDB.open("echo-archive-v2:device-local",1);request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error)});
+      const rows=await new Promise((resolve,reject)=>{const request=db.transaction("records","readonly").objectStore("records").getAll();request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error)});
+      db.close();return rows;
+    });
+    const a=changed.find(row=>row.id==="s1"),b=changed.find(row=>row.id==="s2");
+    if(!a.tags.includes("主题：合成巡演甲确认版")||a.title!=="北京现场 · 真实本机回归"||a.price!==9876||!b.tags.includes("主题：合成巡演乙"))throw Error("Tour confirmation overwrote unrelated fields or records");
+    await page.getByRole("button",{name:"海报",exact:true}).click();
+  }
   // 36+ real rows are visible in one scroll: no pagination or 18-item limit.
   if(width===1690){
     const rows=Array.from({length:35},(_,i)=>fixture(
