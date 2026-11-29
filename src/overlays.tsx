@@ -329,7 +329,8 @@ export function RecordEditor({
           </div>
           </EditorSection>
           <EditorSection id="editor-memory" number="04" title="现场回忆" description="标签、曲目和感受属于你，日后回顾更容易找到。">
-          <EditorField className="is-wide" label="标签"><input value={draft.tags.join(" / ")} onChange={(event) => setDraft({ ...draft, tags: splitTextList(event.target.value) })} /></EditorField>
+          {draft.category==="concert"&&<EditorField className="is-wide" label="巡演主题（人工确认）"><input value={draft.tags.filter(tag=>/^主题\s*[:：]/.test(tag)).map(tag=>tag.replace(/^主题\s*[:：]\s*/,"")).join(" / ")} placeholder="留空自动识别；填写后优先使用此主题" maxLength={48} onChange={event=>setDraft({...draft,tags:[...draft.tags.filter(tag=>!/^主题\s*[:：]/.test(tag)),...(event.target.value?["主题："+event.target.value]:[])]})}/></EditorField>}
+          <EditorField className="is-wide" label="标签"><input value={draft.tags.filter(tag=>draft.category!=="concert"||!/^主题\s*[:：]/.test(tag)).join(" / ")} onChange={(event) => setDraft({ ...draft, tags: [...(draft.category==="concert"?draft.tags.filter(tag=>/^主题\s*[:：]/.test(tag)):[]),...splitTextList(event.target.value)] })} /></EditorField>
           <EditorField className="is-wide" label="曲目"><textarea value={draft.setlist.join("\n")} onChange={(event) => setDraft({ ...draft, setlist: splitTextList(event.target.value) })} /></EditorField>
           <EditorField className="is-wide" label="演出记录"><textarea value={draft.note || ""} onChange={(event) => setDraft({ ...draft, note: event.target.value })} /></EditorField>
           </EditorSection>

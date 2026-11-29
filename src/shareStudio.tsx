@@ -55,6 +55,7 @@ type ShareMapPoint = { position: [number, number]; title: string; date: string }
 
 interface ShareStudioProps {
   records: EventRecord[];
+  initialHeadline?: string;
   experience?: "v3";
   format: ShareFormat;
   setFormat: (format: ShareFormat) => void;
@@ -161,18 +162,20 @@ const palettes: Record<SharePalette, PaletteDefinition> = {
   },
 };
 
-export function ShareStudio({ records, experience, format, setFormat, mapSettings, onOpenMapSettings, onClose }: ShareStudioProps) {
+export function ShareStudio({ records, experience, initialHeadline, format, setFormat, mapSettings, onOpenMapSettings, onClose }: ShareStudioProps) {
+  const [showPrivateTicketInfo,setShowPrivateTicketInfo]=useState(!initialHeadline);
   const eligibleRecords = useMemo(
     () => records
       .filter(record => !record.deletedAt)
+      .map(record=>showPrivateTicketInfo?record:{...record,seat:undefined,price:null,publicPriceRange:undefined,companions:[],note:undefined,address:undefined,media:record.media.filter(media=>media.kind==="poster")})
       .sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt)),
-    [records],
+    [records,showPrivateTicketInfo],
   );
   const earliestDate = eligibleRecords.length ? eligibleRecords[eligibleRecords.length - 1].date : "";
   const latestDate = eligibleRecords.length ? eligibleRecords[0].date : "";
   const [layout, setLayout] = useState<ShareLayout>("wall");
   const [palette, setPalette] = useState<SharePalette>("jade");
-  const [headline, setHeadline] = useState("我的现场档案");
+  const [headline, setHeadline] = useState(initialHeadline || "我的现场档案");
   const [scope, setScope] = useState<ScopeMode>("all");
   const [itemLimit, setItemLimit] = useState<ItemLimit>("all");
   const [sortMode, setSortMode] = useState<SortMode>("date-desc");
@@ -265,7 +268,7 @@ export function ShareStudio({ records, experience, format, setFormat, mapSetting
     // Portrait collage protects poster readability with large live archives.
     setFormat("adaptive-portrait");
     setPalette("jade");
-    setHeadline("我的现场档案");
+    setHeadline(initialHeadline || "我的现场档案");
   }
 
   function selectV3TicketAlbum() {
@@ -595,6 +598,7 @@ export function ShareStudio({ records, experience, format, setFormat, mapSetting
             checked={allowMissingPosters} onChange={event=>setAllowMissingPosters(event.target.checked)}/>
             <span><b>允许海报占位色块</b><small>仅在你接受缺失海报时启用；默认拒绝不完整的 PNG。</small></span></label>}
           <label><input type="checkbox" checked={showDetails} onChange={(event) => setShowDetails(event.target.checked)} /><span><b>海报信息</b><small>在海报底部叠加日期和标题。</small></span></label>
+          {initialHeadline&&<label><input type="checkbox" checked={showPrivateTicketInfo} onChange={event=>setShowPrivateTicketInfo(event.target.checked)}/><span><b>允许显示票务信息</b><small>专题分享默认隐藏座位和金额；开启后按所选版式显示。</small></span></label>}
           <label><input type="checkbox" checked={showBrand} onChange={(event) => setShowBrand(event.target.checked)} /><span><b>品牌标识</b><small>显示 Live Memory Logo 与 GitHub 项目。</small></span></label>
           <label><input type="checkbox" checked={showStats} onChange={(event) => setShowStats(event.target.checked)} /><span><b>档案统计</b><small>显示城市数和已看场次。</small></span></label>
         </section>

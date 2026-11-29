@@ -54,8 +54,8 @@ try {
       };
     });
   },{rows:[
-    fixture("s1","北京现场 · 真实本机回归","北京","watched",{note:"合成测试备注",coordinates:{lat:39.90,lng:116.40,provider:"wgs84"}}),
-    fixture("s2","郑州巡回演出 · 真实本机回归","郑州","planned",{date:"2099-09-27",coordinates:{lat:34.75,lng:113.62,provider:"wgs84"}}),
+    fixture("s1","北京现场 · 真实本机回归","北京","watched",{note:"合成测试备注",tags:["主题：合成巡演甲"],coordinates:{lat:39.90,lng:116.40,provider:"wgs84"}}),
+    fixture("s2","郑州巡回演出 · 真实本机回归","郑州","planned",{tags:["主题：合成巡演乙"],date:"2099-09-27",coordinates:{lat:34.75,lng:113.62,provider:"wgs84"}}),
     fixture("s3","应该排除的软删除记录","北京","watched",{deletedAt:"2026-11-08T00:00:00.000Z"}),
   ]});
   await page.reload({waitUntil:"domcontentloaded"});
@@ -118,7 +118,7 @@ try {
     throw Error("Migration is not a regular destination after V3 release");
   const selectMode=async(mode)=>{
     if(await page.locator(".v3-view-library").isVisible()){
-      if(await page.locator(".v3-view-library button").count()!==12)throw Error("Desktop view library must expose all twelve layouts");
+      if(await page.locator(".v3-view-library button").count()!==13)throw Error("Desktop view library must expose all thirteen layouts");
       await page.locator(".v3-view-library").getByRole("button",{name:mode,exact:true}).click();
     }else await page.getByLabel("更多档案视图").selectOption(mode);
   };
@@ -140,6 +140,16 @@ try {
   if(await page.locator(".v3-itinerary-list>button").count()!==1)throw Error("Itinerary must not include watched records");
   await page.getByRole("button",{name:"想看 · 0",exact:true}).click();
   await page.getByText("暂无想看记录",{exact:true}).waitFor();
+  await selectMode("巡演主题");
+  const themeCards=page.locator(".v3-tour-grid>article");
+  if(await themeCards.count()!==2)throw Error("Expected two different tours under one artist");
+  const groupCard=themeCards.filter({hasText:"合成巡演甲"});
+  if(await groupCard.locator(".v3-tour-poster-strip>button").count()!==1)throw Error("Tour group leaked another theme");
+  await groupCard.getByRole("button",{name:"分享主题",exact:true}).click();
+  await page.locator(".share-headline-input").waitFor();
+  if(await page.locator(".share-headline-input").inputValue()!=="测试艺人 · 合成巡演甲")throw Error("Incorrect scoped share title");
+  await page.keyboard.press("Escape");
+  await page.locator(".share-headline-input").waitFor({state:"detached"});
   await page.getByRole("button",{name:"海报",exact:true}).click();
   const posterGeometry=await page.locator(".v3-real-poster-card").first().evaluate(card=>{
     const media=card.querySelector(".v3-real-poster-image");
