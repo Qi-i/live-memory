@@ -10,6 +10,7 @@ import type { V3SyncRuntime } from "../../infrastructure/createV3SyncRuntime";
 import { resolveMediaSource, useCachedMediaSrc } from "../../mediaCache";
 import { describeRealArchive, isWatchedRealRecord } from "../../core/application/describeRealArchive";
 import { saveRecordDraft } from "../../core/application/saveRecordDraft";
+import { confirmedThemeDraft } from "../../core/application/concertThemes";
 import { IndexedDbRecordRepository } from "../../infrastructure/indexedDb/recordRepository";
 import { RecordEditor } from "../../overlays";
 import { blankRecord } from "../../seeds";
@@ -534,6 +535,25 @@ export function V3RealWorkspace() {
     setEditing({draft:record??blankRecord(),baseline:record??null,scope:actualScope});
     setSelectedId(null);
   };
+  const confirmTourTheme=async(rows:EventRecord[],artist:string,name:string)=>{
+    const scope=actualScope;
+    if(!canEdit||currentStorageScope()!==scope)throw Error("当前档案不可编辑");
+    const drafts=rows.map(row=>confirmedThemeDraft(row,artist,name));
+    let saved=0;
+    try{
+      for(let i=0;i<rows.length;i++){
+        await requireAuthorizedWriter(scope);
+        if(currentStorageScope()!==scope)throw Error("账号已切换");
+        const result=await saveRecordDraft(new IndexedDbRecordRepository(scope),drafts[i],rows[i]);
+        if(result.status!=="saved")throw Error("有场次已被其他端编辑");
+        saved++;
+      }
+      if(currentStorageScope()===scope)setNotice("已确认 "+saved+" 场巡演主题；尚未上传云端。");
+    }catch(e){
+      if(currentStorageScope()===scope)setNotice("已保存 "+saved+" / "+rows.length+" 场，后续已停止，请重新核对。");
+      throw Error("已保存 "+saved+" / "+rows.length+" 场："+(e instanceof Error?e.message:"操作中断"));
+    }finally{if(saved&&currentStorageScope()===scope){setTransferApproval(null);setReload(n=>n+1);}}
+  };
 
   const requestDuplicate=(record:EventRecord)=>{
     if(!canEdit){setNotice("当前账号保持 V2 写入模式，V3 不会创建重复记录。");return;}
@@ -1012,7 +1032,8 @@ export function V3RealWorkspace() {
         {!active.length?<div className="v3-real-panel"><h2>{filterApplied?"没有符合条件的记录":"尚无演出档案"}</h2>
           <p>{filterApplied?"当前筛选下没有演出。":"添加演出后，即可在所有收藏、浏览与分析视图中查看。"}</p>{filterApplied?<button type="button" onClick={clearArchiveFilters}>显示全部档案</button>:canEdit&&<button type="button" onClick={()=>startEdit(null)}>添加演出</button>}</div>:
         collectionModes.includes(mode as CollectionMode)?
-          <V3ArchiveCollections mode={mode as CollectionMode} records={active}
+          <V3ArchiveCollections mode={mode as CollectionMode} records={active} themeEvidence={records}
+            onConfirmTheme={canEdit?confirmTourTheme:undefined}
             onOpen={setSelectedId}
             onEdit={canEdit?startEdit:undefined}
             onShare={record=>{setShareGroup(null);setShareRecord(record);setSelectedId(null);setSharing(true);}}
