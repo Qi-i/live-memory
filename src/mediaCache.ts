@@ -15,8 +15,8 @@ let cleanupRegistered = false;
 let mediaCacheScope = "anonymous";
 let mediaCacheEpoch = 0;
 
-function currentCacheName() {
-  return `${CACHE_PREFIX}-${hashIdentity(mediaCacheScope || "anonymous")}`;
+function currentCacheName(scope = mediaCacheScope) {
+  return `${CACHE_PREFIX}-${hashIdentity(scope || "anonymous")}`;
 }
 
 function resetObjectUrls() {
@@ -129,7 +129,13 @@ async function readCachedSource(asset: MediaAsset, identity: string, epoch: numb
     const blob = await response.blob();
     if (!blob.size || epoch !== mediaCacheEpoch) return "";
     // A visual read must verify the original just as an offline sync does.
-    if (isContentAddressed(asset)) await verifyContentAddressedBlob(asset, blob);
+    if (isContentAddressed(asset)) {
+      try { await verifyContentAddressedBlob(asset, blob); }
+      catch(error) {
+        if(epoch===mediaCacheEpoch)verifiedOfflineImages.delete(identity);
+        throw error;
+      }
+    }
     if (epoch !== mediaCacheEpoch) return "";
     const current = objectUrls.get(identity);
     if (current) return current;
@@ -163,7 +169,9 @@ export async function hasVerifiedOfflineMedia(asset: MediaAsset): Promise<boolea
     verifiedOfflineImages.delete(identity);
     return false;
   }
-  if (verifiedOfflineImages.has(identity)) return true;
+  // Another tab or an older build can replace a CacheStorage entry.
+  // Recheck content-addressed originals rather than trusting an in-memory flag.
+  if (verifiedOfflineImages.has(identity) && !isContentAddressed(asset)) return true;
   const blob = await response.blob();
   if (epoch !== mediaCacheEpoch) throw new Error("V3_OFFLINE_ACCOUNT_CHANGED");
   const mime = (blob.type && blob.type !== "application/octet-stream"
@@ -171,7 +179,8 @@ export async function hasVerifiedOfflineMedia(asset: MediaAsset): Promise<boolea
   if (!blob.size || blob.size > 32 * 1024 * 1024 ||
       !/^(image\/jpeg|image\/png|image\/webp|image\/gif|image\/avif)$/.test(mime)) return false;
   if (isContentAddressed(asset)) {
-    try { await verifyContentAddressedBlob(asset, blob); } catch { return false; }
+    try { await verifyContentAddressedBlob(asset, blob); }
+    catch { if(epoch===mediaCacheEpoch)verifiedOfflineImages.delete(identity); return false; }
   }
   if (epoch !== mediaCacheEpoch) throw new Error("V3_OFFLINE_ACCOUNT_CHANGED");
   verifiedOfflineImages.add(identity);
@@ -248,8 +257,15 @@ async function fetchAndCache(asset: MediaAsset, identity: string, epoch: number)
   if (isContentAddressed(asset)) {
     // Verify even on browsers where CacheStorage is unavailable. If a
     // persistent write fails, never fall back to the unverified signed URL.
-    if (typeof caches !== "undefined") await persistVerifiedOfflineMedia(asset, blob);
-    else await verifyContentAddressedBlob(asset, blob);
+    if (typeof caches !== "undefined") {
+      try { await persistVerifiedOfflineMedia(asset, blob); }
+      catch (error) {
+        // Display may proceed with independently verified local bytes if the
+        // cache quota is exhausted; sync callers still require persistence.
+        if (epoch !== mediaCacheEpoch) return "";
+        await verifyContentAddressedBlob(asset, blob);
+      }
+    } else await verifyContentAddressedBlob(asset, blob);
   } else if (typeof caches !== "undefined") {
     const cache = await caches.open(currentCacheName());
     if (epoch !== mediaCacheEpoch) return "";
@@ -257,6 +273,8 @@ async function fetchAndCache(asset: MediaAsset, identity: string, epoch: number)
     if (epoch === mediaCacheEpoch) verifiedOfflineImages.delete(identity);
   }
   if (epoch !== mediaCacheEpoch) return "";
+  const resolved = objectUrls.get(identity);
+  if (resolved) return resolved;
   const objectUrl = URL.createObjectURL(blob);
   objectUrls.set(identity, objectUrl);
   registerCleanup();
@@ -277,7 +295,12 @@ export async function resolveMediaSource(asset?: MediaAsset, allowNetwork = true
   if (inMemory) return inMemory;
   // A cache-only miss must not poison a simultaneous network-capable
   // lookup, nor join an ongoing download as if it were an offline hit.
-  if (!allowNetwork) return readCachedSource(asset, identity, epoch).catch(() => "");
+  if (!allowNetwork) {
+    const cached = await readCachedSource(asset, identity, epoch).catch(() => "");
+    // Reading a data:/blob: source is local and still requires SHA validation.
+    if (cached || epoch !== mediaCacheEpoch || !asset.src || !isInlineSource(asset.src)) return cached;
+    return fetchAndCache(asset,identity,epoch).catch(()=>"");
+  }
   const existing = pendingSources.get(identity);
   if (existing) return existing;
 
@@ -314,7 +337,9 @@ export function useCachedMediaSrc(asset?: MediaAsset) {
       });
     };
     resolve();
-    const onScopeChanged = () => resolve();
+    // Never resolve the previous account's captured asset in the new scope.
+    // AccessGate remounts its subtree when the active owner/mode changes.
+    const onScopeChanged = () => { active = false; setSrc(""); };
     window.addEventListener(MEDIA_CACHE_SCOPE_EVENT, onScopeChanged);
     return () => {
       active = false;
@@ -435,13 +460,14 @@ export async function loadMediaImage(asset?: MediaAsset) {
   return epoch === mediaCacheEpoch ? image : null;
 }
 
-export async function clearPersistentMediaCache() {
-  // Invalidate requests already reading/downloading when the user clears the cache.
-  mediaCacheEpoch += 1;
-  resetObjectUrls();
+export async function clearPersistentMediaCache(scope = mediaCacheScope) {
+  // Capture the old owner before asynchronous logout notifications can change
+  // the current scope. Never erase device-only or other accounts' offline files.
+  const name = currentCacheName(scope);
+  if (scope === mediaCacheScope) {
+    mediaCacheEpoch += 1;
+    resetObjectUrls();
+  }
   if (typeof caches === "undefined") return;
-  const keys = await caches.keys();
-  await Promise.all(keys
-    .filter((key) => key.startsWith(CACHE_PREFIX) || LEGACY_CACHE_NAMES.includes(key))
-    .map((key) => caches.delete(key)));
+  await caches.delete(name);
 }

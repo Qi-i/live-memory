@@ -145,5 +145,17 @@ const fixtureStore=[...cacheByName.values()].at(-1);
 const fixtureKey=[...fixtureStore.keys()][0];
 fixtureStore.set(fixtureKey,new Response(new Blob(["tampered"],{type:"image/png"})));
 assert.equal(await cache.resolveMediaSource({...record,src:""},false),"");
+assert.equal(await cache.hasVerifiedOfflineMedia(record),false,"An old verification flag must not bless overwritten bytes");
+
+// Explicit logout of account A must preserve device/other account files,
+// even if the active scope has already changed by the time cleanup begins.
+cache.setMediaCacheScope("logout-owner");
+await cache.persistVerifiedOfflineMedia(record,blob);
+cache.setMediaCacheScope("device-local-test");
+await cache.persistVerifiedOfflineMedia(record,blob);
+await cache.clearPersistentMediaCache("logout-owner");
+assert.equal(await cache.hasVerifiedOfflineMedia(record),true);
+cache.setMediaCacheScope("logout-owner");
+assert.equal(await cache.hasVerifiedOfflineMedia(record),false);
 
 console.log("V3 offline bytes cache passed: original bytes, SHA-256, bad MIME/path, account-switch fence");
