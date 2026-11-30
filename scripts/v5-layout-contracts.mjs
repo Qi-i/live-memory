@@ -15,9 +15,9 @@ assert.match(appRoot, /useState<ShareFormat>\("adaptive-landscape"\)/, "Share st
 assert.match((await readFile("src/archive.tsx", "utf8")), /<h2>把现场，留在时间里<\/h2>/, "Archive heading must be visible semantic text");
 assert.match(bannerCss, /white-space:\s*nowrap/);
 assert.match(bannerCss, /archive-highlight-card-4,[\s\S]*display:\s*none/);
-assert.match(studio, /function partitionByAspect/);
+assert.match(studio, /solveTiling\(tilingItems/);
 assert.match(studio, /function buildWallFillSlots/);
-assert.match(studio, /function buildWeightedMosaic/);
+assert.match(studio, /function slotsFromTiling/);
 assert.match(studio, /isLandscapeFormat\(spec\.format\)/);
 assert.match(studio, /featuredIds/);
 assert.match(studio, /contentResolutionScale/);

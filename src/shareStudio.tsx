@@ -195,7 +195,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   const [endDate, setEndDate] = useState(latestDate);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set(eligibleRecords.map((record) => record.id)));
   const [selectionQuery, setSelectionQuery] = useState("");
-  const [showDetails, setShowDetails] = useState(experience === "v3");
+  const [showDetails, setShowDetails] = useState(false);
   const [showBrand, setShowBrand] = useState(true);
   const [showStats, setShowStats] = useState(true);
   const [allowMissingPosters, setAllowMissingPosters] = useState(false);
@@ -372,7 +372,6 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   useLayoutEffect(() => {
     const area = previewAreaRef.current;
     if (!area) return;
-    setManualScale(null);
     recalculateFit();
     const observer = new ResizeObserver(recalculateFit);
     observer.observe(area);
@@ -642,7 +641,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
           <strong>自由组合 <small>{layoutPending?"正在搜索布局":solved?"图像覆盖 "+Math.round(solved.fill*100)+"%":""}</small></strong>
           <label>尺寸均一度 <output>{tilingBalance}%</output><input type="range" min="0" max="100" step="5" value={tilingBalance} onChange={event=>setTilingBalance(Number(event.target.value))}/></label>
           <label>间距 <output>{tilingGap}px</output><input type="range" min="0" max="20" step="1" value={tilingGap} onChange={event=>setTilingGap(Number(event.target.value))}/></label>
-          <button type="button" onClick={()=>setTilingSeed(seed=>seed+1)} disabled={saving||layoutPending}>重新组合</button>
+          <button type="button" onClick={()=>setTilingSeed(seed=>seed+1)} disabled={saving||(layoutPending&&!layoutFailure)}>重新组合</button>
           {layoutFailure&&<p role="alert">{layoutFailure}</p>}
         </section>}
         <section className="share-control-group">
@@ -1588,7 +1587,7 @@ async function drawTimelineCanvas(context: CanvasRenderingContext2D, bands: Time
     context.fillStyle = palette.muted;
     context.font = `800 ${metaSize}px system-ui, sans-serif`;
     context.fillText(`${band.count} 场现场`, band.rect.x + 42 + context.measureText(band.label).width, band.rect.y + 18 + titleSize);
-    for (const slot of band.slots) await drawPoster(context, slot.record, slot.rect, palette, options.showDetails);
+    for (const slot of band.slots) await drawPoster(context, slot.record, slot.rect, palette, options.showDetails, slot.emphasis,slot.exact);
   }
 }
 
@@ -1697,6 +1696,7 @@ async function drawPoster(
   if (showDetails) drawDetails(context, record, slot, palette);
   context.restore();
 
+  if(exact)return;
   context.strokeStyle = palette.border;
   context.lineWidth = emphasis === "hero" ? 3 : 1.5;
   roundedPath(context, slot.x, slot.y, slot.width, slot.height, radius);
