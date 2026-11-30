@@ -1,6 +1,5 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
-import App from "./App";
 import { AccessGate } from "./access";
 import { ExperienceThemeProvider } from "./experience";
 import "./base.css";
@@ -80,7 +79,7 @@ if (v3Preview) {
     );
   });
 } else {
-  root.render(
+  void import("./App").then(({default:App})=>root.render(
     <React.StrictMode>
       <ExperienceThemeProvider>
         <AccessGate>
@@ -88,7 +87,7 @@ if (v3Preview) {
         </AccessGate>
       </ExperienceThemeProvider>
     </React.StrictMode>,
-  );
+  ));
 }
 
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
