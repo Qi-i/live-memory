@@ -159,3 +159,24 @@ cache.setMediaCacheScope("logout-owner");
 assert.equal(await cache.hasVerifiedOfflineMedia(record),false);
 
 console.log("V3 offline bytes cache passed: original bytes, SHA-256, bad MIME/path, account-switch fence");
+
+function legacyHash(value){let h=2166136261;for(let i=0;i<value.length;i++){h^=value.charCodeAt(i);h=Math.imul(h,16777619)}return (h>>>0).toString(36)}
+const [collisionA,collisionB]=["fixture-19ew6bt-grm","fixture-4879y1-2ovm"];
+assert.equal(legacyHash(collisionA),legacyHash(collisionB),"fixture must collide in the old FNV key");
+const oldName="live-memory-media-v3-"+legacyHash(collisionA);
+const oldCache=new Map();
+const oldKey="https://local.invalid/live-memory/__media-cache__/"+legacyHash("storage:"+record.storagePath);
+oldCache.set(oldKey,new Response(blob));
+const legacyV2={...record,storagePath:"legacy/synthetic.jpg",src:""};
+oldCache.set("https://local.invalid/live-memory/__media-cache__/"+legacyHash("storage:"+legacyV2.storagePath),new Response(blob));
+cacheByName.set(oldName,oldCache);
+cache.setMediaCacheScope(collisionA);
+assert.equal(await cache.resolveMediaSource(legacyV2,false),"","unverified legacy cache must not cross a colliding owner");
+assert.equal(await cache.hasVerifiedOfflineMedia(record),true,"verified original can be recovered from old cache");
+cache.setMediaCacheScope(collisionB);
+const different={...record,storagePath:"legacy/new.png"};
+await cache.persistVerifiedOfflineMedia(different,blob);
+cache.setMediaCacheScope(collisionA);
+assert.equal(await cache.hasVerifiedOfflineMedia(different),false,"new account hashes must not collide");
+assert.ok(cacheByName.has(oldName),"legacy bytes are retained for recovery");
+console.log("SHA-256 cache identities and verified legacy migration passed.");

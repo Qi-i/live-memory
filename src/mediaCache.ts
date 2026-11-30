@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import type { EventRecord, MediaAsset } from "./domain";
 
-const CACHE_PREFIX = "live-memory-media-v3";
-const LEGACY_CACHE_NAMES = ["live-memory-media-v2"];
+const CACHE_PREFIX = "live-memory-media-v4";
+const LEGACY_SCOPED_PREFIX = "live-memory-media-v3";
 const objectUrls = new Map<string, string>();
 const pendingSources = new Map<string, Promise<string>>();
 const pendingCacheReads = new Map<string, Promise<string>>();
@@ -15,8 +15,19 @@ let cleanupRegistered = false;
 let mediaCacheScope = "anonymous";
 let mediaCacheEpoch = 0;
 
-function currentCacheName(scope = mediaCacheScope) {
-  return `${CACHE_PREFIX}-${hashIdentity(scope || "anonymous")}`;
+async function secureIdentity(value:string) {
+  const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value)));
+  return Array.from(digest,byte=>byte.toString(16).padStart(2,"0")).join("");
+}
+async function currentCacheName(scope = mediaCacheScope) {
+  return `${CACHE_PREFIX}-${await secureIdentity(scope || "anonymous")}`;
+}
+async function openScopedCache(epoch:number){
+  const name=await currentCacheName();
+  if(epoch!==mediaCacheEpoch)throw Error("V3_OFFLINE_ACCOUNT_CHANGED");
+  const cache=await caches.open(name);
+  if(epoch!==mediaCacheEpoch)throw Error("V3_OFFLINE_ACCOUNT_CHANGED");
+  return cache;
 }
 
 function resetObjectUrls() {
@@ -36,9 +47,9 @@ export function setMediaCacheScope(scope: string) {
   mediaCacheEpoch += 1;
   resetObjectUrls();
   mediaCacheScope = next;
-  if (typeof caches !== "undefined") {
-    for (const legacy of LEGACY_CACHE_NAMES) void caches.delete(legacy);
-  }
+  // Older cache bytes remain on disk for explicit recovery. A short
+  // hash cannot establish account ownership; only verified V3 content
+  // may migrate automatically into the new account namespace.
   if (typeof window !== "undefined") window.dispatchEvent(new Event(MEDIA_CACHE_SCOPE_EVENT));
 }
 
@@ -71,20 +82,37 @@ function hashIdentity(value: string) {
   return (hash >>> 0).toString(36);
 }
 
-function cacheRequest(identity: string, basePath = "/live-memory/") {
-  const origin = typeof window === "undefined" ? "https://local.invalid" : window.location.origin;
-  return new Request(new URL(`${basePath}__media-cache__/${hashIdentity(identity)}`, origin).toString());
+function requestForHash(hash:string,basePath="/live-memory/"){
+  const origin=typeof window==="undefined"?"https://local.invalid":window.location.origin;
+  return new Request(new URL(`${basePath}__media-cache__/${hash}`,origin).toString());
+}
+async function cacheRequest(identity:string){
+  return requestForHash(await secureIdentity(identity));
 }
 
-// V2, production V3 and the isolated beta use the same persistent cache
-// entry for the same asset. Retain read compatibility for old beta builds;
-// do not delete old offline originals as part of this change.
-async function matchCachedMedia(cache: Cache, identity: string) {
-  const primary = await cache.match(cacheRequest(identity));
-  if (primary) return primary;
-  for (const legacyBase of ["/live-memory/v3-beta/", "/"]) {
-    const old = await cache.match(cacheRequest(identity, legacyBase));
-    if (old) return old;
+// Old FNV-32 cache names/keys can collide across owners or images. Only a
+// content-addressed V3 original has independent proof of its bytes; copy it
+// after SHA verification, never read unverified V2 bytes under a new owner.
+async function matchCachedMedia(cache:Cache,asset:MediaAsset,identity:string,epoch:number){
+  const scope=mediaCacheScope;
+  const key=await cacheRequest(identity);
+  if(epoch!==mediaCacheEpoch)return undefined;
+  const primary=await cache.match(key);
+  if(primary||!isContentAddressed(asset)||epoch!==mediaCacheEpoch)return primary;
+  const legacyName=`${LEGACY_SCOPED_PREFIX}-${hashIdentity(scope||"anonymous")}`;
+  const names=await caches.keys();
+  if(epoch!==mediaCacheEpoch||!names.includes(legacyName))return undefined;
+  const legacy=await caches.open(legacyName);
+  if(epoch!==mediaCacheEpoch)return undefined;
+  for(const base of ["/live-memory/","/live-memory/v3-beta/","/"]){
+    const old=await legacy.match(requestForHash(hashIdentity(identity),base));
+    if(!old||epoch!==mediaCacheEpoch)continue;
+    const bytes=await old.blob();
+    try{await verifyContentAddressedBlob(asset,bytes)}catch{continue}
+    if(epoch!==mediaCacheEpoch)return undefined;
+    const response=new Response(bytes,{headers:{"content-type":bytes.type||asset.mimeType||"application/octet-stream"}});
+    await cache.put(key,response.clone()).catch(()=>undefined);
+    return epoch===mediaCacheEpoch?response:undefined;
   }
   return undefined;
 }
@@ -122,9 +150,9 @@ async function readCachedSource(asset: MediaAsset, identity: string, epoch: numb
   const existing = pendingCacheReads.get(identity);
   if (existing) return existing;
   const task = (async () => {
-    const cache = await caches.open(currentCacheName());
+    const cache = await openScopedCache(epoch);
     if (epoch !== mediaCacheEpoch) return "";
-    const response = await matchCachedMedia(cache, identity);
+    const response = await matchCachedMedia(cache, asset, identity, epoch);
     if (!response || epoch !== mediaCacheEpoch) return "";
     const blob = await response.blob();
     if (!blob.size || epoch !== mediaCacheEpoch) return "";
@@ -161,9 +189,9 @@ export async function hasVerifiedOfflineMedia(asset: MediaAsset): Promise<boolea
   if (!asset.storagePath || typeof caches === "undefined") return false;
   const epoch = mediaCacheEpoch;
   const identity = mediaIdentity(asset);
-  const cache = await caches.open(currentCacheName());
+  const cache = await openScopedCache(epoch);
   if (epoch !== mediaCacheEpoch) throw new Error("V3_OFFLINE_ACCOUNT_CHANGED");
-  const response = await matchCachedMedia(cache, identity);
+  const response = await matchCachedMedia(cache, asset, identity, epoch);
   if (epoch !== mediaCacheEpoch) throw new Error("V3_OFFLINE_ACCOUNT_CHANGED");
   if (!response) {
     verifiedOfflineImages.delete(identity);
@@ -205,9 +233,9 @@ export async function persistVerifiedOfflineMedia(asset: MediaAsset, blob: Blob)
   if (isContentAddressed(asset)) await verifyContentAddressedBlob(asset, blob);
 
   if (epoch !== mediaCacheEpoch) throw new Error("V3_OFFLINE_ACCOUNT_CHANGED");
-  const cache = await caches.open(currentCacheName());
+  const cache = await openScopedCache(epoch);
   if (epoch !== mediaCacheEpoch) throw new Error("V3_OFFLINE_ACCOUNT_CHANGED");
-  await cache.put(cacheRequest(identity), new Response(blob, {
+  await cache.put(await cacheRequest(identity), new Response(blob, {
     headers: { "content-type": mime },
   }));
   if (epoch !== mediaCacheEpoch) throw new Error("V3_OFFLINE_ACCOUNT_CHANGED");
@@ -225,9 +253,9 @@ async function persistInlineSource(asset: MediaAsset, identity: string, epoch: n
       if (!response.ok) return false;
       const blob = await response.blob();
       if (!blob.size || epoch !== mediaCacheEpoch) return false;
-      const cache = await caches.open(currentCacheName());
+      const cache = await openScopedCache(epoch);
       if (epoch !== mediaCacheEpoch) return false;
-      await cache.put(cacheRequest(identity), new Response(blob, {
+      await cache.put(await cacheRequest(identity), new Response(blob, {
         headers: { "content-type": blob.type || asset.mimeType || "application/octet-stream" },
       }));
       if (epoch !== mediaCacheEpoch) return false;
@@ -267,9 +295,9 @@ async function fetchAndCache(asset: MediaAsset, identity: string, epoch: number)
       }
     } else await verifyContentAddressedBlob(asset, blob);
   } else if (typeof caches !== "undefined") {
-    const cache = await caches.open(currentCacheName());
+    const cache = await openScopedCache(epoch);
     if (epoch !== mediaCacheEpoch) return "";
-    await cache.put(cacheRequest(identity), cacheable).catch(() => undefined);
+    await cache.put(await cacheRequest(identity), cacheable).catch(() => undefined);
     if (epoch === mediaCacheEpoch) verifiedOfflineImages.delete(identity);
   }
   if (epoch !== mediaCacheEpoch) return "";
@@ -463,11 +491,10 @@ export async function loadMediaImage(asset?: MediaAsset) {
 export async function clearPersistentMediaCache(scope = mediaCacheScope) {
   // Capture the old owner before asynchronous logout notifications can change
   // the current scope. Never erase device-only or other accounts' offline files.
-  const name = currentCacheName(scope);
   if (scope === mediaCacheScope) {
     mediaCacheEpoch += 1;
     resetObjectUrls();
   }
   if (typeof caches === "undefined") return;
-  await caches.delete(name);
+  await caches.delete(await currentCacheName(scope));
 }
