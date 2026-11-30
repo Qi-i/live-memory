@@ -118,6 +118,9 @@ jobs:
         env:
           V3_BETA_TEST_URL: http://127.0.0.1:4173/live-memory/v3-beta/
         run: node scripts/v3-beta-child-sw-browser.mjs
+      - name: Require coexisting parent and child worker acceptance before packaging
+        working-directory: beta
+        run: node scripts/v3-beta-parent-child-browser.mjs ../v2/dist dist
       - name: Preserve V2 and package verified real-data beta
         shell: bash
         run: |
