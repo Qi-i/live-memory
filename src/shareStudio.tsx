@@ -183,6 +183,9 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   const [tilingBalance,setTilingBalance]=useState(80);
   const [tilingGap,setTilingGap]=useState(4);
   const [tilingSeed,setTilingSeed]=useState(1);
+  const [customFrame,setCustomFrame]=useState<{width:number;height:number}|null>(null);
+  const [customWidth,setCustomWidth]=useState("1600");
+  const [customHeight,setCustomHeight]=useState("1200");
   const [resolved,setResolved]=useState<{source:EventRecord[];records:EventRecord[]}|null>(null);
   const [computed,setComputed]=useState<{key:string;result:TilingResult}|null>(null);
   const [layoutFailure,setLayoutFailure]=useState("");
@@ -320,17 +323,23 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   const watched = selectedRecords.filter((record) => effectiveStatus(record) === "watched").length;
   const cities = new Set(selectedRecords.map((record) => record.city).filter(Boolean)).size;
   const layoutRecords=resolved?.source===selectedRecords?resolved.records:selectedRecords;
-  const baseSpec=useMemo(()=>getCanvasSpec(format,layoutRecords.length,layout,layoutRecords),[format,layout,layoutRecords]);
+  const baseSpec=useMemo<CanvasSpec>(()=>{
+    if(!customFrame)return getCanvasSpec(format,layoutRecords.length,layout,layoutRecords);
+    const {width,height}=customFrame,short=Math.min(width,height);
+    return {width,height,format:width>=height?"landscape-4-3":"portrait-3-4",
+      padding:Math.round(short*.045),headerHeight:Math.round(short*.105),footerHeight:Math.round(short*.055)};
+  },[format,layout,layoutRecords,customFrame]);
+  const autoFrame=!customFrame&&(isAdaptiveFormat(format)||format==="long");
   const search=useMemo(()=>{
     if((layout!=="wall"&&layout!=="magazine")||!layoutRecords.length||resolved?.source!==selectedRecords)return null;
     const area=contentArea(baseSpec);
     const items=tilingItems(layoutRecords,layout);
-    const automatic=isAdaptiveFormat(format)||format==="long";
+    const automatic=autoFrame;
     const options:TilingOptions={width:area.width,targetAspect:area.width/area.height,
       maxHeight:automatic?Infinity:area.height,gap:tilingGap*baseSpec.width/1600,
       balance:tilingBalance/100,seed:tilingSeed,iterations:260};
     return {items,options,key:JSON.stringify([items,options])};
-  },[layoutRecords,layout,baseSpec,format,tilingGap,tilingBalance,tilingSeed,resolved,selectedRecords]);
+  },[layoutRecords,layout,baseSpec,autoFrame,tilingGap,tilingBalance,tilingSeed,resolved,selectedRecords]);
   useEffect(()=>{
     if(!search)return;
     let active=true,worker:Worker|undefined;
@@ -350,10 +359,10 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   const spec=useMemo<CanvasSpec>(()=>{
     const tilingOptions={gap:tilingGap,balance:tilingBalance/100,seed:tilingSeed};
     if(!solved)return {...baseSpec,tilingOptions};
-    const height=isAdaptiveFormat(format)||format==="long"
+    const height=autoFrame
       ?Math.ceil(solved.height+baseSpec.padding*2+baseSpec.headerHeight+baseSpec.footerHeight):baseSpec.height;
     return {...baseSpec,height,tiling:solved,tilingOptions};
-  },[baseSpec,solved,format,tilingGap,tilingBalance,tilingSeed]);
+  },[baseSpec,solved,autoFrame,tilingGap,tilingBalance,tilingSeed]);
   const effectiveScale = manualScale ?? fitScale;
 
   const recalculateFit = useCallback(() => {
@@ -363,12 +372,15 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
     const availableWidth = Math.max(180, bounds.width - 52);
     const toolbarHeight = 54;
     const availableHeight = Math.max(180, bounds.height - toolbarHeight - 40);
-    const next = format === "long"
+    const next = spec.format === "long"
       ? Math.min(1, availableWidth / spec.width)
       : Math.min(1, availableWidth / spec.width, availableHeight / spec.height);
     setFitScale(clamp(next, 0.14, 1));
-  }, [format, spec.height, spec.width]);
+  }, [spec.format, spec.height, spec.width]);
 
+  // Explicit changes of frame/layout fit the window; asynchronous re-solving
+  // and unrelated renders must not discard a manually chosen zoom.
+  useLayoutEffect(()=>{setManualScale(null)},[format,layout,customFrame]);
   useLayoutEffect(() => {
     const area = previewAreaRef.current;
     if (!area) return;
@@ -459,7 +471,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
       await exportSharePng({
         records: layoutRecords,
         spec,
-        format,
+        format: spec.format,
         layout,
         palette,
         headline: headline.trim() || "我的现场档案",
@@ -618,11 +630,23 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
           <strong>成图比例 <small>智能画幅按原图组合计算；固定画幅可能留边</small></strong>
           <div className="share-format-control">
             {(["adaptive-landscape", "adaptive-portrait", "landscape-4-3", "landscape-16-9", "portrait-3-4", "portrait-9-16", "square", "long"] as ShareFormat[]).map((item) => (
-              <button className={format === item ? "is-active" : ""} key={item} type="button" onClick={() => setFormat(item)}>
+              <button className={format === item && !customFrame ? "is-active" : ""} key={item} type="button" onClick={() => {setCustomFrame(null);setFormat(item)}}>
                 {formatLabel(item)}
               </button>
             ))}
           </div>
+          <details className="share-custom-frame">
+            <summary>{customFrame?`自定义 ${customFrame.width} × ${customFrame.height}`:"自定义画幅"}</summary>
+            <div><label>宽<input aria-label="自定义画幅宽度" type="number" min="320" max="16000" value={customWidth} onChange={event=>setCustomWidth(event.target.value)}/></label>
+            <label>高<input aria-label="自定义画幅高度" type="number" min="320" max="16000" value={customHeight} onChange={event=>setCustomHeight(event.target.value)}/></label></div>
+            <button type="button" disabled={saving} onClick={()=>{
+              const width=Number(customWidth),height=Number(customHeight);
+              if(!Number.isInteger(width)||!Number.isInteger(height)||width<320||height<320||width>16000||height>16000||width*height>64000000){
+                setError("自定义宽高须为 320–16000 像素，且总像素不超过 6400 万。");return;
+              }
+              setError("");setCustomFrame({width,height});
+            }}>应用尺寸</button>
+          </details>
         </section>
         </div>
 
@@ -637,13 +661,13 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
           </div>
         </section>
 
-        {layout!=="tickets"&&<section className="share-control-group share-tiling-controls">
-          <strong>自由组合 <small>{layoutPending?"正在搜索布局":solved?"图像覆盖 "+Math.round(solved.fill*100)+"%":""}</small></strong>
+        {layout!=="tickets"&&<details className="share-control-group share-tiling-controls">
+          <summary>自由组合 <small>{layoutPending?"正在搜索布局":solved?"图像覆盖 "+Math.round(solved.fill*100)+"%":""}</small></summary>
           <label>尺寸均一度 <output>{tilingBalance}%</output><input type="range" min="0" max="100" step="5" value={tilingBalance} onChange={event=>setTilingBalance(Number(event.target.value))}/></label>
           <label>间距 <output>{tilingGap}px</output><input type="range" min="0" max="20" step="1" value={tilingGap} onChange={event=>setTilingGap(Number(event.target.value))}/></label>
           <button type="button" onClick={()=>setTilingSeed(seed=>seed+1)} disabled={saving||(layoutPending&&!layoutFailure)}>重新组合</button>
           {layoutFailure&&<p role="alert">{layoutFailure}</p>}
-        </section>}
+        </details>}
         <section className="share-control-group">
           <strong><Palette />主题风格</strong>
           <div className="share-palette-control">
@@ -669,7 +693,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
         </button>
       </aside>
 
-      <main ref={previewAreaRef} className={`share-preview-area ${format === "long" ? "is-long" : "is-fixed"}`} onMouseDown={(event) => event.stopPropagation()}>
+      <main ref={previewAreaRef} className={`share-preview-area ${spec.format === "long" ? "is-long" : "is-fixed"}`} onMouseDown={(event) => event.stopPropagation()}>
         <div className="share-preview-toolbar" aria-label="预览缩放">
           <button type="button" className={manualScale === null ? "is-active" : ""} onClick={() => setManualScale(null)}><Maximize2 />适应窗口</button>
           <button type="button" aria-label="缩小预览" onClick={() => nudgeScale(-0.08)}><Minus /></button>
@@ -677,7 +701,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
           <button type="button" aria-label="放大预览" onClick={() => nudgeScale(0.08)}><Plus /></button>
         </div>
         <div className="share-preview-viewport" style={viewportStyle}>
-          <article className={`share-preview share-preview-${format} share-layout-${layout}`} style={previewStyle}>
+          <article className={`share-preview share-preview-${spec.format} share-layout-${layout}`} style={previewStyle}>
             <span className="share-preview-aura" aria-hidden="true" />
             <header>
               <div><span>LIVE MEMORY · CONCERT ARCHIVE</span><h1>{headline.trim() || "我的现场档案"}</h1><p>{period} · {selectedRecords.length} 场演出 · {sortMode === "date-desc" ? "最新在前" : "最早在前"}</p></div>

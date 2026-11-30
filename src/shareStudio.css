@@ -739,3 +739,9 @@
 .share-tiling-controls label{display:grid;grid-template-columns:1fr auto;gap:4px;font-size:12px;align-items:center;}
 .share-tiling-controls input[type=range]{grid-column:1/-1;width:100%;}
 .share-tiling-controls output{font-variant-numeric:tabular-nums;}
+
+.share-tiling-controls summary,.share-custom-frame summary{cursor:pointer;font-size:12px;font-weight:700;}
+.share-custom-frame div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:5px;}
+.share-custom-frame label{display:grid;gap:3px;font-size:11px;}
+.share-custom-frame input{width:100%;min-width:0;}
+.share-tiling-controls:not([open])>:not(summary),.share-custom-frame:not([open])>:not(summary){display:none!important;}

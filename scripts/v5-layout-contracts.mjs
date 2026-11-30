@@ -24,7 +24,7 @@ assert.match(studio, /contentResolutionScale/);
 assert.doesNotMatch(studio, /const scaledWidth = area\.width \* scale/, "Magazine must not collapse the whole composition into a narrow centered strip");
 assert.match(archiveCss, /archive-wallet-grid[\s\S]*minmax\(560px, 1fr\)/);
 assert.match(bannerCss, /archive-wallet-grid[\s\S]*minmax\(540px, 1fr\)/);
-assert.match(studio, /useLayoutEffect\(\(\) => \{[\s\S]*setManualScale\(null\);[\s\S]*recalculateFit\(\);/, "Format changes must fit the preview before paint");
+assert.match(studio, /useLayoutEffect\(\(\)=>\{setManualScale\(null\)\},\[format,layout,customFrame\]\)/, "Explicit frame changes fit before paint without resetting zoom on worker progress");
 assert.match(studio, /ResizeObserver/);
 assert.match(studio, /drawCover/);
 assert.doesNotMatch(studio, /function centerSlots/, "Unused layout helpers must not remain in production code");
