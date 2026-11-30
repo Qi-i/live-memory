@@ -732,3 +732,10 @@
   .share-category-control { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .share-format-control { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Exact slicing geometry: do not round, zoom, cover or shadow the poster pixels. */
+.share-layout-poster.is-exact-tiling,.share-layout-poster.is-exact-tiling .share-poster-frame{border-radius:0!important;box-shadow:none!important;border:none!important;}
+.share-layout-poster.is-exact-tiling .share-poster-foreground{object-fit:contain!important;transform:none!important;}
+.share-tiling-controls label{display:grid;grid-template-columns:1fr auto;gap:4px;font-size:12px;align-items:center;}
+.share-tiling-controls input[type=range]{grid-column:1/-1;width:100%;}
+.share-tiling-controls output{font-variant-numeric:tabular-nums;}
