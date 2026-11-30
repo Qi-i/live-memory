@@ -321,8 +321,8 @@ try {
   assert.match(experience, /experience-mobile-nav/);
   assert.match(experienceCss, /@media \(max-width: 920px\)/);
   assert.match(experienceCss, /is-share-mode/);
-  assert.match(mediaCache, /caches\.open\(currentCacheName\(\)\)/);
-  assert.match(mediaCache, /CACHE_PREFIX = "live-memory-media-v3"/);
+  assert.match(mediaCache, /await openScopedCache\(epoch\)/);
+  assert.match(mediaCache, /CACHE_PREFIX = "live-memory-media-v4"/);
   assert.match(mediaCache, /storage:\$\{asset\.storagePath\}/);
   assert.match(mediaCache, /MEDIA_CACHE_SCOPE_EVENT/);
   assert.match(mediaCache, /persistInlineSource/);

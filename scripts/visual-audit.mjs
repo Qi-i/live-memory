@@ -136,7 +136,7 @@ try {
   // load so this fails if Cache Storage/session scope restoration regresses.
   await page.waitForFunction(async () => {
     if (!("caches" in window)) return false;
-    const names = (await caches.keys()).filter((name) => name.startsWith("live-memory-media-v3"));
+    const names = (await caches.keys()).filter((name) => name.startsWith("live-memory-media-v4-"));
     let entries = 0;
     for (const name of names) entries += (await (await caches.open(name)).keys()).length;
     return entries >= 5;

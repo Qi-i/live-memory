@@ -233,9 +233,10 @@ export async function persistVerifiedOfflineMedia(asset: MediaAsset, blob: Blob)
   if (isContentAddressed(asset)) await verifyContentAddressedBlob(asset, blob);
 
   if (epoch !== mediaCacheEpoch) throw new Error("V3_OFFLINE_ACCOUNT_CHANGED");
+  const key=await cacheRequest(identity);
   const cache = await openScopedCache(epoch);
   if (epoch !== mediaCacheEpoch) throw new Error("V3_OFFLINE_ACCOUNT_CHANGED");
-  await cache.put(await cacheRequest(identity), new Response(blob, {
+  await cache.put(key, new Response(blob, {
     headers: { "content-type": mime },
   }));
   if (epoch !== mediaCacheEpoch) throw new Error("V3_OFFLINE_ACCOUNT_CHANGED");
@@ -253,9 +254,10 @@ async function persistInlineSource(asset: MediaAsset, identity: string, epoch: n
       if (!response.ok) return false;
       const blob = await response.blob();
       if (!blob.size || epoch !== mediaCacheEpoch) return false;
+      const key=await cacheRequest(identity);
       const cache = await openScopedCache(epoch);
       if (epoch !== mediaCacheEpoch) return false;
-      await cache.put(await cacheRequest(identity), new Response(blob, {
+      await cache.put(key, new Response(blob, {
         headers: { "content-type": blob.type || asset.mimeType || "application/octet-stream" },
       }));
       if (epoch !== mediaCacheEpoch) return false;
@@ -295,9 +297,10 @@ async function fetchAndCache(asset: MediaAsset, identity: string, epoch: number)
       }
     } else await verifyContentAddressedBlob(asset, blob);
   } else if (typeof caches !== "undefined") {
+    const key=await cacheRequest(identity);
     const cache = await openScopedCache(epoch);
     if (epoch !== mediaCacheEpoch) return "";
-    await cache.put(await cacheRequest(identity), cacheable).catch(() => undefined);
+    await cache.put(key, cacheable).catch(() => undefined);
     if (epoch === mediaCacheEpoch) verifiedOfflineImages.delete(identity);
   }
   if (epoch !== mediaCacheEpoch) return "";

@@ -26,8 +26,8 @@ assert.match(storage, /storageScopeKey\(DB_NAME\)/, "IndexedDB must be account-s
 assert.match(storage, /storageScopeKey\(SETTINGS_KEY\)/, "Settings must be account-scoped");
 assert.match(storage, /storageScopeKey\(FALLBACK_RECORDS_KEY\)/, "Fallback records must be account-scoped");
 assert.match(storage, /UNSCOPED_OWNER_KEY/, "Legacy unscoped data must have a single migration owner");
-assert.match(mediaCache, /CACHE_PREFIX = "live-memory-media-v3"/);
+assert.match(mediaCache, /CACHE_PREFIX = "live-memory-media-v4"/);
 assert.match(mediaCache, /setMediaCacheScope/);
-assert.match(mediaCache, /key\.startsWith\(CACHE_PREFIX\)/, "Sign-out cleanup must remove persistent private media caches");
+assert.match(mediaCache, /caches\.delete\(await currentCacheName\(scope\)\)/, "Sign-out cleanup must remove only the exiting account cache");
 
 console.log("Account session persistence and local account-isolation contracts passed.");
