@@ -31,6 +31,7 @@ import { loadMediaImage, preloadPrimaryRecordMedia, useCachedMediaSrc } from "./
 import "./shareStudio.css";
 import { useDialogBehavior } from "./ui/useDialogBehavior";
 import { curateFeaturedRecords } from "./ui/real/curateFeaturedRecords";
+import { sharePosterNeedsContain } from "./ui/real/posterFraming";
 
 export type ShareFormat =
   | "adaptive-landscape"
@@ -742,7 +743,7 @@ function ShareTicketCard({ slot, origin }: { slot: PosterSlot; origin: Rect }) {
     <article className="share-ticket-card" style={style}>
       <span className="share-ticket-backdrop" aria-hidden="true">{src ? <img src={src} alt="" decoding="async" /> : null}</span>
       <span className="share-ticket-tint" aria-hidden="true" />
-      <div className="share-ticket-poster"><SharePoster record={slot.record} /></div>
+      <div className="share-ticket-poster"><SharePoster record={slot.record} frameRatio={Math.max(64,posterWidth)/posterHeight} /></div>
       <section>
         <span>{slot.record.date} · {slot.record.city || categoryLabels[slot.record.category]}</span>
         <h3>{slot.record.title}</h3>
@@ -758,21 +759,25 @@ function ShareTicketCard({ slot, origin }: { slot: PosterSlot; origin: Rect }) {
 }
 
 function PosterFigure({ slot, origin, showDetails }: { slot: PosterSlot; origin: Rect; showDetails: boolean }) {
-  const preserveFullPoster = slot.rect.width / Math.max(1, slot.rect.height) > SHARE_POSTER_MAX_FRAME_ASPECT;
+  const frameRatio=slot.rect.width / Math.max(1, slot.rect.height);
+  const preserveFullPoster = sharePosterNeedsContain(originalPosterRatio(slot.record),frameRatio,SHARE_POSTER_MAX_FRAME_ASPECT);
   return (
     <figure
       className={`share-layout-poster is-${slot.emphasis || "normal"}${preserveFullPoster ? " is-poster-preserved" : ""}`}
       style={localRectStyle(slot.rect, origin)}
     >
-      <SharePoster record={slot.record} preserveFull={preserveFullPoster} />
+      <SharePoster record={slot.record} frameRatio={frameRatio} />
       {showDetails ? <figcaption><span>{slot.record.date} · {slot.record.city || categoryLabels[slot.record.category]}</span><b>{slot.record.title}</b></figcaption> : null}
     </figure>
   );
 }
 
-function SharePoster({ record, preserveFull = false }: { record: EventRecord; preserveFull?: boolean }) {
+function SharePoster({ record, frameRatio = 0.8 }: { record: EventRecord; frameRatio?: number }) {
   const media = primaryMedia(record);
   const src = useCachedMediaSrc(media);
+  const [decoded,setDecoded]=useState<{src:string;ratio:number}|null>(null);
+  const ratio=decoded?.src===src ? decoded.ratio : originalPosterRatio(record);
+  const preserveFull=sharePosterNeedsContain(ratio,frameRatio,SHARE_POSTER_MAX_FRAME_ASPECT);
   const style = {
     "--poster-a": record.colors[0],
     "--poster-b": record.colors[1],
@@ -781,14 +786,23 @@ function SharePoster({ record, preserveFull = false }: { record: EventRecord; pr
   if (!src) return <span className={`share-poster-frame${preserveFull ? " is-preserved" : ""}`} style={style}><span className="share-poster-fallback">{record.title.slice(0, 4)}</span></span>;
   return <span className={`share-poster-frame${preserveFull ? " is-preserved" : ""}`} style={style}>
     {preserveFull ? <img className="share-poster-backdrop" src={src} alt="" aria-hidden="true" decoding="async" /> : null}
-    <img className="share-poster-foreground" src={src} alt={record.title} decoding="async" />
+    <img className="share-poster-foreground" src={src} alt={record.title} decoding="async" onLoad={event=>{
+      const image=event.currentTarget;
+      if(image.naturalWidth>0&&image.naturalHeight>0){
+        const ratio=image.naturalWidth/image.naturalHeight;
+        setDecoded(prior=>prior?.src===src&&prior.ratio===ratio?prior:{src,ratio});
+      }
+    }} />
   </span>;
 }
 
-function recordPosterRatio(record: EventRecord) {
+function originalPosterRatio(record: EventRecord) {
   const media = primaryMedia(record);
-  if (!media?.width || !media.height) return 0.8;
-  return clamp(media.width / media.height, 0.5, 1.55);
+  return media?.width&&media.height ? media.width/media.height : 0;
+}
+function recordPosterRatio(record: EventRecord) {
+  const original=originalPosterRatio(record);
+  return original>0?clamp(original,0.5,1.55):0.8;
 }
 
 function contentArea(spec: CanvasSpec): Rect {
@@ -1661,7 +1675,13 @@ async function drawTicket(
   const posterHeight = Math.max(1, slot.height - inset * 2);
   const posterWidth = Math.min(slot.width * 0.46, posterHeight * recordPosterRatio(record));
   const posterRect = { x: slot.x + inset, y: slot.y + inset, width: posterWidth, height: posterHeight };
-  if (image) drawCover(context, image, posterRect.x, posterRect.y, posterRect.width, posterRect.height, palette.surface);
+  if (image) {
+    if(sharePosterNeedsContain(image.naturalWidth/image.naturalHeight,posterRect.width/posterRect.height,SHARE_POSTER_MAX_FRAME_ASPECT)){
+      context.fillStyle=palette.surface;
+      context.fillRect(posterRect.x,posterRect.y,posterRect.width,posterRect.height);
+      drawContain(context,image,posterRect.x,posterRect.y,posterRect.width,posterRect.height);
+    } else drawCover(context, image, posterRect.x, posterRect.y, posterRect.width, posterRect.height, palette.surface);
+  }
   else drawFallback(context, record, posterRect.x, posterRect.y, posterRect.width, posterRect.height);
   roundedPath(context, posterRect.x, posterRect.y, posterRect.width, posterRect.height, 10);
   context.strokeStyle = "rgba(255,255,255,.42)";
@@ -1802,7 +1822,7 @@ async function drawPoster(
 
   const image = await loadMediaImage(primaryMedia(record));
   if (image) {
-    const preserveFullPoster = slot.width / Math.max(1, slot.height) > SHARE_POSTER_MAX_FRAME_ASPECT;
+    const preserveFullPoster = sharePosterNeedsContain(image.naturalWidth/image.naturalHeight,slot.width/Math.max(1,slot.height),SHARE_POSTER_MAX_FRAME_ASPECT);
     if (preserveFullPoster) {
       context.save();
       context.filter = "blur(18px) saturate(.9)";

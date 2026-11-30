@@ -75,3 +75,15 @@ assert.match(shareStudio,/允许海报占位色块/);
 const v3ShareCss=await readFile(new URL("../src/ui/real/v3ShareStudio.css",import.meta.url),"utf8");
 assert.match(v3ShareCss,/\.share-v3-allow-missing/);
 console.log("Share layout engine contracts passed: ratio-preserving canvases, edge-filled walls, readable tickets, artist-aware magazine mosaics, and a fixed nationwide AMap extent across aspect ratios.");
+
+assert.match(shareStudio,/sharePosterNeedsContain\(image\.naturalWidth\/image\.naturalHeight/);
+assert.match(shareStudio,/sharePosterNeedsContain\(ratio,frameRatio/);
+const {sharePosterNeedsContain}=await import("../src/ui/real/posterFraming.ts").catch(async()=>{
+  const ts=(await import("typescript")).default;
+  const source=await readFile(new URL("../src/ui/real/posterFraming.ts",import.meta.url),"utf8");
+  return import("data:text/javascript;base64,"+Buffer.from(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText).toString("base64"));
+});
+assert.equal(sharePosterNeedsContain(0.38,0.8),true,"a tall portrait must be contained in a normal share slot");
+assert.equal(sharePosterNeedsContain(0.67,0.7),false,"a matching portrait can fill the slot");
+assert.equal(sharePosterNeedsContain(0.67,1.3),true,"never crop portrait artwork into a horizontal strip");
+assert.equal(sharePosterNeedsContain(0,0.7),true,"unknown original dimensions require conservative containment");

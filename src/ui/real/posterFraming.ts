@@ -26,3 +26,10 @@ export function dominantPosterRatio(ratios:readonly number[],fallback=2/3){
   const group=groups[0][1].sort((a,b)=>a-b);
   return Math.min(0.82,Math.max(0.59,group[Math.floor(group.length/2)]));
 }
+
+/** Preserve portrait artwork in wider share frames and protect atypically tall
+ * or wide originals even when the slot itself is within the normal ratio.
+ * Unknown dimensions are treated conservatively until the image is decoded. */
+export function sharePosterNeedsContain(sourceRatio:number,frameRatio:number,maxFrameRatio=0.86){
+  return frameRatio>maxFrameRatio || visibleCropFraction(sourceRatio,frameRatio)>0.24;
+}

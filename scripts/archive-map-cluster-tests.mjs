@@ -30,3 +30,8 @@ assert.match(css, /venue-heat-legend|map-heat-legend/, "Map must explain low-to-
 assert.match(css, /@media \(max-width: 820px\)[\s\S]*\.map-heat-legend\s*\{\s*display:\s*none;/, "Mobile map must keep the heat legend from covering the place picker");
 
 console.log("Archive map cluster contracts passed.");
+
+const mapBlock=archive.slice(archive.indexOf("function AmapFootprintMap"),archive.indexOf("function AmapFootprintMap")+12000);
+assert.match(mapBlock,/\[mapSettings\.amapKey, mapSettings\.amapSecurityCode\]\);/,"base map initialization depends on credentials only");
+assert.match(mapBlock,/map\.remove\?\.\(markersRef\.current\)/,"refresh replaces marker overlays without resetting the camera");
+assert.match(mapBlock,/mapRef\.current!==map/,"stale marker downloads cannot mutate a replaced map");

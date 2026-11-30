@@ -42,7 +42,7 @@ import { ShareStudio, type ShareFormat } from "./shareStudio";
 import { BrandMark } from "./brand";
 import { EmptyState } from "./ui/PagePrimitives";
 import { loadMediaImage, resolveMediaSource, useCachedMediaSrc } from "./mediaCache";
-import { loadAmap, type AMapMapInstance } from "./amap";
+import { loadAmap, type AMapMapInstance, type AMapNamespace, type AMapMarkerInstance } from "./amap";
 import "./archiveContextMenu.css";
 export type { ShareFormat } from "./shareStudio";
 import {
@@ -629,9 +629,9 @@ function placeGroupMapFingerprint(groups: PlaceGroup[]) {
     const point = group.point ? `${group.point[0].toFixed(5)},${group.point[1].toFixed(5)}` : "none";
     const posters = group.records.slice(0, 3).map((record) => {
       const poster = primaryMedia(record);
-      return `${record.id}:${poster?.storagePath || poster?.id || ""}`;
+      return JSON.stringify([record.id,poster?.storagePath || (poster?.src?.startsWith("data:")||poster?.src?.startsWith("blob:") ? [poster.id,poster.updatedAt] : poster?.src || poster?.id || "")]);
     }).join(",");
-    return `${group.key}:${group.count}:${point}:${posters}`;
+    return JSON.stringify([group.key,group.label,group.count,group.heat,point,posters]);
   }).join("|");
 }
 
@@ -771,6 +771,12 @@ function AmapFootprintMap({ groups, mode, mapSettings, selectedPlaceKey, hovered
 }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<AMapMapInstance | null>(null);
+  const namespaceRef = useRef<AMapNamespace | null>(null);
+  const markersRef = useRef<AMapMarkerInstance[]>([]);
+  const selectionRef=useRef({selectedPlaceKey,hoveredPlaceKey});
+  selectionRef.current={selectedPlaceKey,hoveredPlaceKey};
+  const callbacksRef=useRef({onSelectPlace,onHoverPlace});
+  callbacksRef.current={onSelectPlace,onHoverPlace};
   const groupsRef = useRef(groups);
   groupsRef.current = groups;
   const markerElementsRef = useRef(new Map<string, HTMLElement>());
@@ -778,60 +784,79 @@ function AmapFootprintMap({ groups, mode, mapSettings, selectedPlaceKey, hovered
   const selectedGroup = groups.find((group) => group.key === selectedPlaceKey) || null;
   const mapFingerprint = useMemo(() => placeGroupMapFingerprint(groups), [groups]);
 
+  // The base map and camera belong to the settings, not to record refreshes.
+  // Updating marker data must not recreate the map or reset the user's zoom.
   useEffect(() => {
     let disposed = false;
+    let instance:AMapMapInstance|null=null;
     setStatus("loading");
-    markerElementsRef.current.clear();
-    const mapGroups = groupsRef.current;
+    const host=hostRef.current;
+    if(host)delete host.dataset.amapReady;
     loadAmap({ key: mapSettings.amapKey, securityCode: mapSettings.amapSecurityCode })
-      .then(async (AMap) => {
+      .then((AMap) => {
         if (disposed || !hostRef.current) return;
-        const map = new AMap.Map(hostRef.current, {
+        instance = new AMap.Map(hostRef.current, {
           center: [104.2, 35.8],
           zoom: 4.1,
           viewMode: "2D",
           resizeEnable: false,
         });
-        mapRef.current = map;
-
-        // Marker posters use the exact same media cache as every archive/share view.
-        // Resolve them in parallel before mounting markers, so entering the map does
-        // not trigger a second progressive image download sequence.
-        const posterSources = await resolveMarkerPosterSources(mapGroups);
-        if (disposed || !mapRef.current) return;
-        const markers = mapGroups.flatMap((group) => {
-          if (!group.point) return [];
-          const markerContent = buildPosterMarkerContent(group, posterSources);
-          markerElementsRef.current.set(group.key, markerContent);
-          const marker = new AMap.Marker({
-            position: group.point,
-            title: `${group.label} · ${group.count} 场`,
-            content: markerContent,
-            anchor: "bottom-center",
-            zIndex: 100 + Math.round(group.heat * 100),
-          });
-          marker.on?.("click", (event) => {
-            const original = (event as { originalEvent?: { stopPropagation?: () => void } } | undefined)?.originalEvent;
-            original?.stopPropagation?.();
-            onSelectPlace(group.key);
-          });
-          marker.on?.("mouseover", () => onHoverPlace(group.key));
-          marker.on?.("mouseout", () => onHoverPlace(null));
-          return [marker];
-        });
-        map.add?.(markers);
-        map.on?.("click", () => onSelectPlace(null));
-        hostRef.current.dataset.amapReady = "true";
+        mapRef.current=instance;
+        namespaceRef.current=AMap;
+        instance.on?.("click",()=>callbacksRef.current.onSelectPlace(null));
         setStatus("ready");
       })
       .catch(() => { if (!disposed) setStatus("error"); });
     return () => {
       disposed = true;
       markerElementsRef.current.clear();
-      mapRef.current?.destroy();
-      mapRef.current = null;
+      markersRef.current=[];
+      namespaceRef.current=null;
+      instance?.destroy();
+      if(mapRef.current===instance)mapRef.current=null;
     };
-  }, [mapFingerprint, mapSettings.amapKey, mapSettings.amapSecurityCode, onHoverPlace, onSelectPlace]);
+  }, [mapSettings.amapKey, mapSettings.amapSecurityCode]);
+
+  useEffect(()=>{
+    if(status!=="ready"||!mapRef.current||!namespaceRef.current)return;
+    let disposed=false;
+    const map=mapRef.current;
+    const AMap=namespaceRef.current;
+    const mapGroups=groupsRef.current;
+    // Leave the previous markers visible while new poster bytes resolve.
+    void resolveMarkerPosterSources(mapGroups).then(posterSources=>{
+      if(disposed||mapRef.current!==map||!hostRef.current)return;
+      const elements=new Map<string,HTMLElement>();
+      const markers=mapGroups.flatMap(group=>{
+        if(!group.point)return [];
+        const markerContent=buildPosterMarkerContent(group,posterSources);
+        markerContent.classList.toggle("is-selected",group.key===selectionRef.current.selectedPlaceKey);
+        markerContent.classList.toggle("is-hovered",group.key===selectionRef.current.hoveredPlaceKey);
+        elements.set(group.key,markerContent);
+        const marker=new AMap.Marker({
+          position:group.point,title:`${group.label} · ${group.count} 场`,content:markerContent,
+          anchor:"bottom-center",zIndex:100+Math.round(group.heat*100)
+        });
+        marker.on?.("click",event=>{
+          const original=(event as {originalEvent?:{stopPropagation?:()=>void}}|undefined)?.originalEvent;
+          original?.stopPropagation?.();
+          callbacksRef.current.onSelectPlace(group.key);
+        });
+        marker.on?.("mouseover",()=>callbacksRef.current.onHoverPlace(group.key));
+        marker.on?.("mouseout",()=>callbacksRef.current.onHoverPlace(null));
+        return [marker];
+      });
+      // AMap v2 exposes remove(); do not accumulate duplicate markers if a
+      // compatibility provider does not expose it.
+      if(markersRef.current.length&&!map.remove)return;
+      if(markersRef.current.length)map.remove?.(markersRef.current);
+      map.add?.(markers);
+      markersRef.current=markers;
+      markerElementsRef.current=elements;
+      hostRef.current.dataset.amapReady="true";
+    }).catch(()=>{/* preserve existing markers if refresh fails */});
+    return()=>{disposed=true};
+  },[status,mapFingerprint,mapSettings.amapKey,mapSettings.amapSecurityCode]);
 
   useEffect(() => {
     markerElementsRef.current.forEach((element, key) => {
