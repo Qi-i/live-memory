@@ -107,7 +107,8 @@ try {
     src:"https://signed.example.test/private-image"};
   globalThis.fetch=async()=>new Response(new Blob([Buffer.from("CORRUPT")],
     {type:"image/png"}));
-  await cache.resolveMediaSource(remoteAsset);
+  assert.equal(await cache.resolveMediaSource(remoteAsset),"",
+    "Wrong-digest bytes must never be rendered through the raw signed URL");
   assert.equal(await cache.hasVerifiedOfflineMedia(remoteAsset),false,
     "A downloaded body with the wrong SHA-256 cannot enter the verified V3 cache");
   globalThis.fetch=async()=>new Response(new Blob([targetBytes],
@@ -118,5 +119,31 @@ try {
 }finally{
   globalThis.fetch=earlierFetch;
 }
+
+// An offline-only miss and a simultaneous normal view share the cache
+// read, but only the normal view may start a network request.
+cache.setMediaCacheScope("simultaneous-view-fixture");
+let networkCount=0;
+const originalFetch=globalThis.fetch;
+try{
+  const publicPoster={id:"synthetic-public",kind:"poster",src:"https://example.test/synthetic-poster.png"};
+  globalThis.fetch=async()=>{networkCount++;return new Response(new Blob(["synthetic"],{type:"image/png"}))};
+  const offline=cache.resolveMediaSource(publicPoster,false);
+  const online=cache.resolveMediaSource(publicPoster,true);
+  assert.equal(await offline,"");
+  const url=await online;
+  assert.ok(url.startsWith("blob:"));
+  assert.equal(await cache.resolveMediaSource(publicPoster,true),url);
+  assert.equal(networkCount,1,"Map and archive/share views must reuse the same resolved source");
+}finally{globalThis.fetch=originalFetch;}
+
+// A corrupt persistent V3 entry must not render even before explicit
+// offline reconciliation has run. Preserve the old cache for recovery.
+cache.setMediaCacheScope("corrupt-persisted-fixture");
+await cache.persistVerifiedOfflineMedia(record,blob);
+const fixtureStore=[...cacheByName.values()].at(-1);
+const fixtureKey=[...fixtureStore.keys()][0];
+fixtureStore.set(fixtureKey,new Response(new Blob(["tampered"],{type:"image/png"})));
+assert.equal(await cache.resolveMediaSource({...record,src:""},false),"");
 
 console.log("V3 offline bytes cache passed: original bytes, SHA-256, bad MIME/path, account-switch fence");

@@ -5,6 +5,9 @@ const CACHE_PREFIX = "live-memory-media-v3";
 const LEGACY_CACHE_NAMES = ["live-memory-media-v2"];
 const objectUrls = new Map<string, string>();
 const pendingSources = new Map<string, Promise<string>>();
+const pendingCacheReads = new Map<string, Promise<string>>();
+const pendingInlinePriming = new Map<string, Promise<boolean>>();
+const primedInline = new Set<string>();
 const decodedImages = new Map<string, Promise<HTMLImageElement | null>>();
 const verifiedOfflineImages = new Set<string>();
 const MEDIA_CACHE_SCOPE_EVENT = "live-memory:media-cache-scope";
@@ -20,6 +23,9 @@ function resetObjectUrls() {
   objectUrls.forEach((url) => URL.revokeObjectURL(url));
   objectUrls.clear();
   pendingSources.clear();
+  pendingCacheReads.clear();
+  pendingInlinePriming.clear();
+  primedInline.clear();
   decodedImages.clear();
   verifiedOfflineImages.clear();
 }
@@ -51,7 +57,7 @@ function mediaIdentity(asset: MediaAsset) {
 
 export function peekResolvedMediaSource(asset?: MediaAsset) {
   if (!asset) return "";
-  if (asset.src && isInlineSource(asset.src)) return asset.src;
+  if (asset.src && isInlineSource(asset.src) && !asset.storagePath?.includes("/v3/")) return asset.src;
   const identity = mediaIdentity(asset);
   return identity ? objectUrls.get(identity) || "" : "";
 }
@@ -65,11 +71,39 @@ function hashIdentity(value: string) {
   return (hash >>> 0).toString(36);
 }
 
-function cacheRequest(identity: string) {
-  const base = typeof window === "undefined"
-    ? "https://local.invalid/"
-    : new URL(import.meta.env.BASE_URL || "/", window.location.origin).toString();
-  return new Request(new URL(`__media-cache__/${hashIdentity(identity)}`, base).toString());
+function cacheRequest(identity: string, basePath = "/live-memory/") {
+  const origin = typeof window === "undefined" ? "https://local.invalid" : window.location.origin;
+  return new Request(new URL(`${basePath}__media-cache__/${hashIdentity(identity)}`, origin).toString());
+}
+
+// V2, production V3 and the isolated beta use the same persistent cache
+// entry for the same asset. Retain read compatibility for old beta builds;
+// do not delete old offline originals as part of this change.
+async function matchCachedMedia(cache: Cache, identity: string) {
+  const primary = await cache.match(cacheRequest(identity));
+  if (primary) return primary;
+  for (const legacyBase of ["/live-memory/v3-beta/", "/"]) {
+    const old = await cache.match(cacheRequest(identity, legacyBase));
+    if (old) return old;
+  }
+  return undefined;
+}
+function isContentAddressed(asset: MediaAsset) {
+  return !!asset.storagePath?.includes("/v3/");
+}
+async function verifyContentAddressedBlob(asset: MediaAsset, blob: Blob) {
+  const mime = (blob.type && blob.type !== "application/octet-stream"
+    ? blob.type : asset.mimeType || "").toLowerCase();
+  if (!blob.size || blob.size > 32 * 1024 * 1024 ||
+      !/^(image\/jpeg|image\/png|image\/webp|image\/gif|image\/avif)$/.test(mime))
+    throw new Error("V3_OFFLINE_MEDIA_INVALID");
+  const match = asset.storagePath?.match(
+    /\/v3\/[a-f0-9]{64}\/[a-f0-9]{64}\/([a-f0-9]{64})\.(?:jpg|png|webp|gif|avif)$/
+  );
+  if (!match) throw new Error("V3_OFFLINE_MEDIA_INVALID_PATH");
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()));
+  const hash = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+  if (hash !== match[1]) throw new Error("V3_OFFLINE_MEDIA_SHA256_MISMATCH");
 }
 
 function registerCleanup() {
@@ -83,17 +117,30 @@ function registerCleanup() {
   });
 }
 
-async function readCachedSource(identity: string, epoch: number) {
-  if (typeof caches === "undefined") return "";
-  const cache = await caches.open(currentCacheName());
-  const response = await cache.match(cacheRequest(identity));
-  if (!response) return "";
-  const blob = await response.blob();
-  if (!blob.size || epoch !== mediaCacheEpoch) return "";
-  const objectUrl = URL.createObjectURL(blob);
-  objectUrls.set(identity, objectUrl);
-  registerCleanup();
-  return objectUrl;
+async function readCachedSource(asset: MediaAsset, identity: string, epoch: number) {
+  if (typeof caches === "undefined" || epoch !== mediaCacheEpoch) return "";
+  const existing = pendingCacheReads.get(identity);
+  if (existing) return existing;
+  const task = (async () => {
+    const cache = await caches.open(currentCacheName());
+    if (epoch !== mediaCacheEpoch) return "";
+    const response = await matchCachedMedia(cache, identity);
+    if (!response || epoch !== mediaCacheEpoch) return "";
+    const blob = await response.blob();
+    if (!blob.size || epoch !== mediaCacheEpoch) return "";
+    // A visual read must verify the original just as an offline sync does.
+    if (isContentAddressed(asset)) await verifyContentAddressedBlob(asset, blob);
+    if (epoch !== mediaCacheEpoch) return "";
+    const current = objectUrls.get(identity);
+    if (current) return current;
+    const objectUrl = URL.createObjectURL(blob);
+    objectUrls.set(identity, objectUrl);
+    registerCleanup();
+    return objectUrl;
+  })();
+  pendingCacheReads.set(identity, task);
+  try { return await task; }
+  finally { if (pendingCacheReads.get(identity) === task) pendingCacheReads.delete(identity); }
 }
 
 /** Store actual private image bytes before committing a V3 remote pull.
@@ -110,7 +157,7 @@ export async function hasVerifiedOfflineMedia(asset: MediaAsset): Promise<boolea
   const identity = mediaIdentity(asset);
   const cache = await caches.open(currentCacheName());
   if (epoch !== mediaCacheEpoch) throw new Error("V3_OFFLINE_ACCOUNT_CHANGED");
-  const response = await cache.match(cacheRequest(identity));
+  const response = await matchCachedMedia(cache, identity);
   if (epoch !== mediaCacheEpoch) throw new Error("V3_OFFLINE_ACCOUNT_CHANGED");
   if (!response) {
     verifiedOfflineImages.delete(identity);
@@ -123,14 +170,8 @@ export async function hasVerifiedOfflineMedia(asset: MediaAsset): Promise<boolea
     ? blob.type : asset.mimeType || "").toLowerCase();
   if (!blob.size || blob.size > 32 * 1024 * 1024 ||
       !/^(image\/jpeg|image\/png|image\/webp|image\/gif|image\/avif)$/.test(mime)) return false;
-  if (asset.storagePath.includes("/v3/")) {
-    const match = asset.storagePath.match(
-      /\/v3\/[a-f0-9]{64}\/[a-f0-9]{64}\/([a-f0-9]{64})\.(?:jpg|png|webp|gif|avif)$/
-    );
-    if (!match) return false;
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()));
-    const hash = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
-    if (hash !== match[1]) return false;
+  if (isContentAddressed(asset)) {
+    try { await verifyContentAddressedBlob(asset, blob); } catch { return false; }
   }
   if (epoch !== mediaCacheEpoch) throw new Error("V3_OFFLINE_ACCOUNT_CHANGED");
   verifiedOfflineImages.add(identity);
@@ -152,15 +193,7 @@ export async function persistVerifiedOfflineMedia(asset: MediaAsset, blob: Blob)
 
   // New private V3 paths are content-addressed; verify the bytes before
   // trusting them as recoverable images. Never accept corrupted snapshots.
-  if (asset.storagePath.includes("/v3/")) {
-    const matched = asset.storagePath.match(
-      /\/v3\/[a-f0-9]{64}\/[a-f0-9]{64}\/([a-f0-9]{64})\.(?:jpg|png|webp|gif|avif)$/
-    );
-    if (!matched) throw new Error("V3_OFFLINE_MEDIA_INVALID_PATH");
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()));
-    const received = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
-    if (received !== matched[1]) throw new Error("V3_OFFLINE_MEDIA_SHA256_MISMATCH");
-  }
+  if (isContentAddressed(asset)) await verifyContentAddressedBlob(asset, blob);
 
   if (epoch !== mediaCacheEpoch) throw new Error("V3_OFFLINE_ACCOUNT_CHANGED");
   const cache = await caches.open(currentCacheName());
@@ -173,28 +206,30 @@ export async function persistVerifiedOfflineMedia(asset: MediaAsset, blob: Blob)
 }
 
 async function persistInlineSource(asset: MediaAsset, identity: string, epoch: number) {
-  if (!identity || typeof caches === "undefined" || !asset.src || !isInlineSource(asset.src)) return;
-  try {
-    const response = await fetch(asset.src);
-    if (!response.ok) return;
-    const blob = await response.blob();
-    if (!blob.size || epoch !== mediaCacheEpoch) return;
-    if (asset.storagePath?.includes("/v3/")) {
-      // Content-addressed V3 originals are immutable. A legacy data: URL
-      // must never overwrite a verified private original with unchecked
-      // bytes sharing the same storage path. Validate SHA-256 before caching.
-      await persistVerifiedOfflineMedia(asset, blob);
-      return;
-    }
-    const cache = await caches.open(currentCacheName());
-    if (epoch !== mediaCacheEpoch) return;
-    await cache.put(cacheRequest(identity), new Response(blob, {
-      headers: { "content-type": blob.type || asset.mimeType || "application/octet-stream" },
-    }));
-    verifiedOfflineImages.delete(identity); // An inline source may replace a previously verified object.
-  } catch {
-    // Inline rendering remains available even if persistent cache priming fails.
-  }
+  if (!identity || typeof caches === "undefined" || !asset.src || !isInlineSource(asset.src)) return false;
+  if (primedInline.has(identity)) return true;
+  const existing = pendingInlinePriming.get(identity);
+  if (existing) return existing;
+  const task = (async () => {
+    try {
+      const response = await fetch(asset.src);
+      if (!response.ok) return false;
+      const blob = await response.blob();
+      if (!blob.size || epoch !== mediaCacheEpoch) return false;
+      const cache = await caches.open(currentCacheName());
+      if (epoch !== mediaCacheEpoch) return false;
+      await cache.put(cacheRequest(identity), new Response(blob, {
+        headers: { "content-type": blob.type || asset.mimeType || "application/octet-stream" },
+      }));
+      if (epoch !== mediaCacheEpoch) return false;
+      verifiedOfflineImages.delete(identity);
+      primedInline.add(identity);
+      return true;
+    } catch { return false; }
+  })();
+  pendingInlinePriming.set(identity,task);
+  try { return await task; }
+  finally { if (pendingInlinePriming.get(identity) === task) pendingInlinePriming.delete(identity); }
 }
 
 async function fetchAndCache(asset: MediaAsset, identity: string, epoch: number) {
@@ -210,18 +245,16 @@ async function fetchAndCache(asset: MediaAsset, identity: string, epoch: number)
   const blob = await response.blob();
   if (!blob.size) throw new Error("Image response was empty");
   if (epoch !== mediaCacheEpoch) return "";
-  if (typeof caches !== "undefined") {
-    if (asset.storagePath?.includes("/v3/")) {
-      // Signed URLs are merely transports. The private V3 path contains a
-      // SHA-256 digest, so never overwrite an immutable original with an
-      // unchecked HTTP response or a server-side error disguised as an image.
-      await persistVerifiedOfflineMedia(asset, blob);
-    } else {
-      const cache = await caches.open(currentCacheName());
-      if (epoch !== mediaCacheEpoch) return "";
-      await cache.put(cacheRequest(identity), cacheable).catch(() => undefined);
-      verifiedOfflineImages.delete(identity);
-    }
+  if (isContentAddressed(asset)) {
+    // Verify even on browsers where CacheStorage is unavailable. If a
+    // persistent write fails, never fall back to the unverified signed URL.
+    if (typeof caches !== "undefined") await persistVerifiedOfflineMedia(asset, blob);
+    else await verifyContentAddressedBlob(asset, blob);
+  } else if (typeof caches !== "undefined") {
+    const cache = await caches.open(currentCacheName());
+    if (epoch !== mediaCacheEpoch) return "";
+    await cache.put(cacheRequest(identity), cacheable).catch(() => undefined);
+    if (epoch === mediaCacheEpoch) verifiedOfflineImages.delete(identity);
   }
   if (epoch !== mediaCacheEpoch) return "";
   const objectUrl = URL.createObjectURL(blob);
@@ -233,7 +266,7 @@ async function fetchAndCache(asset: MediaAsset, identity: string, epoch: number)
 export async function resolveMediaSource(asset?: MediaAsset, allowNetwork = true): Promise<string> {
   if (!asset?.src && !asset?.storagePath) return "";
   const epoch = mediaCacheEpoch;
-  if (asset.src && isInlineSource(asset.src)) {
+  if (asset.src && isInlineSource(asset.src) && !isContentAddressed(asset)) {
     if (asset.storagePath) void persistInlineSource(asset, mediaIdentity(asset), epoch);
     return asset.src;
   }
@@ -242,18 +275,21 @@ export async function resolveMediaSource(asset?: MediaAsset, allowNetwork = true
   if (!identity) return asset.src || "";
   const inMemory = objectUrls.get(identity);
   if (inMemory) return inMemory;
+  // A cache-only miss must not poison a simultaneous network-capable
+  // lookup, nor join an ongoing download as if it were an offline hit.
+  if (!allowNetwork) return readCachedSource(asset, identity, epoch).catch(() => "");
   const existing = pendingSources.get(identity);
   if (existing) return existing;
 
   const task = (async () => {
-    const cached = await readCachedSource(identity, epoch).catch(() => "");
+    const cached = await readCachedSource(asset, identity, epoch).catch(() => "");
     if (epoch !== mediaCacheEpoch) return "";
     if (cached) return cached;
     if (!allowNetwork || !asset.src) return "";
     try {
       return await fetchAndCache(asset, identity, epoch);
     } catch {
-      return epoch === mediaCacheEpoch ? asset.src || "" : "";
+      return epoch === mediaCacheEpoch && !isContentAddressed(asset) ? asset.src || "" : "";
     }
   })();
 
@@ -400,6 +436,8 @@ export async function loadMediaImage(asset?: MediaAsset) {
 }
 
 export async function clearPersistentMediaCache() {
+  // Invalidate requests already reading/downloading when the user clears the cache.
+  mediaCacheEpoch += 1;
   resetObjectUrls();
   if (typeof caches === "undefined") return;
   const keys = await caches.keys();
