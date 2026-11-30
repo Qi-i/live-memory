@@ -26,8 +26,9 @@ assert.match(deploy,/Update deployment-status branch/);
 // Service Worker must not route any V3 preview subpaths through the V2
 // navigation fallback or stale-while-revalidate cache.
 assert.match(sw,/const previewPath = new URL\("v3-preview\/", self\.registration\.scope\)\.pathname/);
-assert.match(sw,/if \(sameOrigin && url\.pathname\.startsWith\(previewPath\)\) return/);
-assert.ok(sw.indexOf("if (sameOrigin && url.pathname.startsWith(previewPath)) return") <
+assert.match(sw,/const betaPath = new URL\("v3-beta\/", self\.registration\.scope\)\.pathname/);
+assert.match(sw,/if \(sameOrigin && \[previewPath, betaPath\]\.some/);
+assert.ok(sw.indexOf("if (sameOrigin && [previewPath, betaPath].some") <
   sw.indexOf('if (request.mode === "navigate")'),
   "Preview bypass must come BEFORE V2 navigation caching");
 assert.match(preview,/browserVerified=true/);
