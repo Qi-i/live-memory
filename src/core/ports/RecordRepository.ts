@@ -21,6 +21,8 @@ export class LocalRevisionChanged extends Error {
 export interface RecordRepository {
   readonly scope: string;
   list(): Promise<EventRecord[]>;
+  /** Optional indexed single-record read; older adapters retain list fallback. */
+  get?(id:string):Promise<EventRecord|undefined>;
   /** Restricted to controlled migrations and imports; not for interactive editing. */
   upsert(record: EventRecord): Promise<void>;
   /**

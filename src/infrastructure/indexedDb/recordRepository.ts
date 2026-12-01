@@ -37,6 +37,20 @@ export class IndexedDbRecordRepository implements RecordRepository {
     });
   }
 
+  async get(id:string):Promise<EventRecord|undefined>{
+    const db=await this.open();
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction(RECORD_STORE,"readonly");
+      const req=tx.objectStore(RECORD_STORE).get(id);
+      tx.oncomplete=()=>{
+        db.close();
+        try{this.checkScope();resolve(req.result?normalizeRecord(req.result as EventRecord):undefined)}catch(error){reject(error)}
+      };
+      tx.onabort=()=>{db.close();reject(tx.error??Error("Record read aborted"))};
+      tx.onerror=()=>{db.close();reject(tx.error??Error("Record read failed"))};
+    });
+  }
+
   async upsert(record: EventRecord): Promise<void> {
     const db = await this.open();
     this.checkScope();

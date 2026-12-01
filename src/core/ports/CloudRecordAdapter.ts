@@ -17,6 +17,10 @@ export interface CloudRecordAdapter {
   readonly accountScope: string;
   readonly includeMedia: boolean;
   list(): Promise<CloudRecordEnvelope[]>;
+  /** Verified metadata-only inventory for revision decisions. Display callers still use list(). */
+  listForSync?():Promise<CloudRecordEnvelope[]>;
+  /** Hydrate a conflict only when it actually needs review. */
+  prepareReview?(record:EventRecord):Promise<EventRecord>;
   /** Materialize and validate incoming private media before the local row is acknowledged. */
   prepareIncoming?(record: EventRecord): Promise<EventRecord>;
   /**

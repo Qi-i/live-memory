@@ -45,7 +45,7 @@ export async function synchronizeRecords(
   if (!cloud.identity.trim()) throw new Error("A cloud provider identity is required");
 
   const snapshot = await local.list();
-  const remoteRecords = await cloud.list();
+  const remoteRecords = await (cloud.listForSync?cloud.listForSync():cloud.list());
   // The core must NOT assume every transport returns trustworthy unique IDs.
   // A malformed/duplicate row could collapse in Map() and cause the wrong
   // cloud revision to overwrite another device's archive. Abort the entire
@@ -75,15 +75,15 @@ export async function synchronizeRecords(
     const onDevice = localById.get(id);
     const envelope = remoteById.get(id);
     const inCloud = envelope?.record;
+    const localRevision=onDevice?await recordRevision(onDevice,cloud.includeMedia):undefined;
+    const remoteRevision=inCloud?await recordRevision(inCloud,cloud.includeMedia):undefined;
     const decision = decideRecordSync({
-      localRevision: onDevice ? await recordRevision(onDevice, cloud.includeMedia) : undefined,
-      remoteRevision: inCloud ? await recordRevision(inCloud, cloud.includeMedia) : undefined,
-      acknowledgedRevision: baselines.read(id),
+      localRevision,remoteRevision,acknowledgedRevision:baselines.read(id),
     });
 
     switch (decision.action) {
       case "unchanged":
-        if (inCloud) toAcknowledge.push({ id, revision: await recordRevision(inCloud, cloud.includeMedia) });
+        if (remoteRevision) toAcknowledge.push({ id, revision: remoteRevision });
         break;
       case "pull-new":
         if (options.newRecordPolicy === "none") { deferred.add(id); break; }
@@ -100,7 +100,7 @@ export async function synchronizeRecords(
         break;
       case "conflict":
       case "unbased-divergence":
-        if (onDevice && inCloud) reviews.push({ recordId: id, action: decision.action, local: onDevice, remote: inCloud });
+        if (onDevice && inCloud) reviews.push({ recordId: id, action: decision.action, local: onDevice, remote: cloud.prepareReview?await cloud.prepareReview(inCloud):inCloud });
         break;
     }
   }
@@ -108,7 +108,7 @@ export async function synchronizeRecords(
   // Compare against LIVE device state before upload. An editor may have saved
   // again while our cloud listing request was in flight.
   for (const candidate of toUpload) {
-    const current = (await local.list()).find((record) => record.id === candidate.record.id);
+    const current = local.get?await local.get(candidate.record.id):(await local.list()).find((record) => record.id === candidate.record.id);
     if (!current || !recordContentEqual(current, candidate.record, cloud.includeMedia)) {
       deferred.add(candidate.record.id);
       continue;
