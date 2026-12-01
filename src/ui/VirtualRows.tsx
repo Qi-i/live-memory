@@ -29,7 +29,7 @@ function ViewportBlock<T extends Identified>({items,start,estimate,render,force}
   },[mounted])
   return <div ref={host} className="qi-virtual-block" data-virtual-start={start} data-virtual-mounted={mounted?'true':'false'}
     style={!mounted?{minHeight:measured.current||items.length*estimate}:undefined}
-    onFocusCapture={()=>setFocused(true)} onBlurCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setFocused(false)}}>
+    onFocusCapture={()=>setFocused(true)} onBlurCapture={event=>{if(!(event.relatedTarget instanceof Node)||!event.currentTarget.contains(event.relatedTarget))setFocused(false)}}>
     {mounted?<div ref={content} className="qi-virtual-block-content">{items.map((row,i)=>render(row,start+i))}</div>:null}
   </div>
 }
@@ -43,6 +43,6 @@ export default function VirtualRows<T extends Identified>({rows,render,estimate=
   if(rows.length<=threshold)return <>{rows.map(render)}</>
   return <div className="qi-virtual-rows">
     <div className="qi-virtual-toolbar"><span>共 {rows.length} 项</span><button type="button" onClick={()=>setAll(v=>!v)} aria-pressed={all}>{all?'恢复按需渲染':fullLabel}</button></div>
-    {blocks.map(block=><ViewportBlock key={block.key} {...block} estimate={estimate} render={render} force={all}/>)}
+    {blocks.map(block=><ViewportBlock key={block.key} items={block.items} start={block.start} estimate={estimate} render={render} force={all}/>)}
   </div>
 }

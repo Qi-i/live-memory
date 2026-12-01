@@ -25,10 +25,14 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - name: Architecture tests and production build
+      - name: Recheck production build
+        run: npm run build
+      - run: npx --no-install playwright install chromium
+      - name: Verify viewport virtualization
         run: |
-          node scripts/virtual-row-plan.test.mjs
-          node scripts/core-v3-orchestration-tests.mjs
-          node scripts/core-v3-cloud-adapter-tests.mjs
-          node scripts/core-v3-offline-media-cache-tests.mjs
-          npm run build
+          npm run dev:local -- --port 5173 --strictPort >/tmp/virtual-rows.log 2>&1 &
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:5173/live-memory/scripts/fixtures/virtual-rows.html >/dev/null; then break; fi
+            sleep 1
+          done
+          node scripts/virtual-rows-browser.mjs

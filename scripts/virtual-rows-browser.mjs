@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+const browser=await chromium.launch({headless:true});
+try{
+ const page=await browser.newPage({viewport:{width:900,height:700}});
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('http://127.0.0.1:5173/live-memory/scripts/fixtures/virtual-rows.html');
+ const rows=page.locator('[data-row-id]');
+ await page.locator('[data-row-id="row-0"]').waitFor();
+ await page.waitForFunction(()=>document.querySelectorAll('[data-row-id]').length<100);
+ const initially=await rows.count();assert.ok(initially>0&&initially<100);
+ await page.locator('#viewport').evaluate(node=>node.scrollTop=21000);
+ await page.locator('[data-row-id="row-500"]').waitFor();
+ await page.waitForFunction(()=>!document.querySelector('[data-row-id="row-0"]'));
+ assert.ok(await rows.count()<100);
+ await page.locator('#viewport').evaluate(node=>node.scrollTop=node.scrollHeight);
+ await page.locator('[data-row-id="row-999"]').waitFor();
+ assert.ok(await rows.count()<100);
+ await page.locator('#viewport').evaluate(node=>node.scrollTop=0);
+ await page.locator('[data-row-id="row-0"]').waitFor();
+ await page.locator('[data-row-id="row-0"]').focus();
+ await page.locator('#viewport').evaluate(node=>node.scrollTop=21000);
+ await page.locator('[data-row-id="row-500"]').waitFor();
+ assert.equal(await page.locator('[data-row-id="row-0"]').count(),1,'focused block must remain mounted');
+ await page.getByRole('button',{name:'显示全部（便于页面查找）',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelectorAll('[data-row-id]').length===1000);
+ await page.getByRole('button',{name:'恢复按需渲染',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelectorAll('[data-row-id]').length<100);
+ await page.locator('#filter').click();
+ await page.waitForFunction(()=>document.querySelectorAll('[data-row-id]').length===10);
+ assert.deepEqual(errors,[]);
+ console.log('Browser: 1000 variable-height rows, near-view mounting, offscreen unmount, scroll end, focus pin and full-list fallback passed; initial mounted rows '+initially);
+}finally{await browser.close()}
