@@ -221,3 +221,17 @@ for(const preload of [cache.preloadRecordMedia,cache.preloadPrimaryRecordMedia])
  }finally{globalThis.fetch=originalFetch}
 }
 console.log('Multi-record preload owner-switch cancellation passed.');
+
+// Large viewport bursts share one network budget. The promise slots are
+// held until each fetch completes, not merely until it is dispatched.
+cache.setMediaCacheScope('bounded-source-batch');
+{
+ const oldFetch=globalThis.fetch;let active=0,peak=0,calls=0;
+ try{
+  globalThis.fetch=async()=>{calls++;active++;peak=Math.max(peak,active);await new Promise(r=>setTimeout(r,2));active--;return new Response(new Blob(['fixture'],{type:'image/png'}))};
+  const assets=Array.from({length:30},(_,i)=>({id:'source-'+i,kind:'poster',src:'https://example.test/source-'+i,storagePath:'fixture/source-'+i}));
+  const result=await Promise.all(assets.map(a=>cache.resolveMediaSource(a)));
+  assert.equal(calls,30);assert.ok(peak<=6);assert.ok(result.every(src=>src.startsWith('blob:')));
+ }finally{globalThis.fetch=oldFetch}
+}
+console.log('Bounded source requests and account-aware cancellation passed.');

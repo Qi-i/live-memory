@@ -17,17 +17,27 @@ const DECODE_PIXEL_BUDGET = 24_000_000;
 const DECODE_ENTRY_LIMIT = 48;
 const DIMENSION_ENTRY_LIMIT = 2048;
 let retainedPixels=0;
-let activeDecodes=0;
-const decodeWaiters:Array<()=>void>=[];
-async function withDecodeSlot<T>(work:()=>Promise<T>):Promise<T>{
-  if(activeDecodes>=4)await new Promise<void>(resolve=>decodeWaiters.push(resolve));
-  else activeDecodes++;
-  try{return await work()}
-  finally{
-    const next=decodeWaiters.shift();
-    if(next)next();else activeDecodes--;
+/** Separate network/cache and decoded-image budgets. Queued tasks carry a
+ * scope predicate; cancellation resolves obsolete jobs without starting them.
+ * Running jobs retain their slots until settled, including after logout. */
+class ScopedWorkPool {
+  private active=0;
+  private waiting:Array<()=>void>=[];
+  constructor(private readonly limit:number){}
+  async run<T>(current:()=>boolean,work:()=>Promise<T>,cancelled:T):Promise<T>{
+    if(!current())return cancelled;
+    if(this.active>=this.limit)await new Promise<void>(resolve=>this.waiting.push(resolve));
+    else this.active++;
+    try{return current()?await work():cancelled}
+    finally{
+      const next=this.waiting.shift();
+      if(next)next();else this.active--;
+    }
   }
 }
+const decodePool=new ScopedWorkPool(4);
+const sourcePool=new ScopedWorkPool(6);
+let scopeAbort=new AbortController();
 function decodedIdentity(asset:MediaAsset){
   // Inline originals without immutable storage identity may be replaced.
   return mediaIdentity(asset)||`inline:${asset.id}:${asset.updatedAt||""}:${asset.src||""}`;
@@ -81,6 +91,7 @@ async function openScopedCache(epoch:number){
 }
 
 function resetObjectUrls() {
+  scopeAbort.abort();scopeAbort=new AbortController();
   objectUrls.forEach((url) => URL.revokeObjectURL(url));
   objectUrls.clear();
   pendingSources.clear();
@@ -325,16 +336,21 @@ async function persistInlineSource(asset: MediaAsset, identity: string, epoch: n
 }
 
 async function fetchAndCache(asset: MediaAsset, identity: string, epoch: number) {
-  if (!asset.src) return "";
-  const response = await fetch(asset.src, {
-    mode: "cors",
-    credentials: "omit",
-    cache: "force-cache",
-  });
-  if (!response.ok || response.type === "opaque") throw new Error(`Image request failed: ${response.status}`);
-
-  const cacheable = response.clone();
-  const blob = await response.blob();
+  if (!asset.src||epoch!==mediaCacheEpoch) return "";
+  const ownerSignal=scopeAbort.signal;
+  const controller=new AbortController();
+  const abort=()=>controller.abort();
+  ownerSignal.addEventListener("abort",abort,{once:true});
+  const timeout=setTimeout(abort,25000);
+  let cacheable:Response,blob:Blob;
+  try{
+    const response=await fetch(asset.src,{mode:"cors",credentials:"omit",cache:"force-cache",signal:controller.signal});
+    if(!response.ok||response.type==="opaque")throw Error(`Image request failed: ${response.status}`);
+    cacheable=response.clone();
+    blob=await response.blob();
+  }finally{
+    clearTimeout(timeout);ownerSignal.removeEventListener("abort",abort);
+  }
   if (!blob.size) throw new Error("Image response was empty");
   if (epoch !== mediaCacheEpoch) return "";
   if (isContentAddressed(asset)) {
@@ -383,12 +399,12 @@ export async function resolveMediaSource(asset?: MediaAsset, allowNetwork = true
     const cached = await readCachedSource(asset, identity, epoch).catch(() => "");
     // Reading a data:/blob: source is local and still requires SHA validation.
     if (cached || epoch !== mediaCacheEpoch || !asset.src || !isInlineSource(asset.src)) return cached;
-    return fetchAndCache(asset,identity,epoch).catch(()=>"");
+    return sourcePool.run(()=>epoch===mediaCacheEpoch,()=>fetchAndCache(asset,identity,epoch).catch(()=>""),"");
   }
   const existing = pendingSources.get(identity);
   if (existing) return existing;
 
-  const task = (async () => {
+  const task = sourcePool.run(()=>epoch===mediaCacheEpoch,async () => {
     const cached = await readCachedSource(asset, identity, epoch).catch(() => "");
     if (epoch !== mediaCacheEpoch) return "";
     if (cached) return cached;
@@ -398,7 +414,7 @@ export async function resolveMediaSource(asset?: MediaAsset, allowNetwork = true
     } catch {
       return epoch === mediaCacheEpoch && !isContentAddressed(asset) ? asset.src || "" : "";
     }
-  })();
+  },"");
 
   pendingSources.set(identity, task);
   // An old account's request must never remove a new account's in-flight entry.
@@ -517,7 +533,7 @@ export async function loadMediaImage(asset?: MediaAsset) {
   }
   const existing=pendingDecodes.get(identity);
   if(existing)return existing;
-  const task=withDecodeSlot(async()=>{
+  const task=decodePool.run(()=>epoch===mediaCacheEpoch,async()=>{
     if(epoch!==mediaCacheEpoch)return null;
     const src=await resolveMediaSource(asset);
     if(!src||epoch!==mediaCacheEpoch)return null;
@@ -538,7 +554,7 @@ export async function loadMediaImage(asset?: MediaAsset) {
     if(epoch!==mediaCacheEpoch)return null;
     if(image)retainDecoded(identity,image);
     return image;
-  });
+  },null);
   pendingDecodes.set(identity,task);
   try{return await task}
   finally{if(pendingDecodes.get(identity)===task)pendingDecodes.delete(identity)}
