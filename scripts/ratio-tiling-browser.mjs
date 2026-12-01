@@ -54,7 +54,7 @@ try{
  const expected=before.slice();[expected[0],expected[1]]=[expected[1],expected[0]];
  assert.deepEqual(await order(),expected);
  await page.getByLabel('选择需要调整权重的海报').selectOption(before[0]);
- const weight=page.getByLabel('主图权重');await weight.focus();await weight.press('End');await ready();verify(await geometry());
+ const weight=page.getByRole('slider',{name:'主图权重',exact:true});await weight.focus();await weight.press('End');await ready();verify(await geometry());
  assert.equal(await weight.inputValue(),'8');
  await page.getByRole('button',{name:'恢复默认',exact:true}).click();await ready();
  await page.waitForFunction(expected=>Array.from(document.querySelectorAll('.share-layout-canvas-wall .share-layout-poster')).map(n=>n.dataset.posterId).join('|')===expected,before.join('|'));
