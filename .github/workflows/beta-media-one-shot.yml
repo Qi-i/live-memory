@@ -1,0 +1,42 @@
+name: Beta media and share verification
+on:
+  push:
+    branches:
+      - fix/beta-worker-isolation-release-lock-20261201
+    paths:
+      - .github/workflows/beta-media-one-shot.yml
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      VITE_ACCOUNT_SUPABASE_URL: https://example.supabase.co
+      VITE_ACCOUNT_SUPABASE_ANON_KEY: synthetic-verification-key
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Synthetic cache and layout tests
+        run: |
+          node scripts/core-v3-offline-media-cache-tests.mjs
+          node scripts/ratio-tiling-tests.mjs
+          node scripts/poster-preferences-tests.mjs
+          node scripts/share-studio-adaptive-tests.mjs
+          node scripts/v5-layout-contracts.mjs
+          npm run build
+      - run: npx --no-install playwright install chromium
+      - name: Actual browser layout, manual swap and PNG export
+        run: |
+          npm run dev:local -- --port 5173 --strictPort >/tmp/ratio-preview.log 2>&1 &
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:5173/live-memory/scripts/fixtures/ratio-tiling.html >/dev/null; then break; fi
+            sleep 1
+          done
+          node scripts/ratio-tiling-browser.mjs
