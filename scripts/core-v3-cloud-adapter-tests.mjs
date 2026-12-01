@@ -23,6 +23,7 @@ const ACCOUNT_A="11111111-1111-1111-1111-111111111111";
 const ACCOUNT_B="22222222-2222-2222-2222-222222222222";
 class FakeRpc {
   rows=new Map();
+  pageCap=Infinity;
   calls=[];
   mode="v2";
   actor=ACCOUNT_A;
@@ -38,7 +39,7 @@ class FakeRpc {
         return {range:async (start,end)=>{
           if(this.onRange) await this.onRange();
           const sorted=[...this.rows.values()].sort((a,b)=>a.id.localeCompare(b.id));
-          return {data:sorted.slice(start,end+1),error:null};
+          return {data:sorted.slice(start,Math.min(end+1,start+this.pageCap)),error:null};
         }};
       }};
     }};
@@ -172,7 +173,7 @@ const originalInsertedFrom = insertedDuringRead.from.bind(insertedDuringRead);
 let insertionReads = 0;
 insertedDuringRead.from = (table) => {
   insertionReads += 1;
-  if (insertionReads === 2) insertedDuringRead.rows.set("two", {
+  if (insertionReads === 3) insertedDuringRead.rows.set("two", {
     id:"two",payload:{...record,id:"two",media:[]},v3_revision:1,
   });
   return originalInsertedFrom(table);
@@ -189,7 +190,7 @@ const originalEditedFrom = editedDuringRead.from.bind(editedDuringRead);
 let editReads = 0;
 editedDuringRead.from = (table) => {
   editReads += 1;
-  if (editReads === 2) editedDuringRead.rows.set("one", {
+  if (editReads === 3) editedDuringRead.rows.set("one", {
     id:"one",payload:{...record,id:"one",title:"A concurrent V2 edit",media:[]},v3_revision:2,
   });
   return originalEditedFrom(table);
@@ -230,13 +231,13 @@ assert.equal(nativeRows.length,1);
 assert.equal(nativeRows[0].serverRevision,"7");
 assert.equal(nativeRows[0].record.media[0].storagePath,"private/user/one.png");
 assert.equal(hydrateCalls,0);
-assert.equal(nativeFeedClient.calls.filter(call=>call[0]==="select").length,2,
+assert.equal(nativeFeedClient.calls.filter(call=>call[0]==="select").length,4,
   "Native V3 metadata must verify the full cloud inventory twice");
 
 // Mutating the SAME response object before the second scan previously
 // tricked a pair of live object references into appearing identical.
 nativeFeedClient.onRange=async()=>{
-  if(nativeFeedClient.calls.filter(call=>call[0]==="select").length===4){
+  if(nativeFeedClient.calls.filter(call=>call[0]==="select").length===7){
     nativeFeedClient.rows.get("one").payload.title="Changed during scan";
   }
 };
@@ -247,3 +248,10 @@ nativeFeedClient.onRange=null;
 assert.doesNotMatch(adapterCode, /\.upsert\(|\.delete\(/,
   "V3 cloud adapter cannot fall back to an unconditional public write");
 console.log("V3 cloud transport tests passed: CAS revisions, source metadata-only account read, no media hydration, mutable snapshot drift, signed-URL stripping, account privacy.");
+
+// A server-imposed cap below the requested page size is not EOF.
+many.pageCap=73;
+const capped=await new adapter.SupabaseV3RecordAdapter(many,"account","auth-user",ACCOUNT_A,undefined,async()=>{}).listForSync();
+assert.equal(capped.length,1007);
+assert.deepEqual(capped.map(x=>x.record.id),all.map(x=>x.record.id));
+console.log('Capped server pagination and metadata-only sync inventory passed.');
