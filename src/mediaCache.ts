@@ -401,20 +401,20 @@ export async function resolveMediaSource(asset?: MediaAsset, allowNetwork = true
   return task;
 }
 
-export function useCachedMediaSrc(asset?: MediaAsset) {
+export function useCachedMediaSrc(asset?: MediaAsset, enabled=true) {
   const identity=asset?decodedIdentity(asset):"";
   const [epoch]=useState(()=>mediaCacheEpoch);
   const [resolved,setResolved]=useState(()=>({identity,epoch,src:peekResolvedMediaSource(asset)}));
   useEffect(()=>{
     let active=true;
     setResolved({identity,epoch,src:epoch===mediaCacheEpoch?peekResolvedMediaSource(asset):""});
-    if(asset&&epoch===mediaCacheEpoch)void resolveMediaSource(asset).then(src=>{
+    if(enabled&&asset&&epoch===mediaCacheEpoch)void resolveMediaSource(asset).then(src=>{
       if(active&&epoch===mediaCacheEpoch)setResolved({identity,epoch,src});
     });
     const onScopeChanged=()=>{active=false;setResolved({identity,epoch,src:""})};
     window.addEventListener(MEDIA_CACHE_SCOPE_EVENT,onScopeChanged);
     return()=>{active=false;window.removeEventListener(MEDIA_CACHE_SCOPE_EVENT,onScopeChanged)};
-  },[identity,epoch,asset?.src,asset?.updatedAt]);
+  },[identity,epoch,enabled,asset?.src,asset?.updatedAt]);
   // A render before effects execute must not display another asset/account.
   if(epoch!==mediaCacheEpoch)return "";
   return resolved.identity===identity&&resolved.epoch===epoch?resolved.src:peekResolvedMediaSource(asset);

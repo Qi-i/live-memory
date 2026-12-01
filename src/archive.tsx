@@ -42,6 +42,7 @@ import { ShareStudio, type ShareFormat } from "./shareStudio";
 import { BrandMark } from "./brand";
 import { EmptyState } from "./ui/PagePrimitives";
 import { loadMediaImage, resolveMediaSource, useCachedMediaSrc } from "./mediaCache";
+import {useNearViewport} from "./ui/useNearViewport";
 import { loadAmap, type AMapMapInstance, type AMapNamespace, type AMapMarkerInstance } from "./amap";
 import "./archiveContextMenu.css";
 export type { ShareFormat } from "./shareStudio";
@@ -927,11 +928,13 @@ function ListView({ records, onOpen }: { records: EventRecord[]; onOpen: (record
 }
 
 function RecordMedia({ media, alt, fallback = "图片待补", onClick }: { media?: MediaAsset; alt?: string; fallback?: string; onClick?: (event: MouseEvent<HTMLImageElement | HTMLSpanElement>) => void }) {
-  const src = useCachedMediaSrc(media);
+  const {ref,ready}=useNearViewport();
+  const src = useCachedMediaSrc(media,ready);
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [src, media?.storagePath]);
-  if (!src || failed) return <span className="record-media-fallback" onClick={onClick}>{media?.storagePath ? "图片正在载入" : fallback}</span>;
+  if (!src || failed) return <span ref={ref} className="record-media-fallback" onClick={onClick}>{media?.storagePath ? (failed?"图片暂不可用":"图片正在载入") : fallback}</span>;
   return <img
+    ref={ref}
     src={src}
     alt={alt || ""}
     loading="lazy"
