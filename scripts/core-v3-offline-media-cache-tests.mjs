@@ -204,3 +204,20 @@ try{
  await cache.measureMediaImage(images[0]);assert.equal(decodeCount,count+2,"dimensions must be account scoped");
 }finally{globalThis.Image=priorImage}
 console.log("Decoded image pixel budget, bounded concurrency and metadata reuse passed.");
+
+// Switching owners while the first preload worker is awaiting network must
+// cancel the entire old batch, not just that single cache write.
+for(const preload of [cache.preloadRecordMedia,cache.preloadPrimaryRecordMedia]){
+ cache.setMediaCacheScope('old-preload-owner');
+ const current=cache.captureMediaCacheScope();
+ const originalFetch=globalThis.fetch;let calls=0;
+ const batch=Array.from({length:12},(_,i)=>({id:'record-'+i,media:[{id:'poster-'+i,kind:'poster',src:'https://example.test/old-'+i+'.png',storagePath:'old-owner/poster-'+i+'.png'}]}));
+ try{
+  globalThis.fetch=async()=>{calls++;cache.setMediaCacheScope('new-preload-owner');return new Response(new Blob(['synthetic'],{type:'image/png'}))};
+  await preload(batch,preload===cache.preloadRecordMedia?12:1);
+  assert.equal(current(),false);assert.equal(calls,1,'no old assets should start network requests in new owner scope');
+  const before=calls;
+  assert.equal(await cache.resolveMediaSource(batch[11].media[0],false),'');assert.equal(calls,before);
+ }finally{globalThis.fetch=originalFetch}
+}
+console.log('Multi-record preload owner-switch cancellation passed.');

@@ -58,6 +58,13 @@ let cleanupRegistered = false;
 let mediaCacheScope = "anonymous";
 let mediaCacheEpoch = 0;
 
+/** Fence a multi-step consumer, not just each individual fetch. A later
+ * iteration must never resolve an old owner's asset in a new owner scope. */
+export function captureMediaCacheScope(){
+  const epoch=mediaCacheEpoch;
+  return ()=>epoch===mediaCacheEpoch;
+}
+
 async function secureIdentity(value:string) {
   const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value)));
   return Array.from(digest,byte=>byte.toString(16).padStart(2,"0")).join("");
@@ -432,6 +439,7 @@ export function mediaPreloadPlan(limit = 80, constrained?: boolean) {
 }
 
 export async function preloadPrimaryRecordMedia(records: EventRecord[], workers = 6, posterOnly = false) {
+  const current=captureMediaCacheScope();
   const unique = new Map<string, MediaAsset>();
   for (const record of records) {
     const asset = record.media.find((item) => item.kind === "poster") || (posterOnly ? undefined : record.media[0]);
@@ -443,7 +451,7 @@ export async function preloadPrimaryRecordMedia(records: EventRecord[], workers 
   const queue = Array.from(unique.values());
   let cursor = 0;
   const tasks = Array.from({ length: Math.min(Math.max(1, workers), queue.length) }, async () => {
-    while (cursor < queue.length) {
+    while (cursor < queue.length && current()) {
       const asset = queue[cursor];
       cursor += 1;
       await loadMediaImage(asset).catch(() => null);
@@ -485,11 +493,12 @@ export function planMediaPreload(records: Pick<EventRecord, "media">[], limit: n
 }
 
 export async function preloadRecordMedia(records: EventRecord[], limit = 80) {
+  const current=captureMediaCacheScope();
   const plan = mediaPreloadPlan(limit);
   const queue = planMediaPreload(records, plan.limit);
   let cursor = 0;
   const workers = Array.from({ length: Math.min(plan.workers, queue.length) }, async () => {
-    while (cursor < queue.length) {
+    while (cursor < queue.length && current()) {
       const asset = queue[cursor];
       cursor += 1;
       await resolveMediaSource(asset).catch(() => "");

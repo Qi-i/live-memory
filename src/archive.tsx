@@ -41,7 +41,7 @@ import type {
 import { ShareStudio, type ShareFormat } from "./shareStudio";
 import { BrandMark } from "./brand";
 import { EmptyState } from "./ui/PagePrimitives";
-import { loadMediaImage, resolveMediaSource, useCachedMediaSrc } from "./mediaCache";
+import { captureMediaCacheScope, loadMediaImage, resolveMediaSource, useCachedMediaSrc } from "./mediaCache";
 import {useNearViewport} from "./ui/useNearViewport";
 import { loadAmap, type AMapMapInstance, type AMapNamespace, type AMapMarkerInstance } from "./amap";
 import "./archiveContextMenu.css";
@@ -637,6 +637,7 @@ function placeGroupMapFingerprint(groups: PlaceGroup[]) {
 }
 
 async function resolveMarkerPosterSources(groups: PlaceGroup[]) {
+  const current=captureMediaCacheScope();
   const sources = new Map<string, string>();
   const records = new Map<string, EventRecord>();
   for (const group of groups) {
@@ -645,10 +646,11 @@ async function resolveMarkerPosterSources(groups: PlaceGroup[]) {
   await Promise.all(Array.from(records.values()).map(async (record) => {
     const media = primaryMedia(record);
     const image = await loadMediaImage(media).catch(() => null);
+    if(!current())return;
     const source = image?.src || await resolveMediaSource(media).catch(() => "");
-    if (source) sources.set(record.id, source);
+    if (current()&&source) sources.set(record.id, source);
   }));
-  return sources;
+  return current()?sources:new Map<string,string>();
 }
 
 function buildPosterMarkerContent(group: PlaceGroup, posterSources: Map<string, string>) {

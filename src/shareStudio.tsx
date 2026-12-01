@@ -27,7 +27,7 @@ import { BrandLockup } from "./brand";
 import type { EventCategory, EventRecord, MapConfig } from "./domain";
 import { categoryLabels, effectiveStatus, primaryMedia } from "./domain";
 import { loadAmap, type AMapLngLatLike, type AMapNamespace } from "./amap";
-import { loadMediaImage, measureMediaImage, useCachedMediaSrc } from "./mediaCache";
+import { captureMediaCacheScope, loadMediaImage, measureMediaImage, useCachedMediaSrc } from "./mediaCache";
 import "./shareStudio.css";
 import { useDialogBehavior } from "./ui/useDialogBehavior";
 import { curateFeaturedRecords } from "./ui/real/curateFeaturedRecords";
@@ -100,6 +100,7 @@ interface ExportOptions {
   sortMode: SortMode;
   mapSnapshot?: HTMLCanvasElement | null;
   spec: CanvasSpec;
+  assertCurrentScope:()=>void;
 }
 
 const categoryOptions: EventCategory[] = ["concert", "festival", "livehouse", "theatre", "other"];
@@ -180,6 +181,8 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   const earliestDate = eligibleRecords.length ? eligibleRecords[eligibleRecords.length - 1].date : "";
   const latestDate = eligibleRecords.length ? eligibleRecords[0].date : "";
   const [layout, setLayout] = useState<ShareLayout>("wall");
+  const [currentMediaScope]=useState(()=>captureMediaCacheScope());
+  const assertCurrentScope=()=>{if(!currentMediaScope())throw Error("账号已切换，已停止本次分享导出。")};
   const [palette, setPalette] = useState<SharePalette>("jade");
   const [tilingBalance,setTilingBalance]=useState(80);
   const [tilingGap,setTilingGap]=useState(4);
@@ -422,17 +425,17 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
       const records=selectedRecords.slice();
       let cursor=0;
       await Promise.all(Array.from({length:Math.min(6,records.length)},async()=>{
-        while(cursor<records.length&&active){
+        while(cursor<records.length&&active&&currentMediaScope()){
           const index=cursor++,record=records[index],asset=primaryMedia(record);
           const dimensions=await measureMediaImage(asset).catch(()=>null);
           if(asset&&dimensions&&dimensions.width>0&&dimensions.height>0)
             records[index]={...record,media:record.media.map(item=>item.id===asset.id?{...item,...dimensions}:item)};
         }
       }));
-      if(active)setResolved({source:selectedRecords,records});
-    })().catch(()=>{if(active)setResolved({source:selectedRecords,records:selectedRecords})}).finally(()=>{if(active)setPreparing(false)});
+      if(active&&currentMediaScope())setResolved({source:selectedRecords,records});
+    })().catch(()=>{if(active&&currentMediaScope())setResolved({source:selectedRecords,records:selectedRecords})}).finally(()=>{if(active&&currentMediaScope())setPreparing(false)});
     return () => { active = false; };
-  }, [selectedRecords]);
+  }, [selectedRecords,currentMediaScope]);
 
   function toggleCategory(category: EventCategory) {
     setCategories((current) => {
@@ -468,6 +471,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
     setSaved(false);
     setError("");
     try {
+      assertCurrentScope();
       if(experience==="v3" && !allowMissingPosters){
         // Checking the shared decoded-media cache is essential: a browser
         // can show a remote <img> yet be unable to draw it into a PNG due to
@@ -476,6 +480,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
         // Bound the number of live decoded originals; never allocate all
         // selected posters simultaneously merely to preflight an export.
         for(const record of selectedRecords){
+          assertCurrentScope();
           const asset=primaryMedia(record);
           if(!asset||!await loadMediaImage(asset).catch(()=>null))unavailable++;
         }
@@ -484,6 +489,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
           return;
         }
       }
+      assertCurrentScope();
       const mapSnapshot = layout === "cities" ? captureShareAmapSurface() : null;
       await exportSharePng({
         records: layoutRecords,
@@ -497,6 +503,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
         showStats,
         sortMode,
         mapSnapshot,
+        assertCurrentScope,
       });
       setSaved(true);
       window.setTimeout(() => setSaved(false), 2400);
@@ -1524,6 +1531,7 @@ function getCanvasSpec(format: ShareFormat, count: number, layout: ShareLayout, 
 }
 
 async function exportSharePng(options: ExportOptions) {
+  options.assertCurrentScope();
   const spec = options.spec;
   if(spec.width>16000||spec.height>16000||spec.width*spec.height>64000000)throw Error("画幅超出浏览器安全导出限制，请减少场次或使用其他画幅。");
   const canvas = document.createElement("canvas");
@@ -1532,6 +1540,7 @@ async function exportSharePng(options: ExportOptions) {
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Canvas is unavailable");
   await document.fonts?.ready;
+  options.assertCurrentScope();
 
   const palette = palettes[options.palette];
   drawBackground(context, spec.width, spec.height, palette);
@@ -1541,14 +1550,16 @@ async function exportSharePng(options: ExportOptions) {
   if (options.layout === "timeline") await drawTimelineCanvas(context, buildTimelineBands(options.records, area, spec), options, palette);
   else if (options.layout === "cities") await drawCitiesCanvas(context, buildCityModel(options.records, area, spec), options, palette);
   else if (options.layout === "tickets") {
-    for (const slot of buildTicketSlots(options.records, area, spec)) await drawTicket(context, slot.record, slot.rect, palette);
+    for (const slot of buildTicketSlots(options.records, area, spec)) {options.assertCurrentScope();await drawTicket(context, slot.record, slot.rect, palette);}
   } else {
     const slots = options.layout === "magazine" ? buildMagazineSlots(options.records, area, spec) : buildWallFillSlots(options.records, area, spec);
-    for (const slot of slots) await drawPoster(context, slot.record, slot.rect, palette, options.showDetails, slot.emphasis,slot.exact);
+    for (const slot of slots) {options.assertCurrentScope();await drawPoster(context, slot.record, slot.rect, palette, options.showDetails, slot.emphasis,slot.exact);}
   }
 
+  options.assertCurrentScope();
   drawShareFooter(context, spec, options, palette);
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png", 0.96));
+  options.assertCurrentScope();
   if (!blob) throw new Error("PNG export failed");
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
@@ -1644,7 +1655,7 @@ async function drawTimelineCanvas(context: CanvasRenderingContext2D, bands: Time
     context.fillStyle = palette.muted;
     context.font = `800 ${metaSize}px system-ui, sans-serif`;
     context.fillText(`${band.count} 场现场`, band.rect.x + 42 + context.measureText(band.label).width, band.rect.y + 18 + titleSize);
-    for (const slot of band.slots) await drawPoster(context, slot.record, slot.rect, palette, options.showDetails, slot.emphasis,slot.exact);
+    for (const slot of band.slots) {options.assertCurrentScope();await drawPoster(context, slot.record, slot.rect, palette, options.showDetails, slot.emphasis,slot.exact);}
   }
 }
 
@@ -1709,6 +1720,7 @@ async function drawCitiesCanvas(
   }
 
   for (const slot of model.slots) {
+    options.assertCurrentScope();
     await drawPoster(context, slot.record, slot.rect, palette, options.showDetails, slot.emphasis,slot.exact);
   }
 }
