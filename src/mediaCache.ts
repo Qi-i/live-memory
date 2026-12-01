@@ -8,7 +8,50 @@ const pendingSources = new Map<string, Promise<string>>();
 const pendingCacheReads = new Map<string, Promise<string>>();
 const pendingInlinePriming = new Map<string, Promise<boolean>>();
 const primedInline = new Set<string>();
-const decodedImages = new Map<string, Promise<HTMLImageElement | null>>();
+// Only active decodes share promises. Completed images are held in a bounded
+// LRU weighted by decoded pixels, not compressed file size.
+const pendingDecodes = new Map<string, Promise<HTMLImageElement | null>>();
+const decodedImages = new Map<string, {image:HTMLImageElement;pixels:number}>();
+const mediaDimensions = new Map<string,{width:number;height:number}>();
+const DECODE_PIXEL_BUDGET = 24_000_000;
+const DECODE_ENTRY_LIMIT = 48;
+const DIMENSION_ENTRY_LIMIT = 2048;
+let retainedPixels=0;
+let activeDecodes=0;
+const decodeWaiters:Array<()=>void>=[];
+async function withDecodeSlot<T>(work:()=>Promise<T>):Promise<T>{
+  if(activeDecodes>=4)await new Promise<void>(resolve=>decodeWaiters.push(resolve));
+  else activeDecodes++;
+  try{return await work()}
+  finally{
+    const next=decodeWaiters.shift();
+    if(next)next();else activeDecodes--;
+  }
+}
+function decodedIdentity(asset:MediaAsset){
+  // Inline originals without immutable storage identity may be replaced.
+  return mediaIdentity(asset)||`inline:${asset.id}:${asset.updatedAt||""}:${asset.src||""}`;
+}
+function retainDecoded(identity:string,image:HTMLImageElement){
+  const width=image.naturalWidth,height=image.naturalHeight,pixels=width*height;
+  if(!(pixels>0&&Number.isFinite(pixels)))return;
+  mediaDimensions.delete(identity);
+  mediaDimensions.set(identity,{width,height});
+  while(mediaDimensions.size>DIMENSION_ENTRY_LIMIT){
+    const oldest=mediaDimensions.keys().next().value;
+    if(oldest===undefined)break;
+    mediaDimensions.delete(oldest);
+  }
+  const prior=decodedImages.get(identity);
+  if(prior){retainedPixels-=prior.pixels;decodedImages.delete(identity)}
+  if(pixels>DECODE_PIXEL_BUDGET)return;
+  decodedImages.set(identity,{image,pixels});retainedPixels+=pixels;
+  while(retainedPixels>DECODE_PIXEL_BUDGET||decodedImages.size>DECODE_ENTRY_LIMIT){
+    const oldest=decodedImages.keys().next().value;
+    if(oldest===undefined)break;
+    retainedPixels-=decodedImages.get(oldest)!.pixels;decodedImages.delete(oldest);
+  }
+}
 const verifiedOfflineImages = new Set<string>();
 const MEDIA_CACHE_SCOPE_EVENT = "live-memory:media-cache-scope";
 let cleanupRegistered = false;
@@ -38,6 +81,9 @@ function resetObjectUrls() {
   pendingInlinePriming.clear();
   primedInline.clear();
   decodedImages.clear();
+  pendingDecodes.clear();
+  mediaDimensions.clear();
+  retainedPixels=0;
   verifiedOfflineImages.clear();
 }
 
@@ -356,29 +402,22 @@ export async function resolveMediaSource(asset?: MediaAsset, allowNetwork = true
 }
 
 export function useCachedMediaSrc(asset?: MediaAsset) {
-  const [src, setSrc] = useState(() => peekResolvedMediaSource(asset));
-
-  useEffect(() => {
-    let active = true;
-    const resolve = () => {
-      setSrc(peekResolvedMediaSource(asset));
-      if (!asset) return;
-      void resolveMediaSource(asset).then((next) => {
-        if (active) setSrc(next);
-      });
-    };
-    resolve();
-    // Never resolve the previous account's captured asset in the new scope.
-    // AccessGate remounts its subtree when the active owner/mode changes.
-    const onScopeChanged = () => { active = false; setSrc(""); };
-    window.addEventListener(MEDIA_CACHE_SCOPE_EVENT, onScopeChanged);
-    return () => {
-      active = false;
-      window.removeEventListener(MEDIA_CACHE_SCOPE_EVENT, onScopeChanged);
-    };
-  }, [asset?.id, asset?.src, asset?.storagePath, asset?.updatedAt]);
-
-  return src;
+  const identity=asset?decodedIdentity(asset):"";
+  const [epoch]=useState(()=>mediaCacheEpoch);
+  const [resolved,setResolved]=useState(()=>({identity,epoch,src:peekResolvedMediaSource(asset)}));
+  useEffect(()=>{
+    let active=true;
+    setResolved({identity,epoch,src:epoch===mediaCacheEpoch?peekResolvedMediaSource(asset):""});
+    if(asset&&epoch===mediaCacheEpoch)void resolveMediaSource(asset).then(src=>{
+      if(active&&epoch===mediaCacheEpoch)setResolved({identity,epoch,src});
+    });
+    const onScopeChanged=()=>{active=false;setResolved({identity,epoch,src:""})};
+    window.addEventListener(MEDIA_CACHE_SCOPE_EVENT,onScopeChanged);
+    return()=>{active=false;window.removeEventListener(MEDIA_CACHE_SCOPE_EVENT,onScopeChanged)};
+  },[identity,epoch,asset?.src,asset?.updatedAt]);
+  // A render before effects execute must not display another asset/account.
+  if(epoch!==mediaCacheEpoch)return "";
+  return resolved.identity===identity&&resolved.epoch===epoch?resolved.src:peekResolvedMediaSource(asset);
 }
 
 export function mediaPreloadPlan(limit = 80, constrained?: boolean) {
@@ -460,35 +499,53 @@ export async function preloadRecordMedia(records: EventRecord[], limit = 80) {
 }
 
 export async function loadMediaImage(asset?: MediaAsset) {
-  if (!asset) return null;
-  const identity = mediaIdentity(asset) || `inline:${asset.id}:${asset.updatedAt || ""}`;
-  const epoch = mediaCacheEpoch;
-  const existing = decodedImages.get(identity);
-  if (existing) return existing;
-
-  const task = (async () => {
-    const src = await resolveMediaSource(asset);
-    if (!src) return null;
-    return new Promise<HTMLImageElement | null>((resolve) => {
-      const image = new Image();
-      if (!isInlineSource(src)) image.crossOrigin = "anonymous";
-      image.decoding = "async";
-      image.onload = async () => {
-        try {
-          await image.decode?.();
-        } catch {
-          // onload already proves the image is renderable.
-        }
-        resolve(image);
+  if(!asset)return null;
+  const identity=decodedIdentity(asset),epoch=mediaCacheEpoch;
+  const cached=decodedImages.get(identity);
+  if(cached){
+    decodedImages.delete(identity);decodedImages.set(identity,cached);
+    return cached.image;
+  }
+  const existing=pendingDecodes.get(identity);
+  if(existing)return existing;
+  const task=withDecodeSlot(async()=>{
+    if(epoch!==mediaCacheEpoch)return null;
+    const src=await resolveMediaSource(asset);
+    if(!src||epoch!==mediaCacheEpoch)return null;
+    const image=await new Promise<HTMLImageElement|null>(resolve=>{
+      const image=new Image();
+      if(!isInlineSource(src))image.crossOrigin="anonymous";
+      image.decoding="async";
+      let settled=false;
+      const finish=(value:HTMLImageElement|null)=>{
+        if(settled)return;settled=true;clearTimeout(timeout);
+        image.onload=null;image.onerror=null;resolve(value);
       };
-      image.onerror = () => resolve(null);
-      image.src = src;
+      const timeout=setTimeout(()=>{finish(null);image.src=""},20000);
+      image.onload=async()=>{try{await image.decode?.()}catch{}finish(image)};
+      image.onerror=()=>finish(null);
+      image.src=src;
     });
-  })();
-  decodedImages.set(identity, task);
-  const image = await task;
-  if (decodedImages.get(identity) === task && (!image || epoch !== mediaCacheEpoch)) decodedImages.delete(identity);
-  return epoch === mediaCacheEpoch ? image : null;
+    if(epoch!==mediaCacheEpoch)return null;
+    if(image)retainDecoded(identity,image);
+    return image;
+  });
+  pendingDecodes.set(identity,task);
+  try{return await task}
+  finally{if(pendingDecodes.get(identity)===task)pendingDecodes.delete(identity)}
+}
+
+/** Measure once per immutable identity, without pinning decoded bitmaps. */
+export async function measureMediaImage(asset?:MediaAsset){
+  if(!asset)return null;
+  const identity=decodedIdentity(asset),epoch=mediaCacheEpoch;
+  const cached=mediaDimensions.get(identity);
+  if(cached){
+    mediaDimensions.delete(identity);mediaDimensions.set(identity,cached);
+    return cached;
+  }
+  const image=await loadMediaImage(asset);
+  return image&&epoch===mediaCacheEpoch?{width:image.naturalWidth,height:image.naturalHeight}:null;
 }
 
 export async function clearPersistentMediaCache(scope = mediaCacheScope) {

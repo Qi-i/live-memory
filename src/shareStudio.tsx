@@ -27,7 +27,7 @@ import { BrandLockup } from "./brand";
 import type { EventCategory, EventRecord, MapConfig } from "./domain";
 import { categoryLabels, effectiveStatus, primaryMedia } from "./domain";
 import { loadAmap, type AMapLngLatLike, type AMapNamespace } from "./amap";
-import { loadMediaImage, preloadPrimaryRecordMedia, useCachedMediaSrc } from "./mediaCache";
+import { loadMediaImage, measureMediaImage, useCachedMediaSrc } from "./mediaCache";
 import "./shareStudio.css";
 import { useDialogBehavior } from "./ui/useDialogBehavior";
 import { curateFeaturedRecords } from "./ui/real/curateFeaturedRecords";
@@ -419,15 +419,14 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
     // those exact assets before mounting the dense canvas so the preview appears
     // as one composition instead of progressively refetching a few late posters.
     void (async()=>{
-      await preloadPrimaryRecordMedia(selectedRecords);
       const records=selectedRecords.slice();
       let cursor=0;
       await Promise.all(Array.from({length:Math.min(6,records.length)},async()=>{
         while(cursor<records.length&&active){
           const index=cursor++,record=records[index],asset=primaryMedia(record);
-          const image=await loadMediaImage(asset).catch(()=>null);
-          if(asset&&image&&image.naturalWidth>0&&image.naturalHeight>0)
-            records[index]={...record,media:record.media.map(item=>item.id===asset.id?{...item,width:image.naturalWidth,height:image.naturalHeight}:item)};
+          const dimensions=await measureMediaImage(asset).catch(()=>null);
+          if(asset&&dimensions&&dimensions.width>0&&dimensions.height>0)
+            records[index]={...record,media:record.media.map(item=>item.id===asset.id?{...item,...dimensions}:item)};
         }
       }));
       if(active)setResolved({source:selectedRecords,records});
@@ -474,13 +473,12 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
         // can show a remote <img> yet be unable to draw it into a PNG due to
         // CDN CORS. Never silently substitute colored placeholders in V3.
         let unavailable=0;
-        const inspected=await Promise.all(selectedRecords.map(async record=>{
+        // Bound the number of live decoded originals; never allocate all
+        // selected posters simultaneously merely to preflight an export.
+        for(const record of selectedRecords){
           const asset=primaryMedia(record);
-          if(!asset)return false;
-          try{return Boolean(await loadMediaImage(asset));}
-          catch{return false;}
-        }));
-        for(const valid of inspected)if(!valid)unavailable++;
+          if(!asset||!await loadMediaImage(asset).catch(()=>null))unavailable++;
+        }
         if(unavailable){
           setError(`有 ${unavailable} 张海报无法取得可导出的原图，已停止生成，避免出现缺图分享图。可在原图恢复后重试，或主动启用下方的占位色块选项。`);
           return;
@@ -894,7 +892,7 @@ function SharePoster({ record, frameRatio = 0.8, exact=false }: { record: EventR
   const media = primaryMedia(record);
   const src = useCachedMediaSrc(media);
   const [decoded,setDecoded]=useState<{src:string;ratio:number}|null>(null);
-  const ratio=decoded?.src===src ? decoded.ratio : originalPosterRatio(record);
+  const ratio=decoded&&decoded.src===src ? decoded.ratio : originalPosterRatio(record);
   const preserveFull=!exact&&sharePosterNeedsContain(ratio,frameRatio,SHARE_POSTER_MAX_FRAME_ASPECT);
   const style = {
     "--poster-a": record.colors[0],

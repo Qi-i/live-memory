@@ -180,3 +180,27 @@ cache.setMediaCacheScope(collisionA);
 assert.equal(await cache.hasVerifiedOfflineMedia(different),false,"new account hashes must not collide");
 assert.ok(cacheByName.has(oldName),"legacy bytes are retained for recovery");
 console.log("SHA-256 cache identities and verified legacy migration passed.");
+
+// A synthetic decoder lets us test pixel-budget eviction and single-flight
+// independently of a browser's own native image cache.
+cache.setMediaCacheScope("decode-budget-fixture");
+let decodeCount=0,active=0,peak=0;
+const priorImage=globalThis.Image;
+globalThis.Image=class {
+  naturalWidth=3000;naturalHeight=2000;
+  set src(value){if(!value)return;decodeCount++;active++;peak=Math.max(peak,active);queueMicrotask(()=>{active--;this.onload?.()})}
+  async decode(){}
+};
+try{
+ const images=Array.from({length:12},(_,i)=>({id:"decode-"+i,kind:"poster",src:"data:image/png;base64,AA=="}));
+ await Promise.all([...images.map(a=>cache.loadMediaImage(a)),cache.loadMediaImage(images[0])]);
+ assert.equal(decodeCount,12);assert.ok(peak<=4);
+ const count=decodeCount;
+ assert.deepEqual(await cache.measureMediaImage(images[0]),{width:3000,height:2000});
+ assert.equal(decodeCount,count,"evicted bitmap dimensions remain reusable");
+ await cache.loadMediaImage(images[0]);assert.equal(decodeCount,count+1,"pixel budget must evict old decoded bitmaps");
+ await cache.loadMediaImage(images[0]);assert.equal(decodeCount,count+1);
+ cache.setMediaCacheScope("decode-budget-other");
+ await cache.measureMediaImage(images[0]);assert.equal(decodeCount,count+2,"dimensions must be account scoped");
+}finally{globalThis.Image=priorImage}
+console.log("Decoded image pixel budget, bounded concurrency and metadata reuse passed.");
