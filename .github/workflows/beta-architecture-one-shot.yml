@@ -1,0 +1,34 @@
+name: Beta architecture verification
+on:
+  push:
+    branches:
+      - fix/beta-worker-isolation-release-lock-20261201
+    paths:
+      - .github/workflows/beta-architecture-one-shot.yml
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    env:
+      VITE_ACCOUNT_SUPABASE_URL: https://example.supabase.co
+      VITE_ACCOUNT_SUPABASE_ANON_KEY: synthetic-verification-key
+      VITE_SUPABASE_URL: https://example.supabase.co
+      VITE_SUPABASE_ANON_KEY: synthetic-verification-key
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Architecture tests and production build
+        run: |
+          node scripts/virtual-row-plan.test.mjs
+          node scripts/core-v3-orchestration-tests.mjs
+          node scripts/core-v3-cloud-adapter-tests.mjs
+          node scripts/core-v3-offline-media-cache-tests.mjs
+          npm run build
