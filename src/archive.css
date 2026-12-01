@@ -1160,3 +1160,10 @@
   .venue-ranking-list > button { grid-template-columns: minmax(70px, 1fr) 70px 26px; }
   .map-heat-legend { display: none; }
 }
+
+/* Shared viewport block virtualization. Actual row content sets each measured height. */
+.qi-virtual-rows,.qi-virtual-block,.qi-virtual-block-content{min-width:0;display:flow-root;}
+.qi-virtual-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 10px;font-size:11px;}
+.qi-virtual-toolbar button{width:auto!important;min-width:0!important;min-height:0!important;display:inline-flex!important;padding:4px 8px!important;font-size:11px;}
+
+@media(max-width:720px){.archive-list .qi-virtual-block{min-width:720px;}}

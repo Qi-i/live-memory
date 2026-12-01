@@ -43,6 +43,7 @@ import { BrandMark } from "./brand";
 import { EmptyState } from "./ui/PagePrimitives";
 import { captureMediaCacheScope, loadMediaImage, resolveMediaSource, useCachedMediaSrc } from "./mediaCache";
 import {useNearViewport} from "./ui/useNearViewport";
+import VirtualRows from "./ui/VirtualRows";
 import { loadAmap, type AMapMapInstance, type AMapNamespace, type AMapMarkerInstance } from "./amap";
 import "./archiveContextMenu.css";
 export type { ShareFormat } from "./shareStudio";
@@ -919,13 +920,13 @@ function SummaryPanel({ title, rows }: { title: string; rows: [string, number][]
 function ListView({ records, onOpen }: { records: EventRecord[]; onOpen: (record: EventRecord) => void }) {
   return <section className="archive-list">
     <header><span>日期</span><span>演出</span><span>艺人</span><span>地点</span><span>票座</span></header>
-    {records.map((record) => <button data-archive-record-id={record.id} key={record.id} type="button" onClick={() => onOpen(record)}>
+    <VirtualRows rows={records} estimate={56} threshold={36} blockSize={12} render={(record) => <button data-archive-record-id={record.id} key={record.id} type="button" onClick={() => onOpen(record)}>
       <span>{record.date}</span>
       <strong>{record.title}</strong>
       <em className="archive-card-artist">{archiveArtist(record)}</em>
       <span>{archiveLocation(record)}</span>
       <div className="archive-list-ticket"><span>{archivePrice(record)}</span><small>{record.seat || "座位待补"}</small></div>
-    </button>)}
+    </button>} />
   </section>;
 }
 
