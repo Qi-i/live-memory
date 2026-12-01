@@ -745,3 +745,11 @@
 .share-custom-frame label{display:grid;gap:3px;font-size:11px;}
 .share-custom-frame input{width:100%;min-width:0;}
 .share-tiling-controls:not([open])>:not(summary),.share-custom-frame:not([open])>:not(summary){display:none!important;}
+
+.share-poster-edit-actions{display:flex;gap:5px;flex-wrap:wrap;}
+.share-poster-edit-detail{display:grid;gap:6px;}
+.share-poster-edit-detail select{width:100%;min-width:0;}
+.share-poster-edit-detail small{line-height:1.4;}
+.share-poster-edit-hit{position:absolute;inset:0;z-index:5;background:transparent;border:2px solid transparent;color:white;cursor:grab;padding:4px;display:flex;align-items:flex-start;justify-content:flex-end;}
+.share-poster-edit-hit[aria-pressed=true],.share-poster-edit-hit:focus-visible{border-color:#29cbb3;background:#136a6224;outline:none;}
+.share-poster-edit-hit span{background:#102c30c9;border-radius:4px;padding:3px 6px;font-size:clamp(12px,1.2vw,22px);}

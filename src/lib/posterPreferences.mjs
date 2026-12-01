@@ -1,0 +1,3 @@
+export function reconcileOrder(ids,preferred){const remaining=new Set(ids);return [...preferred.filter(id=>remaining.delete(id)),...remaining]}
+export function swapOrder(ids,from,to){const a=ids.indexOf(from),b=ids.indexOf(to);if(a<0||b<0||a===b)return ids.slice();const next=ids.slice();[next[a],next[b]]=[next[b],next[a]];return next}
+export function applyPosterPreferences(items,order,weights){const byId=new Map(items.map(item=>[item.id,item]));return reconcileOrder(items.map(item=>item.id),order).map(id=>{const item=byId.get(id);const w=weights[id];return Number.isFinite(w)&&w>0?{...item,weight:Math.min(8,Math.max(.25,w))}:item})}

@@ -33,6 +33,7 @@ import { useDialogBehavior } from "./ui/useDialogBehavior";
 import { curateFeaturedRecords } from "./ui/real/curateFeaturedRecords";
 import { sharePosterNeedsContain } from "./ui/real/posterFraming";
 import { solveTiling, type TilingItem, type TilingOptions, type TilingResult } from "./lib/ratioTiling.mjs";
+import { applyPosterPreferences, swapOrder } from "./lib/posterPreferences.mjs";
 
 export type ShareFormat =
   | "adaptive-landscape"
@@ -183,6 +184,12 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   const [tilingBalance,setTilingBalance]=useState(80);
   const [tilingGap,setTilingGap]=useState(4);
   const [tilingSeed,setTilingSeed]=useState(1);
+  const [posterEditing,setPosterEditing]=useState(false);
+  const [posterOrder,setPosterOrder]=useState<string[]>([]);
+  const [posterWeights,setPosterWeights]=useState<Record<string,number>>({});
+  const [activePoster,setActivePoster]=useState("");
+  const dragPoster=useRef("");
+  const canEditPosters=layout==="wall"||layout==="magazine";
   const [customFrame,setCustomFrame]=useState<{width:number;height:number}|null>(null);
   const [customWidth,setCustomWidth]=useState("1600");
   const [customHeight,setCustomHeight]=useState("1200");
@@ -323,6 +330,18 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   const watched = selectedRecords.filter((record) => effectiveStatus(record) === "watched").length;
   const cities = new Set(selectedRecords.map((record) => record.city).filter(Boolean)).size;
   const layoutRecords=resolved?.source===selectedRecords?resolved.records:selectedRecords;
+  const orderedItems=useMemo(()=>applyPosterPreferences(tilingItems(layoutRecords,layout),posterOrder,posterWeights),[layoutRecords,layout,posterOrder,posterWeights]);
+  const chosenPoster=orderedItems.find(item=>item.id===activePoster);
+  const editActive=posterEditing&&canEditPosters;
+  function exchangePosters(from:string,to:string){
+    if(!canEditPosters||from===to||!orderedItems.some(item=>item.id===from)||!orderedItems.some(item=>item.id===to))return;
+    setPosterOrder(swapOrder(orderedItems.map(item=>item.id),from,to));
+    setActivePoster(to);
+  }
+  function choosePoster(id:string){
+    if(activePoster&&activePoster!==id&&orderedItems.some(item=>item.id===activePoster))exchangePosters(activePoster,id);
+    else setActivePoster(activePoster===id?"":id);
+  }
   const baseSpec=useMemo<CanvasSpec>(()=>{
     if(!customFrame)return getCanvasSpec(format,layoutRecords.length,layout,layoutRecords);
     const {width,height}=customFrame,short=Math.min(width,height);
@@ -333,13 +352,13 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   const search=useMemo(()=>{
     if((layout!=="wall"&&layout!=="magazine")||!layoutRecords.length||resolved?.source!==selectedRecords)return null;
     const area=contentArea(baseSpec);
-    const items=tilingItems(layoutRecords,layout);
+    const items=orderedItems;
     const automatic=autoFrame;
     const options:TilingOptions={width:area.width,targetAspect:area.width/area.height,
       maxHeight:automatic?Infinity:area.height,gap:tilingGap*baseSpec.width/1600,
       balance:tilingBalance/100,seed:tilingSeed,iterations:260};
     return {items,options,key:JSON.stringify([items,options])};
-  },[layoutRecords,layout,baseSpec,autoFrame,tilingGap,tilingBalance,tilingSeed,resolved,selectedRecords]);
+  },[layoutRecords,layout,baseSpec,autoFrame,tilingGap,tilingBalance,tilingSeed,resolved,selectedRecords,orderedItems]);
   useEffect(()=>{
     if(!search)return;
     let active=true,worker:Worker|undefined;
@@ -666,6 +685,17 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
           <label>尺寸均一度 <output>{tilingBalance}%</output><input type="range" min="0" max="100" step="5" value={tilingBalance} onChange={event=>setTilingBalance(Number(event.target.value))}/></label>
           <label>间距 <output>{tilingGap}px</output><input type="range" min="0" max="20" step="1" value={tilingGap} onChange={event=>setTilingGap(Number(event.target.value))}/></label>
           <button type="button" onClick={()=>setTilingSeed(seed=>seed+1)} disabled={saving||(layoutPending&&!layoutFailure)}>重新组合</button>
+          {canEditPosters&&<>
+            <div className="share-poster-edit-actions"><button type="button" aria-pressed={editActive} onClick={()=>{setPosterEditing(v=>!v);setActivePoster("")}}>{editActive?"结束编辑":"交换位置 / 主图权重"}</button>
+            <button type="button" disabled={saving||(!posterOrder.length&&!Object.keys(posterWeights).length)} onClick={()=>{setPosterOrder([]);setPosterWeights({});setActivePoster("")}}>恢复默认</button></div>
+            {editActive&&<div className="share-poster-edit-detail">
+              <small>拖动海报到另一张交换位置；手机或键盘可依次选择两张。选择主图后调整其期望面积。</small>
+              <select aria-label="选择需要调整权重的海报" value={chosenPoster?.id||""} onChange={event=>setActivePoster(event.target.value)}>
+                <option value="">选择海报</option>{orderedItems.map(item=><option key={item.id} value={item.id}>{layoutRecords.find(r=>r.id===item.id)?.title||item.id}</option>)}
+              </select>
+              {chosenPoster&&<label>主图权重 <output>{(chosenPoster.weight??1).toFixed(1)}×</output><input aria-label="主图权重" type="range" min=".25" max="8" step=".25" value={chosenPoster.weight??1} onChange={event=>setPosterWeights(previous=>({...previous,[chosenPoster.id]:Number(event.target.value)}))}/></label>}
+            </div>}
+          </>}
           {layoutFailure&&<p role="alert">{layoutFailure}</p>}
         </details>}
         <section className="share-control-group">
@@ -709,7 +739,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
             </header>
             {preparing||layoutPending
               ? <div className="share-preview-preparing"><span>{layoutFailure|| (preparing?"正在从统一图片缓存准备海报…":"正在搜索原比例组合…")}</span></div>
-              : <SharePreviewLayout records={layoutRecords} layout={layout} spec={spec} showDetails={showDetails} mapSettings={mapSettings} onOpenMapSettings={onOpenMapSettings} />}
+              : <SharePreviewLayout records={layoutRecords} layout={layout} spec={spec} showDetails={showDetails} mapSettings={mapSettings} onOpenMapSettings={onOpenMapSettings} editor={editActive&&!saving?{active:activePoster,choose:choosePoster,start:id=>{dragPoster.current=id},drop:id=>{const from=dragPoster.current;dragPoster.current="";exchangePosters(from,id)},end:()=>{dragPoster.current=""}}:undefined} />}
             <footer>
               {showBrand ? <span className="share-preview-github">GitHub · Qi-i/live-memory</span> : <span />}
               {showStats ? <strong>{cities} 城市 · {watched} 已看</strong> : <strong />}
@@ -721,6 +751,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   );
 }
 
+type PosterEditor={active:string;choose:(id:string)=>void;start:(id:string)=>void;drop:(id:string)=>void;end:()=>void};
 function SharePreviewLayout({
   records,
   layout,
@@ -728,6 +759,7 @@ function SharePreviewLayout({
   showDetails,
   mapSettings,
   onOpenMapSettings,
+  editor,
 }: {
   records: EventRecord[];
   layout: ShareLayout;
@@ -735,6 +767,7 @@ function SharePreviewLayout({
   showDetails: boolean;
   mapSettings: MapConfig;
   onOpenMapSettings: () => void;
+  editor?:PosterEditor;
 }) {
   const area = contentArea(spec);
   if (!records.length) return <div className="share-preview-empty">请选择至少一张海报</div>;
@@ -783,7 +816,7 @@ function SharePreviewLayout({
   const slots = layout === "magazine" ? buildMagazineSlots(records, area, spec) : buildWallFillSlots(records, area, spec);
   return (
     <div className={`share-layout-canvas share-layout-canvas-${layout}`} style={rectStyle(area)}>
-      {slots.map((slot) => <PosterFigure key={slot.record.id} slot={slot} origin={area} showDetails={showDetails} />)}
+      {slots.map((slot) => <PosterFigure key={slot.record.id} slot={slot} origin={area} showDetails={showDetails} editor={editor} />)}
     </div>
   );
 }
@@ -841,16 +874,18 @@ function ShareTicketCard({ slot, origin }: { slot: PosterSlot; origin: Rect }) {
   );
 }
 
-function PosterFigure({ slot, origin, showDetails }: { slot: PosterSlot; origin: Rect; showDetails: boolean }) {
+function PosterFigure({ slot, origin, showDetails,editor }: { slot: PosterSlot; origin: Rect; showDetails: boolean;editor?:PosterEditor }) {
   const frameRatio=slot.rect.width / Math.max(1, slot.rect.height);
   const preserveFullPoster = !slot.exact && sharePosterNeedsContain(originalPosterRatio(slot.record),frameRatio,SHARE_POSTER_MAX_FRAME_ASPECT);
   return (
     <figure
       className={`share-layout-poster is-${slot.emphasis || "normal"}${preserveFullPoster ? " is-poster-preserved" : ""}${slot.exact?" is-exact-tiling":""}`}
       style={localRectStyle(slot.rect, origin)}
+      data-poster-id={slot.record.id}
     >
       <SharePoster record={slot.record} frameRatio={frameRatio} exact={slot.exact} />
       {showDetails ? <figcaption><span>{slot.record.date} · {slot.record.city || categoryLabels[slot.record.category]}</span><b>{slot.record.title}</b></figcaption> : null}
+      {editor&&<button type="button" className="share-poster-edit-hit" aria-label={`选择或交换 ${slot.record.title}`} aria-pressed={editor.active===slot.record.id} draggable onClick={()=>editor.choose(slot.record.id)} onDragStart={event=>{editor.start(slot.record.id);event.dataTransfer.effectAllowed="move";event.dataTransfer.setData("text/plain","live-memory-poster")}} onDragEnd={editor.end} onDragOver={event=>{event.preventDefault();event.dataTransfer.dropEffect="move"}} onDrop={event=>{event.preventDefault();editor.drop(slot.record.id)}}><span>{editor.active===slot.record.id?"已选":"交换"}</span></button>}
     </figure>
   );
 }
