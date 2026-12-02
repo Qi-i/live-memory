@@ -23,6 +23,8 @@ import {
 import { dataUrlToBlob, nowIso } from "./media";
 import { normalizeRecord } from "./storage";
 import { mergeTextBackup, withoutLocalMedia } from "./syncModel";
+import { captureMediaCacheScope } from "./mediaCache";
+import { createScopedSignedLinkCache, signedLinkMatchesConnection } from "./signed-media-lifecycle.mjs";
 
 function mediaBucket(settings: AppSettings) {
   return settings.supabase.mediaBucket || import.meta.env.VITE_SUPABASE_MEDIA_BUCKET || "echo-media";
@@ -703,7 +705,7 @@ export async function pullRecordsFromSupabase(settings: AppSettings, localRecord
 
 const SIGNED_MEDIA_TTL_SECONDS = 60 * 60 * 24 * 30;
 const SIGNED_MEDIA_RENEW_WINDOW_MS = 24 * 60 * 60 * 1000;
-const signedMediaSessionCache = new Map<string, { url: string; expiresAt: number }>();
+const signedMediaCacheForClient = createScopedSignedLinkCache(captureMediaCacheScope);
 
 export interface MediaRefreshOptions {
   force?: boolean;
@@ -711,7 +713,7 @@ export interface MediaRefreshOptions {
 }
 
 function signedMediaCacheKey(bucket: string, path: string) {
-  return `${bucket}:${path}`;
+  return JSON.stringify([bucket,path]);
 }
 
 function decodeJwtPayload(token: string) {
@@ -745,9 +747,10 @@ function isInlineMediaSource(src: string) {
   return src.startsWith("data:") || src.startsWith("blob:");
 }
 
-function hasUsableSignedMedia(asset: MediaAsset) {
+function hasUsableSignedMedia(asset: MediaAsset, endpoint:string,bucket:string) {
   if (!asset.storagePath || !asset.src || isInlineMediaSource(asset.src)) return false;
-  return signedMediaExpiresAt(asset.src) > Date.now() + SIGNED_MEDIA_RENEW_WINDOW_MS;
+  return signedLinkMatchesConnection(asset.src,endpoint,bucket,asset.storagePath)
+    && signedMediaExpiresAt(asset.src) > Date.now() + SIGNED_MEDIA_RENEW_WINDOW_MS;
 }
 
 export async function refreshSignedMediaUrls(
@@ -758,6 +761,8 @@ export async function refreshSignedMediaUrls(
   if (!settings.supabase.ownerKey || !settings.supabase.syncMedia) return records;
   const client = makeSupabaseClient(settings);
   const bucket = mediaBucket(settings);
+  const current=captureMediaCacheScope();
+  const signedMediaSessionCache=signedMediaCacheForClient(client);
   const paths = new Set<string>();
 
   for (const record of records) {
@@ -766,7 +771,7 @@ export async function refreshSignedMediaUrls(
       if (options.storagePath && asset.storagePath !== options.storagePath) continue;
       const key = signedMediaCacheKey(bucket, asset.storagePath);
       if (isInlineMediaSource(asset.src)) continue;
-      if (!options.force && hasUsableSignedMedia(asset)) {
+      if (!options.force && hasUsableSignedMedia(asset,settings.supabase.url,bucket)) {
         signedMediaSessionCache.set(key, { url: asset.src, expiresAt: signedMediaExpiresAt(asset.src) });
         continue;
       }
@@ -778,11 +783,12 @@ export async function refreshSignedMediaUrls(
 
   if (paths.size) {
     const signed = await client.storage.from(bucket).createSignedUrls(Array.from(paths), SIGNED_MEDIA_TTL_SECONDS);
+    if (!current()) return records;
     if (signed.error) throw signed.error;
     for (const item of signed.data || []) {
       const path = String(item.path || "");
       const url = String(item.signedUrl || "");
-      if (!path || !url) continue;
+      if (!path || !url || !paths.has(path)) continue;
       signedMediaSessionCache.set(signedMediaCacheKey(bucket, path), {
         url,
         expiresAt: signedMediaExpiresAt(url) || Date.now() + SIGNED_MEDIA_TTL_SECONDS * 1000,
@@ -790,10 +796,11 @@ export async function refreshSignedMediaUrls(
     }
   }
 
+  if(!current())return records;
   return records.map((record) => normalizeRecord({
     ...record,
     media: record.media.map((asset) => {
-      if (!asset.storagePath) return asset;
+      if (!asset.storagePath || isInlineMediaSource(asset.src) || (options.storagePath && asset.storagePath!==options.storagePath)) return asset;
       const cached = signedMediaSessionCache.get(signedMediaCacheKey(bucket, asset.storagePath));
       return cached ? { ...asset, src: cached.url, source: "supabase" as const } : asset;
     }),
@@ -1347,7 +1354,7 @@ async function pullRecordsFromPasskeySupabase(
       });
       if (!settings.supabase.syncMedia) return withoutLocalMedia(record);
       if (!signMedia) return record;
-      const media = await Promise.all(record.media.map((asset) => signMediaIfNeeded(client, asset, mediaBucket(settings))));
+      const media = await Promise.all(record.media.map((asset) => signMediaIfNeeded(client, asset, mediaBucket(settings),settings.supabase.url)));
       return normalizeRecord({ ...record, media });
     }),
   );
@@ -1598,11 +1605,13 @@ async function uploadMediaIfNeeded(client: SupabaseClient, userId: string, recor
   };
 }
 
-async function signMediaIfNeeded(client: SupabaseClient, asset: MediaAsset, bucket: string): Promise<MediaAsset> {
+async function signMediaIfNeeded(client: SupabaseClient, asset: MediaAsset, bucket: string,endpoint:string): Promise<MediaAsset> {
+  const current=captureMediaCacheScope();
+  const signedMediaSessionCache=signedMediaCacheForClient(client);
   if (asset.src.startsWith("data:") || asset.src.startsWith("blob:")) return asset;
   if (!asset.storagePath) return asset;
   const key = signedMediaCacheKey(bucket, asset.storagePath);
-  if (hasUsableSignedMedia(asset)) {
+  if (hasUsableSignedMedia(asset,endpoint,bucket)) {
     signedMediaSessionCache.set(key, { url: asset.src, expiresAt: signedMediaExpiresAt(asset.src) });
     return asset;
   }
@@ -1611,7 +1620,7 @@ async function signMediaIfNeeded(client: SupabaseClient, asset: MediaAsset, buck
     return { ...asset, src: cached.url, source: "supabase" };
   }
   const signed = await client.storage.from(bucket).createSignedUrl(asset.storagePath, SIGNED_MEDIA_TTL_SECONDS);
-  if (signed.error || !signed.data?.signedUrl) return asset;
+  if (!current() || signed.error || !signed.data?.signedUrl) return asset;
   signedMediaSessionCache.set(key, {
     url: signed.data.signedUrl,
     expiresAt: signedMediaExpiresAt(signed.data.signedUrl) || Date.now() + SIGNED_MEDIA_TTL_SECONDS * 1000,
