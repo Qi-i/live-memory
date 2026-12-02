@@ -182,7 +182,7 @@ async function recordTransaction<T>(
 
 export async function loadRecordsWithMigration() {
   if(isGuestSession())return guestRecords.map(normalizeRecord);
-  if(!storageScope)return [];
+  if (!storageScope) return [];
   const scopeCurrent=captureStorageScope();
   const migrationKey=storageScopeKey(MIGRATION_DONE_KEY);
   const current=await listRecords();
@@ -199,7 +199,7 @@ export async function loadRecordsWithMigration() {
 
 export async function listRecords(){
   if(isGuestSession())return guestRecords.map(normalizeRecord).sort((a,b)=>b.date.localeCompare(a.date));
-  if(!storageScope)return [];
+  if (!storageScope) return [];
   const current=captureStorageScope();
   const rows=await recordTransaction("readonly",current,store=>requestToPromise<EventRecord[]>(store.getAll()),readFallbackRecords);
   assertStorageScope(current);
