@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import {readFileSync} from 'node:fs'
+import ts from 'typescript'
 import {createScopedSignedLinkCache,signedLinkMatchesConnection,mergeRefreshedMedia} from '../src/signed-media-lifecycle.mjs'
 test('signed links are isolated by client and epoch and bounded by LRU',()=>{
   let epoch=0
@@ -31,4 +33,33 @@ test('no resurrection, overwrite, local-original replacement or gratuitous reren
   assert.equal(mergeRefreshedMedia(current,before,after),current)
   assert.deepEqual(mergeRefreshedMedia([],before,after),[])
   const deleted=[record([a],{deletedAt:'2026-03-01'})];assert.equal(mergeRefreshedMedia(deleted,before,after),deleted)
+})
+
+test('actual renewal implementation handles more paths than the LRU, partial replies and scope changes',async()=>{
+  const source=readFileSync(new URL('../src/supabase.ts',import.meta.url),'utf8')
+  const start=source.indexOf('export async function refreshSignedMediaUrls('),end=source.indexOf('\nexport function mergePersonalCloudMedia',start)
+  assert.ok(start>=0&&end>start)
+  const compiled=ts.transpileModule(source.slice(start,end).replace('export async function','async function'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText
+  let epoch=0,mode='ok',calls=[]
+  const capture=()=>{const prior=epoch;return()=>epoch===prior}
+  const cache=createScopedSignedLinkCache(capture,3)
+  const client={storage:{from:()=>({createSignedUrls:async paths=>{
+    calls.push(paths.length)
+    if(mode==='switch')epoch++
+    const selected=mode==='partial'?paths.slice(1):paths
+    return {error:null,data:selected.map(path=>({path,signedUrl:'https://example.test/'+path}))}
+  }})}}
+  const dependencies={makeSupabaseClient:()=>client,mediaBucket:()=> 'media',captureMediaCacheScope:capture,signedMediaCacheForClient:cache,signedMediaCacheKey:(b,p)=>JSON.stringify([b,p]),isInlineMediaSource:s=>/^(data|blob):/.test(s),hasUsableSignedMedia:()=>false,signedMediaExpiresAt:()=>0,SIGNED_MEDIA_TTL_SECONDS:3600,SIGNED_MEDIA_RENEW_WINDOW_MS:1000,normalizeRecord:r=>r}
+  const refresh=new Function(...Object.keys(dependencies),compiled+'\nreturn refreshSignedMediaUrls;')(...Object.values(dependencies))
+  const settings={supabase:{ownerKey:'synthetic',syncMedia:true,url:'https://example.test'}}
+  const records=[{id:'r',media:Array.from({length:2501},(_,i)=>asset(String(i),{src:''})).concat(asset('inline',{src:'data:image/png;base64,x'}))}]
+  const renewed=await refresh(settings,records,{force:true})
+  assert.equal(calls.length,13)
+  assert.equal(Math.max(...calls),200)
+  assert.equal(renewed[0].media.filter(a=>a.src.startsWith('https://')).length,2501)
+  assert.equal(renewed[0].media.at(-1).src,records[0].media.at(-1).src)
+  mode='partial'
+  await assert.rejects(refresh(settings,records,{force:true,storagePath:'private/1'}),/部分云端图片链接未能刷新/)
+  mode='switch'
+  assert.equal(await refresh(settings,records,{force:true}),records)
 })
