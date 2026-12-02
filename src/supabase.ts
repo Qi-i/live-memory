@@ -764,36 +764,48 @@ export async function refreshSignedMediaUrls(
   const current=captureMediaCacheScope();
   const signedMediaSessionCache=signedMediaCacheForClient(client);
   const paths = new Set<string>();
+  // Request-local results are independent of LRU capacity: a large archive
+  // must not lose links merely because earlier cache entries were evicted.
+  const resolved = new Map<string,{url:string;expiresAt:number}>();
 
   for (const record of records) {
     for (const asset of record.media) {
       if (!asset.storagePath) continue;
       if (options.storagePath && asset.storagePath !== options.storagePath) continue;
-      const key = signedMediaCacheKey(bucket, asset.storagePath);
       if (isInlineMediaSource(asset.src)) continue;
+      const key = signedMediaCacheKey(bucket, asset.storagePath);
       if (!options.force && hasUsableSignedMedia(asset,settings.supabase.url,bucket)) {
-        signedMediaSessionCache.set(key, { url: asset.src, expiresAt: signedMediaExpiresAt(asset.src) });
+        const link={url:asset.src,expiresAt:signedMediaExpiresAt(asset.src)};
+        resolved.set(asset.storagePath,link);
+        signedMediaSessionCache.set(key,link);
         continue;
       }
       const cached = signedMediaSessionCache.get(key);
-      if (!options.force && cached && cached.expiresAt > Date.now() + SIGNED_MEDIA_RENEW_WINDOW_MS) continue;
+      if (!options.force && cached && cached.expiresAt > Date.now() + SIGNED_MEDIA_RENEW_WINDOW_MS) {
+        resolved.set(asset.storagePath,cached);
+        continue;
+      }
       paths.add(asset.storagePath);
     }
   }
 
-  if (paths.size) {
-    const signed = await client.storage.from(bucket).createSignedUrls(Array.from(paths), SIGNED_MEDIA_TTL_SECONDS);
-    if (!current()) return records;
-    if (signed.error) throw signed.error;
-    for (const item of signed.data || []) {
-      const path = String(item.path || "");
-      const url = String(item.signedUrl || "");
-      if (!path || !url || !paths.has(path)) continue;
-      signedMediaSessionCache.set(signedMediaCacheKey(bucket, path), {
-        url,
-        expiresAt: signedMediaExpiresAt(url) || Date.now() + SIGNED_MEDIA_TTL_SECONDS * 1000,
-      });
+  const pending=Array.from(paths);
+  for(let start=0;start<pending.length;start+=200){
+    if(!current())return records;
+    const batch=pending.slice(start,start+200),expected=new Set(batch);
+    const signed=await client.storage.from(bucket).createSignedUrls(batch,SIGNED_MEDIA_TTL_SECONDS);
+    if(!current())return records;
+    if(signed.error)throw signed.error;
+    for(const item of signed.data||[]){
+      const path=String(item.path||""),url=String(item.signedUrl||"");
+      if(!path||!url||!expected.has(path))continue;
+      const link={url,expiresAt:signedMediaExpiresAt(url)||Date.now()+SIGNED_MEDIA_TTL_SECONDS*1000};
+      if(link.expiresAt<=Date.now())continue;
+      expected.delete(path);
+      resolved.set(path,link);
+      signedMediaSessionCache.set(signedMediaCacheKey(bucket,path),link);
     }
+    if(expected.size)throw Error("部分云端图片链接未能刷新，请重试");
   }
 
   if(!current())return records;
@@ -801,8 +813,8 @@ export async function refreshSignedMediaUrls(
     ...record,
     media: record.media.map((asset) => {
       if (!asset.storagePath || isInlineMediaSource(asset.src) || (options.storagePath && asset.storagePath!==options.storagePath)) return asset;
-      const cached = signedMediaSessionCache.get(signedMediaCacheKey(bucket, asset.storagePath));
-      return cached ? { ...asset, src: cached.url, source: "supabase" as const } : asset;
+      const cached=resolved.get(asset.storagePath);
+      return cached && cached.expiresAt>Date.now() ? { ...asset, src: cached.url, source: "supabase" as const } : asset;
     }),
   }));
 }
