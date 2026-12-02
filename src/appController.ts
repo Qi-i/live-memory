@@ -4,6 +4,7 @@ import { defaultSettings } from "./domain";
 import { nowIso } from "./media";
 import {
   currentStorageScope,
+  captureStorageScope,
   deleteRecord,
   loadRecordsWithMigration,
   readSettings,
@@ -477,8 +478,10 @@ export function useAppController() {
 
   async function persistRecord(record: EventRecord) {
     const nextRecord = { ...record, updatedAt: nowIso() };
+    const currentScope=captureStorageScope();
     const saved = isGuest ? nextRecord : await saveRecord(nextRecord);
-    setRecords((current) => current.filter((item) => item.id !== saved.id).concat(saved));
+    if(!currentScope())throw Error("账号存储会话已变更");
+    setRecords((current) => currentScope()?current.filter((item) => item.id !== saved.id).concat(saved):current);
     setSelected(saved);
     setEditing(null);
     flash(isGuest ? "已更新示例（关闭页面后不会保留）" : "已保存");
@@ -487,16 +490,20 @@ export function useAppController() {
 
   async function moveToTrash(record: EventRecord) {
     const nextRecord = { ...record, deletedAt: nowIso(), updatedAt: nowIso() };
+    const currentScope=captureStorageScope();
     const saved = isGuest ? nextRecord : await saveRecord(nextRecord);
-    setRecords((current) => current.filter((item) => item.id !== saved.id).concat(saved));
+    if(!currentScope())throw Error("账号存储会话已变更");
+    setRecords((current) => currentScope()?current.filter((item) => item.id !== saved.id).concat(saved):current);
     setSelected(null);
     flash(isGuest ? "已从当前示例中移除" : "已移入回收站");
   }
 
   async function restoreRecord(record: EventRecord) {
     const nextRecord = { ...record, deletedAt: undefined, updatedAt: nowIso() };
+    const currentScope=captureStorageScope();
     const saved = isGuest ? nextRecord : await saveRecord(nextRecord);
-    setRecords((current) => current.filter((item) => item.id !== saved.id).concat(saved));
+    if(!currentScope())throw Error("账号存储会话已变更");
+    setRecords((current) => currentScope()?current.filter((item) => item.id !== saved.id).concat(saved):current);
     flash("记录已恢复");
   }
 
@@ -507,18 +514,22 @@ export function useAppController() {
       return;
     }
 
+    const currentScope=captureStorageScope();
     try {
       if (access.user && hasAccountCloudConfig(settings)) {
         await purgeTextBackupFromAccount(settings, record.id);
       }
+      if(!currentScope())return;
       if (settings.storageMode === "supabase" && hasSupabaseConfig(settings)) {
         await purgeRecordFromSupabase(settings, record.id);
       }
+      if(!currentScope())return;
       await deleteRecord(record.id);
-      setRecords((current) => current.filter((item) => item.id !== record.id));
+      if(!currentScope())return;
+      setRecords((current) => currentScope()?current.filter((item) => item.id !== record.id):current);
       flash("记录已永久删除");
     } catch (error) {
-      flash(friendlySupabaseErrorMessage(error, "永久删除失败，本机记录已保留"));
+      if(currentScope())flash(friendlySupabaseErrorMessage(error, "永久删除未完整确认，请核对各数据源"));
     }
   }
 
@@ -538,8 +549,10 @@ export function useAppController() {
   }
 
   async function replaceRecords(next: EventRecord[], message: string) {
+    const currentScope=captureStorageScope();
     if (!isGuest) await replaceAllRecords(next);
-    setRecords(next);
+    if(!currentScope())throw Error("账号存储会话已变更");
+    setRecords(current=>currentScope()?next:current);
     flash(message);
   }
 
