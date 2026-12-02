@@ -240,6 +240,7 @@ try {
   const experience = await readFile(new URL("../src/experience.tsx", import.meta.url), "utf8");
   const experienceCss = await readFile(new URL("../src/experience.css", import.meta.url), "utf8");
   const shareStudio = await readFile(new URL("../src/shareStudio.tsx", import.meta.url), "utf8");
+  const ratioTiling = await readFile(new URL("../src/lib/ratioTiling.mjs", import.meta.url), "utf8");
   const shareStudioCss = await readFile(new URL("../src/shareStudio.css", import.meta.url), "utf8");
   const mediaCache = await readFile(new URL("../src/mediaCache.ts", import.meta.url), "utf8");
   const syncConflictDialog = await readFile(new URL("../src/syncConflictDialog.tsx", import.meta.url), "utf8");
@@ -315,7 +316,11 @@ try {
   assert.match(shareStudio, /drawCover/);
   assert.doesNotMatch(shareStudio, /非地图示意|cityCoordinateFallbacks|function cityCoordinate/);
   assert.match(shareStudio, /function buildWallFillSlots/);
-  assert.match(shareStudio, /function buildWeightedMosaic/);
+  // The wall/magazine geometry is now solved by the shared ratio tiling kernel;
+  // the studio must consume it rather than keep a parallel mosaic implementation.
+  assert.match(shareStudio, /import \{ solveTiling/);
+  assert.match(shareStudio, /solveTiling\(/);
+  assert.doesNotMatch(shareStudio, /function buildWeightedMosaic/);
   assert.match(archive, /"poster"[\s\S]*"wallet"[\s\S]*"ticket"[\s\S]*"timeline"[\s\S]*"calendar"[\s\S]*"venue"[\s\S]*"price"[\s\S]*"summary"[\s\S]*"list"/);
   assert.match(experience, /https:\/\/github\.com\/Qi-i\/live-memory/);
   assert.match(experience, /experience-mobile-nav/);
@@ -347,9 +352,14 @@ try {
   assert.doesNotMatch(archive, /map\.setFitView/);
   assert.match(archive, /resizeEnable:\s*false/);
   assert.match(shareStudio, /loadMediaImage\(primaryMedia\(record\)\)/);
-  assert.match(shareStudio, /preloadPrimaryRecordMedia\(selectedRecords\)/);
+  // Every selected record's primary poster must be decoded and measured before
+  // the composition is published, so the canvas never grows image by image.
+  assert.match(shareStudio, /measureMediaImage\(asset\)/);
+  assert.match(shareStudio, /setResolved\(\{source:selectedRecords,records\}\)/);
   assert.match(shareStudio, /SHARE_POSTER_MAX_FRAME_ASPECT\s*=\s*0\.86/);
-  assert.match(shareStudio, /fitPosterRowRatios/);
+  // Poster aspect ratios are never distorted: a candidate layout is rejected
+  // unless every slot matches its source ratio exactly.
+  assert.match(ratioTiling, /Math\.abs\(Math\.log\(\(r\.width\/r\.height\)\/items\[i\]\.ratio\)\)/);
   assert.match(shareStudio, /is-poster-preserved/);
   assert.match(shareStudio, /shareCityPositionCache/);
   assert.match(shareStudio, /shareCityFingerprint/);

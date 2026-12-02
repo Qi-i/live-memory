@@ -529,7 +529,7 @@ export function useAppController() {
       setRecords((current) => currentScope()?current.filter((item) => item.id !== record.id):current);
       flash("记录已永久删除");
     } catch (error) {
-      if(currentScope())flash(friendlySupabaseErrorMessage(error, "永久删除未完整确认，请核对各数据源"));
+      if(currentScope())flash(friendlySupabaseErrorMessage(error, "永久删除失败，本机记录已保留；云端可能已部分清理，请核对各数据源"));
     }
   }
 
