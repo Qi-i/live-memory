@@ -31,7 +31,8 @@ import type { PersonalCloudRecoveryStatus, SyncConflict } from "./supabase";
 import { makeGuestSettings, useAccess } from "./access";
 import type { AppRoute } from "./experience";
 import { seedRecords } from "./seeds";
-import { preloadRecordMedia } from "./mediaCache";
+import { preloadRecordMedia, captureMediaCacheScope } from "./mediaCache";
+import { mergeRefreshedMedia } from "./signed-media-lifecycle.mjs";
 
 const MEDIA_REFRESH_INTERVAL = 6 * 60 * 60 * 1000;
 const MEDIA_REFRESH_EVENT = "live-memory:cloud-media-refresh";
@@ -98,7 +99,9 @@ export function useAppController() {
   const lastSyncFingerprint = useRef("");
   const toastTimer = useRef<number | null>(null);
   const recordsRef = useRef<EventRecord[]>([]);
-  const mediaRefreshInFlight = useRef(false);
+  const mediaRefreshInFlight = useRef<symbol|null>(null);
+  const mediaConnectionRef=useRef("");
+  mediaConnectionRef.current=JSON.stringify([settings.supabase.url,settings.supabase.anonKey,settings.supabase.ownerKey,settings.supabase.mediaBucket,settings.supabase.syncMedia]);
   const lastMediaRefreshAt = useRef(0);
   const lastRemoteCheckAt = useRef(0);
   const syncOperationInFlight = useRef(false);
@@ -131,7 +134,7 @@ export function useAppController() {
     }
     // Invalidate requests from the previous account before new hydration.
     syncOperationInFlight.current = false;
-    mediaRefreshInFlight.current = false;
+    mediaRefreshInFlight.current = null;
     personalCloudRecoveryInFlight.current = false;
     lastMediaRefreshAt.current = 0;
     lastRemoteCheckAt.current = 0;
@@ -339,22 +342,22 @@ export function useAppController() {
     async function refresh(force = false, storagePath?: string) {
       if (mediaRefreshInFlight.current) return;
       if (!force && lastMediaRefreshAt.current && Date.now() - lastMediaRefreshAt.current < MEDIA_REFRESH_INTERVAL) return;
-      mediaRefreshInFlight.current = true;
+      const token=Symbol("media-refresh");
+      mediaRefreshInFlight.current=token;
+      const scopeCurrent=captureMediaCacheScope(),connection=mediaConnectionRef.current;
+      const valid=()=>!cancelled&&scopeCurrent()&&currentStorageScope()===mediaScope&&mediaConnectionRef.current===connection&&mediaRefreshInFlight.current===token;
       const snapshot = recordsRef.current;
-      const before = mediaFingerprint(snapshot);
       try {
         const next = await refreshSignedMediaUrls(settings, snapshot, { force, storagePath });
-        if (cancelled || currentStorageScope() !== mediaScope) return;
-        void preloadRecordMedia(next);
+        if (cancelled || currentStorageScope() !== mediaScope || !valid()) return;
         lastMediaRefreshAt.current = Date.now();
-        if (mediaFingerprint(next) !== before) {
-          await replaceAllRecords(next);
-          if (!cancelled && currentStorageScope() === mediaScope) setRecords(next);
-        }
+        // Signed links are ephemeral. Never persist an old full archive after
+        // an asynchronous media request; merge only still-matching assets.
+        setRecords(current=>scopeCurrent()&&currentStorageScope()===mediaScope&&mediaConnectionRef.current===connection?mergeRefreshedMedia(current,snapshot,next):current);
       } catch (error) {
-        if (force && !cancelled && currentStorageScope() === mediaScope) flash(friendlySupabaseErrorMessage(error, "云端图片刷新失败"));
+        if (force && valid()) flash(friendlySupabaseErrorMessage(error, "云端图片刷新失败"));
       } finally {
-        if (currentStorageScope() === mediaScope) mediaRefreshInFlight.current = false;
+        if(mediaRefreshInFlight.current===token)mediaRefreshInFlight.current=null;
       }
     }
 
@@ -450,27 +453,25 @@ export function useAppController() {
     if (isGuest) { flash("示例模式没有云端图片"); return false; }
     if (!hasPersonalCloudConnection(settings) || !settings.supabase.syncMedia) { flash("当前未开启个人云端图片同步"); return false; }
     if (mediaRefreshInFlight.current) return false;
-    mediaRefreshInFlight.current = true;
+    const token=Symbol("manual-media-refresh");
+    mediaRefreshInFlight.current=token;
     const refreshScope = currentStorageScope();
+    const scopeCurrent=captureMediaCacheScope(),connection=mediaConnectionRef.current;
+    const valid=()=>scopeCurrent()&&currentStorageScope()===refreshScope&&mediaConnectionRef.current===connection&&mediaRefreshInFlight.current===token;
     const snapshot = recordsRef.current;
-    const before = mediaFingerprint(snapshot);
     try {
       const next = await refreshSignedMediaUrls(settings, snapshot, { force: true });
       if (currentStorageScope() !== refreshScope) return false;
-      void preloadRecordMedia(next);
+      if(!valid())return false;
       lastMediaRefreshAt.current = Date.now();
-      if (mediaFingerprint(next) !== before) {
-        await replaceAllRecords(next);
-        if (currentStorageScope() !== refreshScope) return false;
-        setRecords(next);
-      }
+      setRecords(current=>scopeCurrent()&&currentStorageScope()===refreshScope&&mediaConnectionRef.current===connection?mergeRefreshedMedia(current,snapshot,next):current);
       flash("云端图片链接已刷新");
       return true;
     } catch (error) {
-      if (currentStorageScope() === refreshScope) flash(friendlySupabaseErrorMessage(error, "云端图片刷新失败"));
+      if (valid()) flash(friendlySupabaseErrorMessage(error, "云端图片刷新失败"));
       return false;
     } finally {
-      if (currentStorageScope() === refreshScope) mediaRefreshInFlight.current = false;
+      if(mediaRefreshInFlight.current===token)mediaRefreshInFlight.current=null;
     }
   }
 
