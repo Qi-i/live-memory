@@ -101,6 +101,7 @@ interface ExportOptions {
   mapSnapshot?: HTMLCanvasElement | null;
   spec: CanvasSpec;
   assertCurrentScope:()=>void;
+  requireOriginals:boolean;
 }
 
 const categoryOptions: EventCategory[] = ["concert", "festival", "livehouse", "theatre", "other"];
@@ -197,7 +198,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   const [customWidth,setCustomWidth]=useState("1600");
   const [customHeight,setCustomHeight]=useState("1200");
   const [resolved,setResolved]=useState<{source:EventRecord[];records:EventRecord[]}|null>(null);
-  const [computed,setComputed]=useState<{key:string;result:TilingResult}|null>(null);
+  const [computed,setComputed]=useState<{key:string;previewKey:string;result:TilingResult}|null>(null);
   const [layoutFailure,setLayoutFailure]=useState("");
   const [headline, setHeadline] = useState(initialHeadline || "我的现场档案");
   const [scope, setScope] = useState<ScopeMode>("all");
@@ -360,40 +361,49 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
     const options:TilingOptions={width:area.width,targetAspect:area.width/area.height,
       maxHeight:automatic?Infinity:area.height,gap:tilingGap*baseSpec.width/1600,
       balance:tilingBalance/100,seed:tilingSeed,iterations:260};
-    return {items,options,key:JSON.stringify([items,options])};
+    // Keep the last complete composition during weight/gap/order edits, but
+    // never reuse slots for a different selection, layout or frame.
+    const previewKey=JSON.stringify([layout,baseSpec,automatic,items.map(item=>[item.id,item.ratio]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))]);
+    return {items,options,previewKey,key:JSON.stringify([previewKey,items,options])};
   },[layoutRecords,layout,baseSpec,autoFrame,tilingGap,tilingBalance,tilingSeed,resolved,selectedRecords,orderedItems]);
   useEffect(()=>{
     if(!search)return;
     let active=true,worker:Worker|undefined;
     setLayoutFailure("");
-    const accept=(result:TilingResult)=>{if(active)setComputed({key:search.key,result})};
-    const fallback=()=>{try{accept(solveTiling(search.items,search.options))}catch(e){if(active)setLayoutFailure(e instanceof Error?e.message:"排版失败")}};
-    try{
-      worker=new Worker(new URL("./lib/ratioTiling.worker.ts",import.meta.url),{type:"module"});
-      worker.onmessage=(event)=>{if(!active)return;if(event.data.result)accept(event.data.result);else if(event.data.error)setLayoutFailure(event.data.error);worker?.terminate()};
-      worker.onerror=()=>{worker?.terminate();fallback()};
-      worker.postMessage({items:search.items,options:search.options});
-    }catch{fallback()}
-    return()=>{active=false;worker?.terminate()};
-  },[search]);
+    const accept=(result:TilingResult)=>{if(active)setComputed({key:search.key,previewKey:search.previewKey,result})};
+    const fallback=()=>{if(!active)return;try{accept(solveTiling(search.items,search.options))}catch(e){if(active)setLayoutFailure(e instanceof Error?e.message:"排版失败")}};
+    // Slider changes are coalesced rather than creating a worker for every
+    // pointer movement. Only the latest requested geometry may commit.
+    const timer=window.setTimeout(()=>{
+      if(!active)return;
+      try{
+        worker=new Worker(new URL("./lib/ratioTiling.worker.ts",import.meta.url),{type:"module"});
+        worker.onmessage=(event)=>{if(!active)return;if(event.data.result)accept(event.data.result);else if(event.data.error)setLayoutFailure(event.data.error);worker?.terminate()};
+        worker.onerror=()=>{worker?.terminate();fallback()};
+        worker.postMessage({items:search.items,options:search.options});
+      }catch{fallback()}
+    },100);
+    return()=>{active=false;window.clearTimeout(timer);worker?.terminate()};
+  },[search?.key]);
   const solved=search&&computed?.key===search.key?computed.result:undefined;
+  const visibleSolved=solved??(search&&computed?.previewKey===search.previewKey?computed.result:undefined);
+  const mediaPending=preparing||resolved?.source!==selectedRecords;
   const layoutPending=(layout==="wall"||layout==="magazine")&&layoutRecords.length>0&&(!solved);
   const spec=useMemo<CanvasSpec>(()=>{
     const tilingOptions={gap:tilingGap,balance:tilingBalance/100,seed:tilingSeed};
-    if(!solved)return {...baseSpec,tilingOptions};
+    if(!visibleSolved)return {...baseSpec,tilingOptions};
     const height=autoFrame
-      ?Math.ceil(solved.height+baseSpec.padding*2+baseSpec.headerHeight+baseSpec.footerHeight):baseSpec.height;
-    return {...baseSpec,height,tiling:solved,tilingOptions};
-  },[baseSpec,solved,autoFrame,tilingGap,tilingBalance,tilingSeed]);
+      ?Math.ceil(visibleSolved.height+baseSpec.padding*2+baseSpec.headerHeight+baseSpec.footerHeight):baseSpec.height;
+    return {...baseSpec,height,tiling:visibleSolved,tilingOptions};
+  },[baseSpec,visibleSolved,autoFrame,tilingGap,tilingBalance,tilingSeed]);
   const effectiveScale = manualScale ?? fitScale;
 
   const recalculateFit = useCallback(() => {
     const area = previewAreaRef.current;
     if (!area) return;
     const bounds = area.getBoundingClientRect();
-    const availableWidth = Math.max(180, bounds.width - 52);
-    const toolbarHeight = 54;
-    const availableHeight = Math.max(180, bounds.height - toolbarHeight - 40);
+    const availableWidth = Math.max(100, bounds.width - 24);
+    const availableHeight = Math.max(100, bounds.height - 24);
     const next = spec.format === "long"
       ? Math.min(1, availableWidth / spec.width)
       : Math.min(1, availableWidth / spec.width, availableHeight / spec.height);
@@ -466,29 +476,11 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   }
 
   async function savePng() {
-    if (saving || preparing || layoutPending || !selectedRecords.length) return;
+    if (saving || mediaPending || layoutPending || !selectedRecords.length) return;
     setSaving(true);
     setSaved(false);
     setError("");
     try {
-      assertCurrentScope();
-      if(experience==="v3" && !allowMissingPosters){
-        // Checking the shared decoded-media cache is essential: a browser
-        // can show a remote <img> yet be unable to draw it into a PNG due to
-        // CDN CORS. Never silently substitute colored placeholders in V3.
-        let unavailable=0;
-        // Bound the number of live decoded originals; never allocate all
-        // selected posters simultaneously merely to preflight an export.
-        for(const record of selectedRecords){
-          assertCurrentScope();
-          const asset=primaryMedia(record);
-          if(!asset||!await loadMediaImage(asset).catch(()=>null))unavailable++;
-        }
-        if(unavailable){
-          setError(`有 ${unavailable} 张海报无法取得可导出的原图，已停止生成，避免出现缺图分享图。可在原图恢复后重试，或主动启用下方的占位色块选项。`);
-          return;
-        }
-      }
       assertCurrentScope();
       const mapSnapshot = layout === "cities" ? captureShareAmapSurface() : null;
       await exportSharePng({
@@ -504,6 +496,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
         sortMode,
         mapSnapshot,
         assertCurrentScope,
+        requireOriginals:experience==="v3" && !allowMissingPosters,
       });
       setSaved(true);
       window.setTimeout(() => setSaved(false), 2400);
@@ -723,18 +716,20 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
         </section>
 
         {error && <p className="share-export-error">{error}</p>}
-        <button className="share-export-button" type="button" disabled={saving || preparing || layoutPending || !selectedRecords.length} onClick={() => void savePng()}>
-          <Download />{preparing ? "正在准备海报…" : saving ? "正在生成…" : saved ? "已保存到下载目录" : `保存 ${selectedRecords.length} 项档案的 PNG`}
+        <button className="share-export-button" type="button" disabled={saving || mediaPending || layoutPending || !selectedRecords.length} onClick={() => void savePng()}>
+          <Download />{saving ? "正在生成…" : mediaPending ? "正在准备海报…" : layoutPending ? "正在更新排版…" : saved ? "已保存到下载目录" : `保存 ${selectedRecords.length} 项档案的 PNG`}
         </button>
       </aside>
 
-      <main ref={previewAreaRef} className={`share-preview-area ${spec.format === "long" ? "is-long" : "is-fixed"}`} onMouseDown={(event) => event.stopPropagation()}>
+      <main className={`share-preview-area ${spec.format === "long" ? "is-long" : "is-fixed"}`} onMouseDown={(event) => event.stopPropagation()}>
         <div className="share-preview-toolbar" aria-label="预览缩放">
           <button type="button" className={manualScale === null ? "is-active" : ""} onClick={() => setManualScale(null)}><Maximize2 />适应窗口</button>
           <button type="button" aria-label="缩小预览" onClick={() => nudgeScale(-0.08)}><Minus /></button>
           <strong>{Math.round(effectiveScale * 100)}%</strong>
           <button type="button" aria-label="放大预览" onClick={() => nudgeScale(0.08)}><Plus /></button>
         </div>
+        {layoutPending&&visibleSolved&&<div className="share-preview-status" role="status">{layoutFailure||"正在更新排版，保留上一版预览"}</div>}
+        <div ref={previewAreaRef} className="share-preview-scroll" aria-label="可滚动的画布预览">
         <div className="share-preview-viewport" style={viewportStyle}>
           <article className={`share-preview share-preview-${spec.format} share-layout-${layout}`} style={previewStyle}>
             <span className="share-preview-aura" aria-hidden="true" />
@@ -742,14 +737,15 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
               <div><span>LIVE MEMORY · CONCERT ARCHIVE</span><h1>{headline.trim() || "我的现场档案"}</h1><p>{period} · {selectedRecords.length} 场演出 · {sortMode === "date-desc" ? "最新在前" : "最早在前"}</p></div>
               {showBrand ? <BrandLockup compact inverse={isDarkPalette(palette)} size={44} /> : null}
             </header>
-            {preparing||layoutPending
-              ? <div className="share-preview-preparing"><span>{layoutFailure|| (preparing?"正在从统一图片缓存准备海报…":"正在搜索原比例组合…")}</span></div>
-              : <SharePreviewLayout records={layoutRecords} layout={layout} spec={spec} showDetails={showDetails} mapSettings={mapSettings} onOpenMapSettings={onOpenMapSettings} editor={editActive&&!saving?{active:activePoster,choose:choosePoster,start:id=>{dragPoster.current=id},drop:id=>{const from=dragPoster.current;dragPoster.current="";exchangePosters(from,id)},end:()=>{dragPoster.current=""}}:undefined} />}
+            {mediaPending||(layoutPending&&!visibleSolved)
+              ? <div className="share-preview-preparing"><span>{layoutFailure|| (mediaPending?"正在从统一图片缓存准备海报…":"正在搜索原比例组合…")}</span></div>
+              : <SharePreviewLayout records={layoutRecords} layout={layout} spec={spec} showDetails={showDetails} mapSettings={mapSettings} onOpenMapSettings={onOpenMapSettings} editor={editActive&&!saving&&!layoutPending?{active:activePoster,choose:choosePoster,start:id=>{dragPoster.current=id},drop:id=>{const from=dragPoster.current;dragPoster.current="";exchangePosters(from,id)},end:()=>{dragPoster.current=""}}:undefined} />}
             <footer>
               {showBrand ? <span className="share-preview-github">GitHub · Qi-i/live-memory</span> : <span />}
               {showStats ? <strong>{cities} 城市 · {watched} 已看</strong> : <strong />}
             </footer>
           </article>
+        </div>
         </div>
       </main>
     </section>
@@ -1546,17 +1542,33 @@ async function exportSharePng(options: ExportOptions) {
   drawBackground(context, spec.width, spec.height, palette);
   drawShareHeader(context, spec, options, palette);
   const area = contentArea(spec);
+  const missing = new Set<string>();
+  const rendered = new Set<string>();
+  const readPoster = async (record:EventRecord)=>{
+    options.assertCurrentScope();
+    const asset=primaryMedia(record);
+    const image=asset?await loadMediaImage(asset).catch(()=>null):null;
+    options.assertCurrentScope();
+    rendered.add(record.id);
+    if(!image)missing.add(record.id);
+    return image;
+  };
 
-  if (options.layout === "timeline") await drawTimelineCanvas(context, buildTimelineBands(options.records, area, spec), options, palette);
-  else if (options.layout === "cities") await drawCitiesCanvas(context, buildCityModel(options.records, area, spec), options, palette);
+  if (options.layout === "timeline") await drawTimelineCanvas(context, buildTimelineBands(options.records, area, spec), options, palette,readPoster);
+  else if (options.layout === "cities") await drawCitiesCanvas(context, buildCityModel(options.records, area, spec), options, palette,readPoster);
   else if (options.layout === "tickets") {
-    for (const slot of buildTicketSlots(options.records, area, spec)) {options.assertCurrentScope();await drawTicket(context, slot.record, slot.rect, palette);}
+    for (const slot of buildTicketSlots(options.records, area, spec)) {options.assertCurrentScope();await drawTicket(context, slot.record, slot.rect, palette,readPoster);}
   } else {
     const slots = options.layout === "magazine" ? buildMagazineSlots(options.records, area, spec) : buildWallFillSlots(options.records, area, spec);
-    for (const slot of slots) {options.assertCurrentScope();await drawPoster(context, slot.record, slot.rect, palette, options.showDetails, slot.emphasis,slot.exact);}
+    for (const slot of slots) {options.assertCurrentScope();await drawPoster(context, slot.record, slot.rect, palette, options.showDetails, slot.emphasis,slot.exact,readPoster);}
   }
 
   options.assertCurrentScope();
+  if(options.requireOriginals){
+    if(options.records.some(record=>!rendered.has(record.id)))throw Error("排版未包含全部选定场次，请重新组合后导出。");
+    const unavailable=missing.size;
+    if(unavailable)throw Error(`有 ${unavailable} 张海报无法取得可导出的原图，已停止生成。恢复原图后重试，或启用占位色块选项。`);
+  }
   drawShareFooter(context, spec, options, palette);
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png", 0.96));
   options.assertCurrentScope();
@@ -1571,16 +1583,19 @@ async function exportSharePng(options: ExportOptions) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
+type ReadSharePoster=(record:EventRecord)=>Promise<HTMLImageElement|null>;
+
 async function drawTicket(
   context: CanvasRenderingContext2D,
   record: EventRecord,
   slot: Rect,
   palette: PaletteDefinition,
+  readPoster:ReadSharePoster,
 ) {
   context.save();
   roundedPath(context, slot.x, slot.y, slot.width, slot.height, Math.max(12, slot.height * 0.06));
   context.clip();
-  const image = await loadMediaImage(primaryMedia(record));
+  const image = await readPoster(record);
   if (image) {
     context.save();
     context.filter = "blur(20px) saturate(1.15)";
@@ -1638,7 +1653,7 @@ async function drawTicket(
   context.stroke();
 }
 
-async function drawTimelineCanvas(context: CanvasRenderingContext2D, bands: TimelineBand[], options: ExportOptions, palette: PaletteDefinition) {
+async function drawTimelineCanvas(context: CanvasRenderingContext2D, bands: TimelineBand[], options: ExportOptions, palette: PaletteDefinition,readPoster:ReadSharePoster) {
   for (const band of bands) {
     roundedPath(context, band.rect.x, band.rect.y, band.rect.width, band.rect.height, 18);
     context.fillStyle = alphaSurface(palette.surface, 0.78);
@@ -1655,7 +1670,7 @@ async function drawTimelineCanvas(context: CanvasRenderingContext2D, bands: Time
     context.fillStyle = palette.muted;
     context.font = `800 ${metaSize}px system-ui, sans-serif`;
     context.fillText(`${band.count} 场现场`, band.rect.x + 42 + context.measureText(band.label).width, band.rect.y + 18 + titleSize);
-    for (const slot of band.slots) {options.assertCurrentScope();await drawPoster(context, slot.record, slot.rect, palette, options.showDetails, slot.emphasis,slot.exact);}
+    for (const slot of band.slots) {options.assertCurrentScope();await drawPoster(context, slot.record, slot.rect, palette, options.showDetails, slot.emphasis,slot.exact,readPoster);}
   }
 }
 
@@ -1665,6 +1680,7 @@ async function drawCitiesCanvas(
   model: ReturnType<typeof buildCityModel>,
   options: ExportOptions,
   palette: PaletteDefinition,
+  readPoster:ReadSharePoster,
 ) {
   const map = model.mapRect;
   roundedPath(context, map.x, map.y, map.width, map.height, 22);
@@ -1721,7 +1737,7 @@ async function drawCitiesCanvas(
 
   for (const slot of model.slots) {
     options.assertCurrentScope();
-    await drawPoster(context, slot.record, slot.rect, palette, options.showDetails, slot.emphasis,slot.exact);
+    await drawPoster(context, slot.record, slot.rect, palette, options.showDetails, slot.emphasis,slot.exact,readPoster);
   }
 }
 
@@ -1731,8 +1747,9 @@ async function drawPoster(
   slot: Rect,
   palette: PaletteDefinition,
   showDetails: boolean,
-  emphasis: PosterSlot["emphasis"] = "normal",
-  exact=false,
+  emphasis: PosterSlot["emphasis"],
+  exact:boolean|undefined,
+  readPoster:ReadSharePoster,
 ) {
   context.save();
   const radius = exact?0:Math.max(5, Math.min(slot.width, slot.height) * 0.045);
@@ -1746,7 +1763,7 @@ async function drawPoster(
   roundedPath(context, slot.x, slot.y, slot.width, slot.height, radius);
   context.clip();
 
-  const image = await loadMediaImage(primaryMedia(record));
+  const image = await readPoster(record);
   if (image) {
     const preserveFullPoster = sharePosterNeedsContain(image.naturalWidth/image.naturalHeight,slot.width/Math.max(1,slot.height),SHARE_POSTER_MAX_FRAME_ASPECT);
     if(exact){drawContain(context,image,slot.x,slot.y,slot.width,slot.height);}

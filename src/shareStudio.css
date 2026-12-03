@@ -273,7 +273,7 @@
 .share-switches small { display: none; color: #7a827f; font-size: 8px; line-height: 1.35; }
 
 .share-export-error { margin: 0; padding: 9px 10px; border: 1px solid rgba(180, 65, 54, .2); border-radius: 9px; color: #963f37; background: #fff0ed; font-size: 10px; font-weight: 750; }
-.share-export-button { display: inline-flex; min-height: 42px; align-items: center; justify-content: center; gap: 8px; margin-top: auto; border: 0; border-radius: 13px; color: #111318; background: linear-gradient(135deg, #dfff4f, #aef07c); box-shadow: 0 12px 26px rgba(91, 122, 15, .2); font-size: 12px; font-weight: 950; cursor: pointer; }
+.share-export-button { display: inline-flex; flex-shrink:0; position:sticky; bottom:0; z-index:6; min-height: 42px; align-items: center; justify-content: center; gap: 8px; margin-top: auto; border: 0; border-radius: 13px; color: #111318; background: linear-gradient(135deg, #dfff4f, #aef07c); box-shadow: 0 12px 26px rgba(91, 122, 15, .2); font-size: 12px; font-weight: 950; cursor: pointer; }
 .share-export-button:disabled { opacity: .55; cursor: wait; }
 
 .share-preview-area {
@@ -282,21 +282,37 @@
   min-width: 0;
   height: 100dvh;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   overflow: hidden;
-  padding: 16px 24px 22px;
+  padding: 12px 14px;
 }
-
-.share-preview-area.is-long { overflow-x: hidden; overflow-y: auto; }
+.share-preview-scroll {
+  display:flex;
+  flex:1 1 0;
+  min-width:0;
+  min-height:0;
+  overflow:auto;
+  padding:12px;
+  overscroll-behavior:contain;
+}
+.share-preview-status {
+  align-self:center;
+  padding:3px 8px;
+  color:#43534e;
+  font-size:12px;
+  line-height:1.4;
+}
 .share-preview-toolbar {
   position: sticky;
   top: 0;
   z-index: 20;
   display: inline-flex;
+  flex:0 0 auto;
+  align-self:center;
   min-height: 38px;
   align-items: center;
   gap: 4px;
-  margin: 0 0 12px;
+  margin: 0 0 8px;
   padding: 4px;
   border: 1px solid rgba(14, 42, 34, .14);
   border-radius: 12px;
@@ -315,10 +331,10 @@
   position: relative;
   flex: 0 0 auto;
   margin: auto;
-  overflow: visible;
+  overflow: hidden;
 }
 
-.share-preview-area.is-long .share-preview-viewport { margin: 0 auto 24px; }
+.share-preview-area.is-long .share-preview-viewport { margin-block:0; }
 
 .share-preview {
   --share-bg-a: #e5f7ef;
@@ -568,7 +584,7 @@
   .share-layout-control { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .share-switches { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .share-preview-area { min-height: 46dvh; height: auto; padding: 12px 10px 24px; }
-  .share-preview-area.is-fixed { height: 46dvh; }
+  .share-preview-area.is-fixed,.share-preview-area.is-long { height: 46dvh; }
   .share-preview-toolbar { margin-bottom: 8px; }
 }
 

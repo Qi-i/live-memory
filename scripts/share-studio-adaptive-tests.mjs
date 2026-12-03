@@ -70,6 +70,12 @@ assert.match(settings, /地图 API 获取说明|获取高德 Key/);
 assert.match(shareStudio,/experience==="v3" && !allowMissingPosters/);
 assert.match(shareStudio,/await loadMediaImage\(asset\)/,
   "PNG must check actual canvas-safe decoded media instead of trusting URL references");
+assert.doesNotMatch(shareStudio,/for\(const record of selectedRecords\)\{[\s\S]*?loadMediaImage\(asset\)/,"Do not decode every selected original in a separate preflight");
+assert.match(shareStudio,/if\(options\.requireOriginals\)\{[\s\S]*?missing\.size[\s\S]*?canvas\.toBlob/,"Reject missing originals before producing a file");
+assert.match(shareStudio,/computed\?\.previewKey===search\.previewKey/,"Compatible previous composition remains visible during edits");
+assert.match(shareStudio,/window\.clearTimeout\(timer\);worker\?\.terminate/,"Rapid adjustments cancel obsolete geometry jobs");
+assert.match(shareCss,/\.share-preview-scroll\s*\{[^}]*overflow:auto/,"Zoomed artwork remains scrollable");
+assert.match(shareCss,/\.share-preview-viewport\s*\{[^}]*overflow: hidden/,"Scaled canvas cannot generate invisible unscaled overflow");
 assert.match(shareStudio,/有 \${unavailable} 张海报无法取得可导出的原图/);
 assert.match(shareStudio,/checked=\{allowMissingPosters\}/);
 assert.match(shareStudio,/允许海报占位色块/);
