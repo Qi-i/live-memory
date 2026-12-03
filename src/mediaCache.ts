@@ -37,6 +37,8 @@ class ScopedWorkPool {
 }
 const decodePool=new ScopedWorkPool(4);
 const sourcePool=new ScopedWorkPool(6);
+// Disk hits must not wait behind slow remote downloads.
+const cacheReadPool=new ScopedWorkPool(8);
 let scopeAbort=new AbortController();
 function decodedIdentity(asset:MediaAsset){
   // Inline originals without immutable storage identity may be replaced.
@@ -213,7 +215,7 @@ async function readCachedSource(asset: MediaAsset, identity: string, epoch: numb
   if (typeof caches === "undefined" || epoch !== mediaCacheEpoch) return "";
   const existing = pendingCacheReads.get(identity);
   if (existing) return existing;
-  const task = (async () => {
+  const task = cacheReadPool.run(()=>epoch===mediaCacheEpoch,async () => {
     const cache = await openScopedCache(epoch);
     if (epoch !== mediaCacheEpoch) return "";
     const response = await matchCachedMedia(cache, asset, identity, epoch);
@@ -235,7 +237,7 @@ async function readCachedSource(asset: MediaAsset, identity: string, epoch: numb
     objectUrls.set(identity, objectUrl);
     registerCleanup();
     return objectUrl;
-  })();
+  },"");
   pendingCacheReads.set(identity, task);
   try { return await task; }
   finally { if (pendingCacheReads.get(identity) === task) pendingCacheReads.delete(identity); }
@@ -404,17 +406,23 @@ export async function resolveMediaSource(asset?: MediaAsset, allowNetwork = true
   const existing = pendingSources.get(identity);
   if (existing) return existing;
 
-  const task = sourcePool.run(()=>epoch===mediaCacheEpoch,async () => {
+  const task = (async () => {
     const cached = await readCachedSource(asset, identity, epoch).catch(() => "");
     if (epoch !== mediaCacheEpoch) return "";
     if (cached) return cached;
-    if (!allowNetwork || !asset.src) return "";
-    try {
-      return await fetchAndCache(asset, identity, epoch);
-    } catch {
-      return epoch === mediaCacheEpoch && !isContentAddressed(asset) ? asset.src || "" : "";
-    }
-  },"");
+    if (!asset.src) return "";
+    return sourcePool.run(()=>epoch===mediaCacheEpoch,async()=>{
+      // A concurrent cache-only or preload operation may have resolved this
+      // identity while the network budget was occupied.
+      const ready=objectUrls.get(identity);
+      if(ready)return ready;
+      try {
+        return await fetchAndCache(asset, identity, epoch);
+      } catch {
+        return epoch === mediaCacheEpoch && !isContentAddressed(asset) ? asset.src || "" : "";
+      }
+    },"");
+  })();
 
   pendingSources.set(identity, task);
   // An old account's request must never remove a new account's in-flight entry.

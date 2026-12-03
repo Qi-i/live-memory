@@ -235,3 +235,42 @@ cache.setMediaCacheScope('bounded-source-batch');
  }finally{globalThis.fetch=oldFetch}
 }
 console.log('Bounded source requests and account-aware cancellation passed.');
+
+ // Saturate the network budget, then request a poster already stored on disk.
+ // A local cache hit must finish even while every remote slot is occupied.
+cache.setMediaCacheScope("cache-priority-fixture");
+{
+  const oldFetch=globalThis.fetch;
+  const warm={...record,id:"warm-poster"};
+  await cache.persistVerifiedOfflineMedia(warm,blob);
+  let releaseNetwork;
+  const gate=new Promise(resolve=>{releaseNetwork=resolve});
+  let sixStarted;
+  const started=new Promise(resolve=>{sixStarted=resolve});
+  let calls=0;
+  const pending=[];
+  try{
+    globalThis.fetch=async()=>{
+      if(++calls===6)sixStarted();
+      await gate;
+      return new Response(new Blob(["cold"],{type:"image/png"}));
+    };
+    for(let i=0;i<6;i++)pending.push(cache.resolveMediaSource({id:"cold-"+i,kind:"poster",src:"https://example.test/cold-"+i,storagePath:"priority/cold-"+i}));
+    await started;
+    let timeout;
+    try{
+      const result=await Promise.race([
+        cache.resolveMediaSource(warm),
+        new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error("disk hit blocked behind remote downloads")),1500)}),
+      ]);
+      assert.ok(result.startsWith("blob:"));
+      assert.equal(calls,6,"warm poster must not start another download");
+      assert.equal(cache.peekResolvedMediaSource(warm),result);
+    }finally{clearTimeout(timeout)}
+  }finally{
+    releaseNetwork();
+    await Promise.allSettled(pending);
+    globalThis.fetch=oldFetch;
+  }
+}
+console.log("Disk cache reads remain responsive under saturated network requests.");

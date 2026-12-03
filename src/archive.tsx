@@ -41,7 +41,7 @@ import type {
 import { ShareStudio, type ShareFormat } from "./shareStudio";
 import { BrandMark } from "./brand";
 import { EmptyState } from "./ui/PagePrimitives";
-import { captureMediaCacheScope, loadMediaImage, resolveMediaSource, useCachedMediaSrc } from "./mediaCache";
+import { captureMediaCacheScope, peekResolvedMediaSource, resolveMediaSource, useCachedMediaSrc } from "./mediaCache";
 import {useNearViewport} from "./ui/useNearViewport";
 import VirtualRows from "./ui/VirtualRows";
 import { loadAmap, type AMapMapInstance, type AMapNamespace, type AMapMarkerInstance } from "./amap";
@@ -637,21 +637,48 @@ function placeGroupMapFingerprint(groups: PlaceGroup[]) {
   }).join("|");
 }
 
-async function resolveMarkerPosterSources(groups: PlaceGroup[]) {
-  const current=captureMediaCacheScope();
-  const sources = new Map<string, string>();
+function markerPosterRecords(groups: PlaceGroup[]) {
   const records = new Map<string, EventRecord>();
   for (const group of groups) {
+    if (!group.point) continue;
     for (const record of group.records.slice(0, 3)) records.set(record.id, record);
   }
-  await Promise.all(Array.from(records.values()).map(async (record) => {
-    const media = primaryMedia(record);
-    const image = await loadMediaImage(media).catch(() => null);
-    if(!current())return;
-    const source = image?.src || await resolveMediaSource(media).catch(() => "");
-    if (current()&&source) sources.set(record.id, source);
+  return records;
+}
+
+function setMarkerPosterFrame(frame: HTMLElement, record: EventRecord, source: string) {
+  frame.replaceChildren();
+  frame.classList.toggle("is-fallback", !source);
+  if (!source) {
+    frame.textContent = record.title.slice(0, 1);
+    return;
+  }
+  const image = document.createElement("img");
+  image.alt = "";
+  image.decoding = "async";
+  image.addEventListener("error", () => {
+    image.remove();
+    frame.classList.add("is-fallback");
+    frame.textContent = record.title.slice(0, 1);
+  }, { once: true });
+  image.src = source;
+  frame.appendChild(image);
+}
+
+async function resolveMarkerPosterSources(
+  records: Map<string, EventRecord>,
+  ready: Map<string, string>,
+  current: () => boolean,
+  onResolved: (record: EventRecord, source: string) => void,
+) {
+  // Loaded archive posters already have stable object URLs. Only cold
+  // posters need a cache/network lookup; the browser decodes each marker
+  // image naturally instead of allocating a second full-size Image object.
+  await Promise.all(Array.from(records.values()).filter(record=>!ready.has(record.id)).map(async record => {
+    if (!current()) return;
+    const source = await resolveMediaSource(primaryMedia(record)).catch(() => "");
+    if (current() && source) onResolved(record, source);
   }));
-  return current()?sources:new Map<string,string>();
 }
 
 function buildPosterMarkerContent(group: PlaceGroup, posterSources: Map<string, string>) {
@@ -671,22 +698,8 @@ function buildPosterMarkerContent(group: PlaceGroup, posterSources: Map<string, 
     const frame = document.createElement("span");
     frame.className = "amap-poster-layer";
     frame.style.setProperty("--poster-index", String(index));
-    const source = posterSources.get(record.id) || "";
-    if (source) {
-      const image = document.createElement("img");
-      image.src = source;
-      image.alt = "";
-      image.decoding = "async";
-      image.addEventListener("error", () => {
-        image.remove();
-        frame.classList.add("is-fallback");
-        frame.textContent = record.title.slice(0, 1);
-      }, { once: true });
-      frame.appendChild(image);
-    } else {
-      frame.classList.add("is-fallback");
-      frame.textContent = record.title.slice(0, 1);
-    }
+    frame.dataset.posterRecordId = record.id;
+    setMarkerPosterFrame(frame, record, posterSources.get(record.id) || "");
     stack.appendChild(frame);
   });
   markerContent.appendChild(stack);
@@ -827,9 +840,18 @@ function AmapFootprintMap({ groups, mode, mapSettings, selectedPlaceKey, hovered
     const map=mapRef.current;
     const AMap=namespaceRef.current;
     const mapGroups=groupsRef.current;
-    // Leave the previous markers visible while new poster bytes resolve.
-    void resolveMarkerPosterSources(mapGroups).then(posterSources=>{
-      if(disposed||mapRef.current!==map||!hostRef.current)return;
+    const scopeCurrent=captureMediaCacheScope();
+    const current=()=>!disposed&&scopeCurrent()&&mapRef.current===map;
+    const records=markerPosterRecords(mapGroups);
+    const posterSources=new Map<string,string>();
+    for(const record of records.values()){
+      const source=peekResolvedMediaSource(primaryMedia(record));
+      if(source)posterSources.set(record.id,source);
+    }
+    // Mount the map immediately with all warm posters. Cold images fill
+    // their existing frames without replacing markers or moving the camera.
+    if(!current()||!hostRef.current)return;
+    {
       const elements=new Map<string,HTMLElement>();
       const markers=mapGroups.flatMap(group=>{
         if(!group.point)return [];
@@ -858,7 +880,19 @@ function AmapFootprintMap({ groups, mode, mapSettings, selectedPlaceKey, hovered
       markersRef.current=markers;
       markerElementsRef.current=elements;
       hostRef.current.dataset.amapReady="true";
-    }).catch(()=>{/* preserve existing markers if refresh fails */});
+      const frames=new Map<string,HTMLElement[]>();
+      for(const element of elements.values()){
+        for(const frame of element.querySelectorAll<HTMLElement>("[data-poster-record-id]")){
+          const id=frame.dataset.posterRecordId!;
+          const entries=frames.get(id)||[];
+          entries.push(frame);
+          frames.set(id,entries);
+        }
+      }
+      void resolveMarkerPosterSources(records,posterSources,current,(record,source)=>{
+        for(const frame of frames.get(record.id)||[])setMarkerPosterFrame(frame,record,source);
+      }).catch(()=>{/* cold thumbnails remain usable as text fallbacks */});
+    }
     return()=>{disposed=true};
   },[status,mapFingerprint,mapSettings.amapKey,mapSettings.amapSecurityCode]);
 
