@@ -568,6 +568,12 @@ export async function loadMediaImage(asset?: MediaAsset) {
   finally{if(pendingDecodes.get(identity)===task)pendingDecodes.delete(identity)}
 }
 
+// Share layout uses the same immutable identity and dimension cache as the archive.
+export function mediaMeasureIdentity(asset:MediaAsset){return decodedIdentity(asset)}
+export function peekMediaDimensions(asset:MediaAsset){
+  return mediaDimensions.get(decodedIdentity(asset))??null;
+}
+
 /** Measure once per immutable identity, without pinning decoded bitmaps. */
 export async function measureMediaImage(asset?:MediaAsset){
   if(!asset)return null;

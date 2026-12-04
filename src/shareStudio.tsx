@@ -27,7 +27,8 @@ import { BrandLockup } from "./brand";
 import type { EventCategory, EventRecord, MapConfig } from "./domain";
 import { categoryLabels, effectiveStatus, primaryMedia } from "./domain";
 import { loadAmap, type AMapLngLatLike, type AMapNamespace } from "./amap";
-import { captureMediaCacheScope, loadMediaImage, measureMediaImage, useCachedMediaSrc } from "./mediaCache";
+import { captureMediaCacheScope, loadMediaImage, measureMediaImage, mediaMeasureIdentity, peekMediaDimensions, useCachedMediaSrc } from "./mediaCache";
+import { buildShareMediaPlan, mergeShareDimensions } from "./lib/shareMediaPlan.mjs";
 import "./shareStudio.css";
 import { useDialogBehavior } from "./ui/useDialogBehavior";
 import { curateFeaturedRecords } from "./ui/real/curateFeaturedRecords";
@@ -197,7 +198,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   const [customFrame,setCustomFrame]=useState<{width:number;height:number}|null>(null);
   const [customWidth,setCustomWidth]=useState("1600");
   const [customHeight,setCustomHeight]=useState("1200");
-  const [resolved,setResolved]=useState<{source:EventRecord[];records:EventRecord[]}|null>(null);
+  const [resolved,setResolved]=useState<{key:string;dimensions:Map<string,{width:number;height:number}|null>}|null>(null);
   const [computed,setComputed]=useState<{key:string;previewKey:string;result:TilingResult}|null>(null);
   const [layoutFailure,setLayoutFailure]=useState("");
   const [headline, setHeadline] = useState(initialHeadline || "我的现场档案");
@@ -215,7 +216,6 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   const [allowMissingPosters, setAllowMissingPosters] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [preparing, setPreparing] = useState(true);
   const [error, setError] = useState("");
   const [fitScale, setFitScale] = useState(0.5);
   const [manualScale, setManualScale] = useState<number | null>(null);
@@ -333,7 +333,21 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   const period = useMemo(() => formatPeriod(selectedRecords), [selectedRecords]);
   const watched = selectedRecords.filter((record) => effectiveStatus(record) === "watched").length;
   const cities = new Set(selectedRecords.map((record) => record.city).filter(Boolean)).size;
-  const layoutRecords=resolved?.source===selectedRecords?resolved.records:selectedRecords;
+  const mediaPlan=useMemo(()=>buildShareMediaPlan(selectedRecords,primaryMedia,mediaMeasureIdentity),[selectedRecords]);
+  const warmDimensions=useMemo(()=>{
+    const dimensions=new Map<string,{width:number;height:number}|null>();
+    for(const [identity,asset] of mediaPlan.assets){
+      const cached=peekMediaDimensions(asset);
+      if(cached)dimensions.set(identity,cached);
+    }
+    return dimensions;
+  },[mediaPlan]);
+  const readyDimensions=resolved?.key===mediaPlan.key?resolved.dimensions:
+    warmDimensions.size===mediaPlan.assets.size?warmDimensions:null;
+  const mediaPending=readyDimensions===null;
+  const layoutRecords=useMemo(()=>readyDimensions
+    ?mergeShareDimensions(selectedRecords,primaryMedia,mediaMeasureIdentity,readyDimensions)
+    :selectedRecords,[selectedRecords,readyDimensions]);
   const orderedItems=useMemo(()=>applyPosterPreferences(tilingItems(layoutRecords,layout),posterOrder,posterWeights),[layoutRecords,layout,posterOrder,posterWeights]);
   const chosenPoster=orderedItems.find(item=>item.id===activePoster);
   const editActive=posterEditing&&canEditPosters;
@@ -354,7 +368,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   },[format,layout,layoutRecords,customFrame]);
   const autoFrame=!customFrame&&(isAdaptiveFormat(format)||format==="long");
   const search=useMemo(()=>{
-    if((layout!=="wall"&&layout!=="magazine")||!layoutRecords.length||resolved?.source!==selectedRecords)return null;
+    if((layout!=="wall"&&layout!=="magazine")||!layoutRecords.length||mediaPending)return null;
     const area=contentArea(baseSpec);
     const items=orderedItems;
     const automatic=autoFrame;
@@ -365,7 +379,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
     // never reuse slots for a different selection, layout or frame.
     const previewKey=JSON.stringify([layout,baseSpec,automatic,items.map(item=>[item.id,item.ratio]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))]);
     return {items,options,previewKey,key:JSON.stringify([previewKey,items,options])};
-  },[layoutRecords,layout,baseSpec,autoFrame,tilingGap,tilingBalance,tilingSeed,resolved,selectedRecords,orderedItems]);
+  },[layoutRecords,layout,baseSpec,autoFrame,tilingGap,tilingBalance,tilingSeed,mediaPending,orderedItems]);
   useEffect(()=>{
     if(!search)return;
     let active=true,worker:Worker|undefined;
@@ -387,7 +401,6 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   },[search?.key]);
   const solved=search&&computed?.key===search.key?computed.result:undefined;
   const visibleSolved=solved??(search&&computed?.previewKey===search.previewKey?computed.result:undefined);
-  const mediaPending=preparing||resolved?.source!==selectedRecords;
   const layoutPending=(layout==="wall"||layout==="magazine")&&layoutRecords.length>0&&(!solved);
   const spec=useMemo<CanvasSpec>(()=>{
     const tilingOptions={gap:tilingGap,balance:tilingBalance/100,seed:tilingSeed};
@@ -426,26 +439,24 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   const shareRef = useDialogBehavior<HTMLElement>({ onClose: requestClose, allowEscape: !saving, focusSelector: 'button[aria-label="退出分享制作"]' });
 
   useEffect(() => {
-    let active = true;
-    setPreparing(true);
-    // Share compositions use the primary poster from every selected record. Warm
-    // those exact assets before mounting the dense canvas so the preview appears
-    // as one composition instead of progressively refetching a few late posters.
-    void (async()=>{
-      const records=selectedRecords.slice();
-      let cursor=0;
-      await Promise.all(Array.from({length:Math.min(6,records.length)},async()=>{
-        while(cursor<records.length&&active&&currentMediaScope()){
-          const index=cursor++,record=records[index],asset=primaryMedia(record);
-          const dimensions=await measureMediaImage(asset).catch(()=>null);
-          if(asset&&dimensions&&dimensions.width>0&&dimensions.height>0)
-            records[index]={...record,media:record.media.map(item=>item.id===asset.id?{...item,...dimensions}:item)};
-        }
-      }));
-      if(active&&currentMediaScope())setResolved({source:selectedRecords,records});
-    })().catch(()=>{if(active&&currentMediaScope())setResolved({source:selectedRecords,records:selectedRecords})}).finally(()=>{if(active&&currentMediaScope())setPreparing(false)});
-    return () => { active = false; };
-  }, [selectedRecords,currentMediaScope]);
+    let active=true;
+    if(readyDimensions!==null||!currentMediaScope())return;
+    // Only the asset-set key triggers preparation. Metadata and sort changes
+    // update live records without restarting image work or hiding the canvas.
+    const dimensions=new Map(warmDimensions);
+    const pending=[...mediaPlan.assets].filter(([identity])=>!dimensions.has(identity));
+    let cursor=0;
+    void Promise.all(Array.from({length:Math.min(6,pending.length)},async()=>{
+      while(active&&currentMediaScope()&&cursor<pending.length){
+        const [identity,asset]=pending[cursor++];
+        const size=await measureMediaImage(asset).catch(()=>null);
+        dimensions.set(identity,size&&size.width>0&&size.height>0?size:null);
+      }
+    })).then(()=>{
+      if(active&&currentMediaScope())setResolved({key:mediaPlan.key,dimensions});
+    });
+    return ()=>{active=false};
+  },[mediaPlan.key,currentMediaScope]);
 
   function toggleCategory(category: EventCategory) {
     setCategories((current) => {

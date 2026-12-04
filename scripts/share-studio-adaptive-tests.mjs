@@ -94,3 +94,20 @@ assert.equal(sharePosterNeedsContain(0.38,0.8),true,"a tall portrait must be con
 assert.equal(sharePosterNeedsContain(0.67,0.7),false,"a matching portrait can fill the slot");
 assert.equal(sharePosterNeedsContain(0.67,1.3),true,"never crop portrait artwork into a horizontal strip");
 assert.equal(sharePosterNeedsContain(0,0.7),true,"unknown original dimensions require conservative containment");
+
+const {buildShareMediaPlan,mergeShareDimensions}=await import("../src/lib/shareMediaPlan.mjs");
+const primary=r=>r.media[0];
+const identity=a=>a.storagePath??a.src;
+const a={id:"a",title:"old",media:[{id:"poster-a",storagePath:"stable/a",src:"signed-old"}]};
+const b={id:"b",media:[{id:"poster-b",storagePath:"stable/b"}]};
+const first=buildShareMediaPlan([a,b],primary,identity);
+const renamed={...a,title:"new",media:[{...a.media[0],src:"signed-new"}]};
+assert.equal(buildShareMediaPlan([b,renamed],primary,identity).key,first.key);
+assert.notEqual(buildShareMediaPlan([{...a,media:[{...a.media[0],storagePath:"replaced"}]},b],primary,identity).key,first.key);
+const merged=mergeShareDimensions([renamed,b],primary,identity,new Map([["stable/a",{width:300,height:500}]]));
+assert.equal(merged[0].title,"new");
+assert.equal(merged[0].media[0].src,"signed-new");
+assert.equal(merged[0].media[0].height,500);
+assert.equal(merged[1],b);
+assert.match(shareStudio,/\[mediaPlan\.key,currentMediaScope\]/);
+assert.doesNotMatch(shareStudio,/resolved\?\.source===selectedRecords/);
