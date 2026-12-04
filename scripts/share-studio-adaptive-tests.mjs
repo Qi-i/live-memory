@@ -109,5 +109,7 @@ assert.equal(merged[0].title,"new");
 assert.equal(merged[0].media[0].src,"signed-new");
 assert.equal(merged[0].media[0].height,500);
 assert.equal(merged[1],b);
-assert.match(shareStudio,/\[mediaPlan\.key,currentMediaScope\]/);
+assert.match(shareStudio,/\[mediaPlan\.key,currentMediaScope,mediaRetry\]/);
+assert.match(shareStudio,/const cached=peekMediaDimensions\(asset\)\?\?prior/);
+assert.match(shareStudio,/failedDimensions>0\|\|retryingMedia/);
 assert.doesNotMatch(shareStudio,/resolved\?\.source===selectedRecords/);

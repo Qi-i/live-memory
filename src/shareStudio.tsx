@@ -199,6 +199,8 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   const [customWidth,setCustomWidth]=useState("1600");
   const [customHeight,setCustomHeight]=useState("1200");
   const [resolved,setResolved]=useState<{key:string;dimensions:Map<string,{width:number;height:number}|null>}|null>(null);
+  const [retryingMedia,setRetryingMedia]=useState(false);
+  const [mediaRetry,setMediaRetry]=useState(0);
   const [computed,setComputed]=useState<{key:string;previewKey:string;result:TilingResult}|null>(null);
   const [layoutFailure,setLayoutFailure]=useState("");
   const [headline, setHeadline] = useState(initialHeadline || "我的现场档案");
@@ -345,6 +347,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   const readyDimensions=resolved?.key===mediaPlan.key?resolved.dimensions:
     warmDimensions.size===mediaPlan.assets.size?warmDimensions:null;
   const mediaPending=readyDimensions===null;
+  const failedDimensions=readyDimensions?[...readyDimensions.values()].filter(size=>size===null).length:0;
   const layoutRecords=useMemo(()=>readyDimensions
     ?mergeShareDimensions(selectedRecords,primaryMedia,mediaMeasureIdentity,readyDimensions)
     :selectedRecords,[selectedRecords,readyDimensions]);
@@ -440,10 +443,15 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
 
   useEffect(() => {
     let active=true;
-    if(readyDimensions!==null||!currentMediaScope())return;
-    // Only the asset-set key triggers preparation. Metadata and sort changes
-    // update live records without restarting image work or hiding the canvas.
-    const dimensions=new Map(warmDimensions);
+    if((readyDimensions!==null&&!retryingMedia)||!currentMediaScope())return;
+    // Only a changed asset set or explicit retry triggers preparation.
+    // Preserve successful dimensions and retry only the missing images.
+    const dimensions=new Map<string,{width:number;height:number}|null>();
+    for(const [identity,asset] of mediaPlan.assets){
+      const prior=resolved?.dimensions.get(identity);
+      const cached=peekMediaDimensions(asset)??prior;
+      if(cached)dimensions.set(identity,cached);
+    }
     const pending=[...mediaPlan.assets].filter(([identity])=>!dimensions.has(identity));
     let cursor=0;
     void Promise.all(Array.from({length:Math.min(6,pending.length)},async()=>{
@@ -453,10 +461,10 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
         dimensions.set(identity,size&&size.width>0&&size.height>0?size:null);
       }
     })).then(()=>{
-      if(active&&currentMediaScope())setResolved({key:mediaPlan.key,dimensions});
+      if(active&&currentMediaScope()){setResolved({key:mediaPlan.key,dimensions});setRetryingMedia(false);}
     });
     return ()=>{active=false};
-  },[mediaPlan.key,currentMediaScope]);
+  },[mediaPlan.key,currentMediaScope,mediaRetry]);
 
   function toggleCategory(category: EventCategory) {
     setCategories((current) => {
@@ -487,7 +495,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   }
 
   async function savePng() {
-    if (saving || mediaPending || layoutPending || !selectedRecords.length) return;
+    if (saving || mediaPending || retryingMedia || layoutPending || !selectedRecords.length) return;
     setSaving(true);
     setSaved(false);
     setError("");
@@ -727,7 +735,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
         </section>
 
         {error && <p className="share-export-error">{error}</p>}
-        <button className="share-export-button" type="button" disabled={saving || mediaPending || layoutPending || !selectedRecords.length} onClick={() => void savePng()}>
+        <button className="share-export-button" type="button" disabled={saving || mediaPending || retryingMedia || layoutPending || !selectedRecords.length} onClick={() => void savePng()}>
           <Download />{saving ? "正在生成…" : mediaPending ? "正在准备海报…" : layoutPending ? "正在更新排版…" : saved ? "已保存到下载目录" : `保存 ${selectedRecords.length} 项档案的 PNG`}
         </button>
       </aside>
@@ -738,6 +746,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
           <button type="button" aria-label="缩小预览" onClick={() => nudgeScale(-0.08)}><Minus /></button>
           <strong>{Math.round(effectiveScale * 100)}%</strong>
           <button type="button" aria-label="放大预览" onClick={() => nudgeScale(0.08)}><Plus /></button>
+          {(failedDimensions>0||retryingMedia)&&<button type="button" disabled={saving||retryingMedia} onClick={()=>{setRetryingMedia(true);setMediaRetry(value=>value+1)}}>{retryingMedia?"正在重试…":`重试 ${failedDimensions} 张海报`}</button>}
         </div>
         {layoutPending&&visibleSolved&&<div className="share-preview-status" role="status">{layoutFailure||"正在更新排版，保留上一版预览"}</div>}
         <div ref={previewAreaRef} className="share-preview-scroll" aria-label="可滚动的画布预览">
