@@ -1,0 +1,2 @@
+export function buildShareMediaPlan<R,A>(records:R[],primary:(record:R)=>A|undefined|null,identity:(asset:A)=>string):{key:string;assets:Map<string,A>};
+export function mergeShareDimensions<R extends {media:A[]},A extends {id:string;width?:number|null;height?:number|null}>(records:R[],primary:(record:R)=>A|undefined|null,identity:(asset:A)=>string,dimensions:ReadonlyMap<string,{width:number;height:number}|null>):R[];

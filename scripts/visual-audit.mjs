@@ -49,6 +49,8 @@ async function posterGeometry(selector) {
       objectFit: image ? getComputedStyle(image).objectFit : "fallback",
       foregroundObjectFit: foreground ? getComputedStyle(foreground).objectFit : "fallback",
       preserved: figure.classList.contains("is-poster-preserved"),
+      exact: figure.classList.contains("is-exact-tiling"),
+      sourceRatio: foreground instanceof HTMLImageElement&&foreground.naturalHeight?foreground.naturalWidth/foreground.naturalHeight:null,
     };
   }));
 }
@@ -59,14 +61,9 @@ async function assertSharePosters(label, canvasSelector) {
   if (!canvas || posters.length < 3) throw new Error(`${label} did not render enough posters`);
   const parent = { left: canvas.x, top: canvas.y, right: canvas.x + canvas.width, bottom: canvas.y + canvas.height };
   posters.forEach((poster, index) => {
-    const frameAspect = poster.width / Math.max(1, poster.height);
-    if (frameAspect > 0.87) {
-      if (!poster.preserved || poster.foregroundObjectFit !== "contain") {
-        throw new Error(`${label} poster ${index + 1} became a wide crop without full-poster preservation: ${JSON.stringify(poster)}`);
-      }
-    } else if (!["cover", "fallback"].includes(poster.foregroundObjectFit)) {
-      throw new Error(`${label} poster ${index + 1} has unexpected foreground fit: ${poster.foregroundObjectFit}`);
-    }
+    if(!poster.exact)throw new Error(`${label}: expected ratio-driven geometry`);
+    if(poster.sourceRatio&&(Math.abs(poster.width/poster.height/poster.sourceRatio-1)>.025||poster.foregroundObjectFit!=="contain"))
+      throw new Error(`${label} poster ${index+1} does not preserve its source aspect ratio: ${JSON.stringify(poster)}`);
     assertContained(`${label} poster ${index + 1}`, poster, parent, 2);
   });
   for (let i = 0; i < posters.length; i += 1) {
@@ -136,7 +133,7 @@ try {
   // load so this fails if Cache Storage/session scope restoration regresses.
   await page.waitForFunction(async () => {
     if (!("caches" in window)) return false;
-    const names = (await caches.keys()).filter((name) => name.startsWith("live-memory-media-v3"));
+    const names = (await caches.keys()).filter((name) => name.startsWith("live-memory-media-v4-"));
     let entries = 0;
     for (const name of names) entries += (await (await caches.open(name)).keys()).length;
     return entries >= 5;
@@ -315,8 +312,6 @@ await archiveView("海报", ".archive-poster-card");
 
   await assertFixedPreviewFits("Wall");
   const wall = await assertSharePosters("Wall", ".share-layout-canvas-wall");
-  const wideWallPosters = wall.posters.filter((poster) => poster.width / Math.max(1, poster.height) > 0.87);
-  if (wideWallPosters.length) throw new Error(`Wall poster slots became horizontal strips: ${JSON.stringify(wideWallPosters)}`);
   const wallFill = wall.posters.reduce((sum, poster) => sum + poster.width * poster.height, 0) / (wall.canvas.width * wall.canvas.height);
   if (wallFill < 0.88) throw new Error(`Wall layout leaves too much empty space: ${wallFill.toFixed(3)}`);
   const wallEnvelope = {
@@ -390,14 +385,14 @@ await archiveView("海报", ".archive-poster-card");
     await assertFixedPreviewFits(`Ticket ${label}`);
   }
   await page.locator(".share-format-control button").filter({ hasText: "智能横版" }).click();
-  await layoutButton("密集海报墙").click();
+  await layoutButton("自由海报墙").click();
 
   await page.locator(".share-format-control button").filter({ hasText: "智能竖版" }).click();
-  await page.waitForTimeout(120);
+  await page.locator(".share-layout-canvas-wall .share-layout-poster").first().waitFor({state:"visible",timeout:30000});
   const portraitSmart = await page.locator(".share-preview").boundingBox();
   if (!portraitSmart || portraitSmart.height <= portraitSmart.width) throw new Error(`Smart portrait did not produce a portrait canvas: ${JSON.stringify(portraitSmart)}`);
   await page.locator(".share-format-control button").filter({ hasText: "智能横版" }).click();
-  await page.waitForTimeout(120);
+  await page.locator(".share-layout-canvas-wall .share-layout-poster").first().waitFor({state:"visible",timeout:30000});
   const landscapeSmart = await page.locator(".share-preview").boundingBox();
   if (!landscapeSmart || landscapeSmart.width <= landscapeSmart.height) throw new Error(`Smart landscape did not produce a landscape canvas: ${JSON.stringify(landscapeSmart)}`);
 
@@ -410,28 +405,23 @@ await archiveView("海报", ".archive-poster-card");
   ];
   for (const [label, expectedRatio] of fixedFormats) {
     await page.locator(".share-format-control button").filter({ hasText: label }).click();
-    await page.waitForTimeout(100);
+    await page.locator(".share-layout-canvas-wall .share-layout-poster").first().waitFor({state:"visible",timeout:30000});
     const preview = await page.locator(".share-preview").boundingBox();
     if (!preview || Math.abs(preview.width / preview.height - expectedRatio) > 0.025) {
       throw new Error(`${label} ratio is wrong: ${JSON.stringify(preview)}`);
     }
+    // Fixed frames cannot in general tile all four edges without changing
+    // original ratios. Bounds, exact geometry and non-overlap are mandatory;
+    // at least one dimension must meet its outer edge pair.
     const fixedWall = await assertSharePosters(label, ".share-layout-canvas-wall");
-    const wideFixedWallPosters = fixedWall.posters.filter((poster) => poster.width / Math.max(1, poster.height) > 0.87);
-    if (wideFixedWallPosters.length) {
-      throw new Error(`${label} wall produced horizontal poster strips: ${JSON.stringify(wideFixedWallPosters)}`);
-    }
-    const envelope = {
-      left: Math.min(...fixedWall.posters.map((poster) => poster.left)),
-      right: Math.max(...fixedWall.posters.map((poster) => poster.right)),
-      top: Math.min(...fixedWall.posters.map((poster) => poster.top)),
-      bottom: Math.max(...fixedWall.posters.map((poster) => poster.bottom)),
+    const envelope={
+      left:Math.min(...fixedWall.posters.map(p=>p.left)),right:Math.max(...fixedWall.posters.map(p=>p.right)),
+      top:Math.min(...fixedWall.posters.map(p=>p.top)),bottom:Math.max(...fixedWall.posters.map(p=>p.bottom))
     };
-    if (Math.abs(envelope.left - fixedWall.canvas.x) > 3
-      || Math.abs(envelope.right - (fixedWall.canvas.x + fixedWall.canvas.width)) > 3
-      || Math.abs(envelope.top - fixedWall.canvas.y) > 3
-      || Math.abs(envelope.bottom - (fixedWall.canvas.y + fixedWall.canvas.height)) > 3) {
-      throw new Error(`${label} wall does not fill all four edges: ${JSON.stringify({ envelope, canvas: fixedWall.canvas })}`);
-    }
+    const widthFit=Math.abs(envelope.left-fixedWall.canvas.x)<3&&Math.abs(envelope.right-fixedWall.canvas.x-fixedWall.canvas.width)<3;
+    const heightFit=Math.abs(envelope.top-fixedWall.canvas.y)<3&&Math.abs(envelope.bottom-fixedWall.canvas.y-fixedWall.canvas.height)<3;
+    if(!widthFit&&!heightFit)throw new Error(`${label}: unnecessarily undersized composition`);
+
   }
   await page.locator(".share-format-control button").filter({ hasText: "智能横版" }).click();
 
@@ -449,10 +439,7 @@ await archiveView("海报", ".archive-poster-card");
     throw new Error(`Timeline year labels are too small: ${timelineTypography.join(",")}`);
   }
   await assertFixedPreviewFits("Timeline");
-  const timelinePosters = await assertSharePosters("Timeline", ".share-layout-timeline .share-layout-canvas");
-  if (timelinePosters.posters.some((poster) => poster.width / Math.max(1, poster.height) > 0.87)) {
-    throw new Error(`Timeline poster slots became horizontal strips: ${JSON.stringify(timelinePosters.posters)}`);
-  }
+  await assertSharePosters("Timeline", ".share-layout-timeline .share-layout-canvas");
   await page.screenshot({ path: `${outputDir}/07-share-timeline.png`, fullPage: true });
 
   await layoutButton("编目杂志").click();
@@ -482,10 +469,7 @@ await archiveView("海报", ".archive-poster-card");
   if (await page.locator(".share-coordinate-field, .share-city-bands").count()) throw new Error("Legacy fabricated coordinate field is still rendered");
   const cityPosterCount = await page.locator(".share-city-poster-grid .share-layout-poster").count();
   if (cityPosterCount < 3) throw new Error(`City route poster field is too sparse: ${cityPosterCount}`);
-  const cityPosterGeometry = await posterGeometry(".share-city-poster-grid .share-layout-poster");
-  if (cityPosterGeometry.some((poster) => poster.width / Math.max(1, poster.height) > 0.87)) {
-    throw new Error(`City poster slots became horizontal strips: ${JSON.stringify(cityPosterGeometry)}`);
-  }
+  await assertSharePosters("City route", ".share-city-poster-grid");
   const mapCopy = await page.locator(".share-amap-panel").innerText();
   if (!mapCopy.includes("高德")) throw new Error(`City route does not identify the AMap surface: ${mapCopy}`);
   if (mapCopy.includes("需要高德地图") && !mapCopy.includes("去配置高德地图")) {

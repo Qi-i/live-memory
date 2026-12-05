@@ -8,7 +8,7 @@ permissions:
 jobs:
   real-beta:
     runs-on: ubuntu-24.04
-    timeout-minutes: 22
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
         with:
@@ -19,6 +19,13 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node scripts/v3-beta-release-guards.mjs
+      - name: Test and build classic root
+        env:
+          VITE_ACCOUNT_SUPABASE_URL: https://example.supabase.co
+          VITE_ACCOUNT_SUPABASE_ANON_KEY: synthetic-verification-key
+        run: |
+          npm run check
+          cp -a dist "$RUNNER_TEMP/v2-dist"
       - name: Build isolated root with real V3 entry
         env:
           VITE_V3_BETA: "1"
@@ -38,8 +45,8 @@ jobs:
           '
       - name: Install browser
         run: |
-          npm install --no-save --package-lock=false playwright@1.56.1
-          npx playwright install --with-deps chromium
+          # Use the exact Playwright dependency installed by npm ci.
+          npx --no-install playwright install --with-deps chromium
       - name: Run isolated beta
         env:
           VITE_V3_BETA: "1"
@@ -59,6 +66,16 @@ jobs:
         env:
           V3_BETA_TEST_URL: http://127.0.0.1:4173/
         run: node scripts/v3-beta-child-sw-browser.mjs
+      - name: Build actual Pages-subpath V3 beta
+        env:
+          VITE_V3_BETA: "1"
+          VITE_V3_BETA_BASE: "pages"
+          VITE_V3_REAL_WORKSPACE: "1"
+          VITE_ACCOUNT_SUPABASE_URL: https://example.supabase.co
+          VITE_ACCOUNT_SUPABASE_ANON_KEY: synthetic-verification-key
+        run: npm run build
+      - name: Verify parent and child workers together on real builds
+        run: node scripts/v3-beta-parent-child-browser.mjs "$RUNNER_TEMP/v2-dist" dist
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

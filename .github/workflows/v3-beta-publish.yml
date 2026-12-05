@@ -4,6 +4,12 @@ name: Publish verified V2 with optional V3 real-data beta
 # Only explicit manual dispatch is supported while billing is constrained.
 on:
   workflow_dispatch:
+    inputs:
+      replace_root_with_v2:
+        description: 'Explicitly replace public root with classic V2 while publishing isolated beta'
+        type: boolean
+        default: false
+        required: true
 permissions:
   contents: read
   actions: read
@@ -17,6 +23,8 @@ concurrency:
 
 jobs:
   prepare:
+    # Legacy publication intentionally changes the root shell; require explicit opt-in.
+    if: inputs.replace_root_with_v2 == true
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -85,8 +93,8 @@ jobs:
       - name: Install Chromium for V3 real-data browser acceptance
         working-directory: beta
         run: |
-          npm install --no-save --package-lock=false playwright@1.56.1
-          npx playwright install --with-deps chromium
+          # Use the exact Playwright dependency installed by npm ci.
+          npx --no-install playwright install --with-deps chromium
       - name: Preview beta at its real Pages subpath
         working-directory: beta
         env:
@@ -110,6 +118,9 @@ jobs:
         env:
           V3_BETA_TEST_URL: http://127.0.0.1:4173/live-memory/v3-beta/
         run: node scripts/v3-beta-child-sw-browser.mjs
+      - name: Require coexisting parent and child worker acceptance before packaging
+        working-directory: beta
+        run: node scripts/v3-beta-parent-child-browser.mjs ../v2/dist dist
       - name: Preserve V2 and package verified real-data beta
         shell: bash
         run: |

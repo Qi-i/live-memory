@@ -13,8 +13,12 @@ assert.match(archive, /hoveredPlaceKey/, "Map and ranking must share hover state
 assert.match(archive, /venue-place-picker/, "First place click must open a place picker");
 assert.match(archive, /amap-poster-marker/, "AMap markers must render poster-stack content");
 assert.match(archive, /amap-poster-count/, "Poster-stack markers must expose the number of shows at that place");
-assert.match(archive, /resolveMarkerPosterSources/, "Poster-stack thumbnails must be resolved through the shared media cache before markers mount");
-assert.match(archive, /loadMediaImage\(media\)/, "Map marker posters must be decoded through the shared media cache before marker mounting");
+assert.match(archive, /peekResolvedMediaSource\(primaryMedia\(record\)\)/, "Warm posters must be mounted directly from the shared media cache");
+assert.match(archive, /if \(!group\.point\) continue;/, "Do not download posters for locations with no coordinates");
+assert.match(archive, /filter\(record=>!ready\.has\(record\.id\)\)/, "Only cold posters may enter the lookup queue");
+assert.doesNotMatch(archive, /loadMediaImage\(media\)/, "Do not decode full-size images again just to display map thumbnails");
+assert.match(archive, /map\.add\?\.\(markers\)[\s\S]*resolveMarkerPosterSources\(records,posterSources,current/, "Mount markers before waiting for cold downloads");
+assert.match(archive, /setMarkerPosterFrame\(frame,record,source\)/, "Update only the existing cold thumbnail frame");
 assert.doesNotMatch(archive, /image\.loading\s*=\s*"lazy"/, "Map markers must not start a second progressive lazy-loading sequence after the archive already loaded posters");
 assert.match(archive, /addEventListener\("error"[\s\S]*is-fallback/, "Broken marker thumbnails must fall back instead of showing a broken image");
 assert.match(archive, /content:\s*markerContent|content:\s*build/, "AMap marker must use custom HTML content");
@@ -30,3 +34,8 @@ assert.match(css, /venue-heat-legend|map-heat-legend/, "Map must explain low-to-
 assert.match(css, /@media \(max-width: 820px\)[\s\S]*\.map-heat-legend\s*\{\s*display:\s*none;/, "Mobile map must keep the heat legend from covering the place picker");
 
 console.log("Archive map cluster contracts passed.");
+
+const mapBlock=archive.slice(archive.indexOf("function AmapFootprintMap"),archive.indexOf("function AmapFootprintMap")+12000);
+assert.match(mapBlock,/\[mapSettings\.amapKey, mapSettings\.amapSecurityCode\]\);/,"base map initialization depends on credentials only");
+assert.match(mapBlock,/map\.remove\?\.\(markersRef\.current\)/,"refresh replaces marker overlays without resetting the camera");
+assert.match(mapBlock,/scopeCurrent\(\)&&mapRef\.current===map/,"stale marker downloads cannot mutate a replaced map");

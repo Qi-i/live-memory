@@ -294,3 +294,27 @@ unrelated.accountScope = "another-account";
 await assert.rejects(sync.synchronizeRecords(local, unrelated, bases), /scope/i);
 
 console.log("V3 application sync tests passed: normal edits, remote-only updates, real concurrency, legacy migration, in-flight edits, CAS and scope.");
+
+// A normal refresh must not hydrate all unchanged records or read the whole
+// local DB once for each upload. Only changed or conflicted items need media.
+{
+ const local=new MemoryRepo([first]),cloud=new MemoryCloud([first]),baseline=new MemoryBaselines();
+ let listReads=0,pointReads=0,metadataReads=0,incoming=0,reviews=0;
+ local.list=async()=>{listReads++;return clone(local.rows)};
+ local.get=async id=>{pointReads++;return clone(local.rows.find(row=>row.id===id))};
+ cloud.listForSync=async()=>{metadataReads++;return clone([...cloud.byId.values()])};
+ cloud.list=async()=>{throw Error('unexpected full media inventory')};
+ cloud.prepareIncoming=async row=>{incoming++;return row};
+ cloud.prepareReview=async row=>{reviews++;return row};
+ await sync.synchronizeRecords(local,cloud,baseline);
+ assert.deepEqual([listReads,pointReads,metadataReads,incoming,reviews],[1,0,1,0,0]);
+ await local.upsert(edit(first,'local delta'));
+ await sync.synchronizeRecords(local,cloud,baseline);
+ assert.deepEqual([listReads,pointReads,metadataReads,incoming,reviews],[2,1,2,0,0]);
+ cloud.updateFromOtherDevice(edit(first,'remote delta'));
+ await sync.synchronizeRecords(local,cloud,baseline);
+ assert.equal(incoming,1);
+ await local.upsert(edit(first,'local conflict'));cloud.updateFromOtherDevice(edit(first,'remote conflict'));
+ await sync.synchronizeRecords(local,cloud,baseline);assert.equal(reviews,1);
+}
+console.log('Revision-first sync: unchanged records require no media hydration; indexed point reads passed.');

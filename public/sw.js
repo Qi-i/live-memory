@@ -26,7 +26,10 @@ self.addEventListener("fetch", (event) => {
   // The independent V3 demo is not an offline production app. Never let the
   // V2 service worker cache or serve stale prototype HTML and assets.
   const previewPath = new URL("v3-preview/", self.registration.scope).pathname;
-  if (sameOrigin && url.pathname.startsWith(previewPath)) return;
+  // Exclude the beta even before its child worker has claimed the page.
+  const betaPath = new URL("v3-beta/", self.registration.scope).pathname;
+  if (sameOrigin && [previewPath, betaPath].some(path =>
+    url.pathname === path.slice(0, -1) || url.pathname.startsWith(path))) return;
 
   if (request.mode === "navigate") {
     event.respondWith(networkFirst(request));

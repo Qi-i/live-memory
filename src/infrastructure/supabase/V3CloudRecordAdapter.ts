@@ -134,6 +134,14 @@ export class SupabaseV3RecordAdapter implements CloudRecordAdapter {
     return blob;
   }
 
+  async listForSync():Promise<CloudRecordEnvelope[]>{return this.listMetadataOnly()}
+
+  async prepareReview(record:EventRecord):Promise<EventRecord>{
+    await this.guardIdentity();
+    const result=this.includeMedia&&this.mediaTransport?await this.mediaTransport.hydrate(record):record;
+    await this.guardIdentity();return result;
+  }
+
   async list(): Promise<CloudRecordEnvelope[]> {
     const verified = await this.listMetadataOnly();
     if (!this.includeMedia || !this.mediaTransport) {
@@ -160,6 +168,7 @@ export class SupabaseV3RecordAdapter implements CloudRecordAdapter {
     await this.guardIdentity();
     if (this.includeMedia) {
       if (!this.mediaTransport) throw new Error("V3_OFFLINE_MEDIA_TRANSPORT_REQUIRED");
+      record=await this.mediaTransport.hydrate(record);
       await this.mediaTransport.ensureOffline(record);
     }
     await this.guardIdentity();
@@ -177,7 +186,8 @@ export class SupabaseV3RecordAdapter implements CloudRecordAdapter {
     const pageSize = 500;
     const all: CloudRecordEnvelope[] = [];
     let lastId: string | null = null;
-    for (let start = 0; start < 500_000; start += pageSize) {
+    let start=0;
+    for(let page=0;page<5000&&start<500_000;page++){
       await this.guardIdentity();
       const { data, error } = await this.client.from(table)
         .select("id,payload,v3_revision")
@@ -194,7 +204,9 @@ export class SupabaseV3RecordAdapter implements CloudRecordAdapter {
         lastId = row.record.id;
         all.push(row);
       }
-      if (data.length < pageSize) return all;
+      if(data.length===0)return all;
+      if(data.length>pageSize)throw Error("V3 remote page exceeds requested range");
+      start+=data.length;
     }
     throw new Error("V3 cloud record count exceeded the safe page cap; no data was modified");
   }

@@ -31,6 +31,7 @@ const MIGRATION_DONE_KEY = "echoArchiveV2MigrationDone";
 let dbPromise: Promise<IDBDatabase> | null = null;
 let dbPromiseName = "";
 let storageScope = "";
+let storageEpoch=0;
 let allowLegacyScopeMigration = false;
 let guestRecords: EventRecord[] = [];
 
@@ -60,6 +61,7 @@ export function setStorageScope(scope: string, allowLegacyMigration = false) {
   const normalized = normalizeStorageScope(scope);
   if (storageScope === normalized && allowLegacyScopeMigration === allowLegacyMigration) return;
   const previousDb = dbPromise;
+  storageEpoch++;
   storageScope = normalized;
   allowLegacyScopeMigration = allowLegacyMigration;
   dbPromise = null;
@@ -73,6 +75,16 @@ export function clearStorageScope() {
 
 function isGuestSession() {
   return typeof sessionStorage !== "undefined" && sessionStorage.getItem(GUEST_SESSION_KEY) === "1";
+}
+
+// A same-account reentry is a new lifetime, not a continuation of an
+// earlier request. Guest-mode transitions are fenced independently.
+export function captureStorageScope(){
+  const epoch=storageEpoch,scope=storageScope,guest=isGuestSession();
+  return ()=>epoch===storageEpoch&&scope===storageScope&&guest===isGuestSession();
+}
+function assertStorageScope(current:()=>boolean){
+  if(!current())throw Error("账号存储会话已变更");
 }
 
 function guestSettings(value: Partial<AppSettings> = {}): AppSettings {
@@ -133,84 +145,104 @@ function requestToPromise<T>(request: IDBRequest<T>) {
   });
 }
 
-async function objectStore(mode: IDBTransactionMode) {
-  const db = await openDb();
-  return db.transaction(RECORD_STORE, mode).objectStore(RECORD_STORE);
+// Only a database-open failure permits the existing localStorage fallback.
+// Once an IndexedDB transaction starts, a failure must be reported rather
+// than silently creating a divergent fallback snapshot.
+async function recordTransaction<T>(
+  mode:IDBTransactionMode,current:()=>boolean,
+  work:(store:IDBObjectStore)=>T|Promise<T>,fallback:()=>T
+):Promise<T>{
+  assertStorageScope(current);
+  if(!storageScope)throw Error("账号本地存储尚未初始化");
+  let db:IDBDatabase;
+  try{db=await openDb()}
+  catch{
+    assertStorageScope(current);
+    return fallback();
+  }
+  assertStorageScope(current);
+  const tx=db.transaction(RECORD_STORE,mode);
+  const completion=new Promise<void>((resolve,reject)=>{
+    tx.oncomplete=()=>resolve();
+    tx.onabort=()=>reject(tx.error||Error("本地存储事务已中止"));
+  });
+  try{
+    // Queue all writes synchronously inside the transaction. A successful
+    // request is not proof of durability until the transaction completes.
+    const result=work(tx.objectStore(RECORD_STORE));
+    const [value]=await Promise.all([result,completion]);
+    assertStorageScope(current);
+    return value;
+  }catch(error){
+    try{tx.abort()}catch{/* already completed or aborted */}
+    await completion.catch(()=>undefined);
+    throw error;
+  }
 }
 
 export async function loadRecordsWithMigration() {
-  if (isGuestSession()) return guestRecords.map(normalizeRecord);
+  if(isGuestSession())return guestRecords.map(normalizeRecord);
   if (!storageScope) return [];
-
-  const current = await listRecords();
-  if (current.length > 0) return current;
-
-  const migrationKey = storageScopeKey(MIGRATION_DONE_KEY);
-  if (!localStorage.getItem(migrationKey)) {
-    const migrated = await migrateUnscopedRecordsForCurrentScope();
-    localStorage.setItem(migrationKey, "1");
-    if (migrated.length) return listRecords();
+  const scopeCurrent=captureStorageScope();
+  const migrationKey=storageScopeKey(MIGRATION_DONE_KEY);
+  const current=await listRecords();
+  assertStorageScope(scopeCurrent);
+  if(current.length>0)return current;
+  if(!localStorage.getItem(migrationKey)){
+    const migrated=await migrateUnscopedRecordsForCurrentScope(scopeCurrent);
+    assertStorageScope(scopeCurrent);
+    localStorage.setItem(migrationKey,"1");
+    if(migrated.length)return listRecords();
   }
   return [];
 }
 
-export async function listRecords() {
-  if (isGuestSession()) {
-    return guestRecords.map(normalizeRecord).sort((a, b) => b.date.localeCompare(a.date));
-  }
+export async function listRecords(){
+  if(isGuestSession())return guestRecords.map(normalizeRecord).sort((a,b)=>b.date.localeCompare(a.date));
   if (!storageScope) return [];
-  try {
-    const store = await objectStore("readonly");
-    const rows = await requestToPromise<EventRecord[]>(store.getAll());
-    return rows.map(normalizeRecord).sort((a, b) => b.date.localeCompare(a.date));
-  } catch {
-    const fallback = readFallbackRecords();
-    return fallback.map(normalizeRecord).sort((a, b) => b.date.localeCompare(a.date));
-  }
+  const current=captureStorageScope();
+  const rows=await recordTransaction("readonly",current,store=>requestToPromise<EventRecord[]>(store.getAll()),readFallbackRecords);
+  assertStorageScope(current);
+  return rows.map(normalizeRecord).sort((a,b)=>b.date.localeCompare(a.date));
 }
 
-export async function saveRecord(record: EventRecord) {
-  const next = normalizeRecord({ ...record, updatedAt: nowIso() });
-  if (isGuestSession()) {
-    guestRecords = guestRecords.filter((item) => item.id !== next.id).concat(next);
+export async function saveRecord(record:EventRecord){
+  const next=normalizeRecord({...record,updatedAt:nowIso()});
+  if(isGuestSession()){
+    guestRecords=guestRecords.filter(item=>item.id!==next.id).concat(next);
     return next;
   }
-  try {
-    const store = await objectStore("readwrite");
-    await requestToPromise(store.put(next));
-  } catch {
-    const rows = readFallbackRecords().filter((item) => item.id !== next.id).concat(next);
+  const current=captureStorageScope();
+  await recordTransaction("readwrite",current,store=>{store.put(next)},()=>{
+    const rows=readFallbackRecords().filter(item=>item.id!==next.id).concat(next);
     writeFallbackRecords(rows);
-  }
+  });
+  assertStorageScope(current);
   return next;
 }
 
-export async function deleteRecord(id: string) {
-  if (isGuestSession()) {
-    guestRecords = guestRecords.filter((item) => item.id !== id);
+export async function deleteRecord(id:string){
+  if(isGuestSession()){
+    guestRecords=guestRecords.filter(item=>item.id!==id);
     return;
   }
-  try {
-    const store = await objectStore("readwrite");
-    await requestToPromise(store.delete(id));
-  } catch {
-    writeFallbackRecords(readFallbackRecords().filter((item) => item.id !== id));
-  }
+  const current=captureStorageScope();
+  await recordTransaction("readwrite",current,store=>{store.delete(id)},()=>{
+    writeFallbackRecords(readFallbackRecords().filter(item=>item.id!==id));
+  });
 }
 
-export async function replaceAllRecords(records: EventRecord[]) {
-  const normalized = records.map(normalizeRecord);
-  if (isGuestSession()) {
-    guestRecords = normalized;
+export async function replaceAllRecords(records:EventRecord[]){
+  const normalized=records.map(normalizeRecord);
+  if(isGuestSession()){
+    guestRecords=normalized;
     return;
   }
-  try {
-    const store = await objectStore("readwrite");
-    await requestToPromise(store.clear());
-    await Promise.all(normalized.map((record) => requestToPromise(store.put(record))));
-  } catch {
-    writeFallbackRecords(normalized);
-  }
+  const current=captureStorageScope();
+  await recordTransaction("readwrite",current,store=>{
+    store.clear();
+    for(const record of normalized)store.put(record);
+  },()=>writeFallbackRecords(normalized));
 }
 
 function canMigrateLegacyScope() {
@@ -270,18 +302,15 @@ export function storageHealth(records: EventRecord[], settings: AppSettings): St
   };
 }
 
-function readFallbackRecords() {
-  if (!storageScope) return [];
-  try {
-    const rows = JSON.parse(localStorage.getItem(storageScopeKey(FALLBACK_RECORDS_KEY)) || "[]");
-    return Array.isArray(rows) ? (rows as EventRecord[]) : [];
-  } catch {
-    return [];
-  }
+function readFallbackRecords(){
+  if(!storageScope)throw Error("账号本地存储尚未初始化");
+  const rows=JSON.parse(localStorage.getItem(storageScopeKey(FALLBACK_RECORDS_KEY))||"[]");
+  if(!Array.isArray(rows))throw Error("本地备用档案格式无效");
+  return rows as EventRecord[];
 }
 
 function writeFallbackRecords(records: EventRecord[]) {
-  if (!storageScope) return;
+  if (!storageScope) throw Error("账号本地存储尚未初始化");
   localStorage.setItem(storageScopeKey(FALLBACK_RECORDS_KEY), JSON.stringify(records));
 }
 
@@ -320,12 +349,16 @@ function readV2RecordsFromDatabase(name: string): Promise<EventRecord[]> {
   });
 }
 
-async function migrateUnscopedRecordsForCurrentScope() {
+async function migrateUnscopedRecordsForCurrentScope(current:()=>boolean) {
+  assertStorageScope(current);
   if (!canMigrateLegacyScope()) return [];
 
   const currentV2 = await readV2RecordsFromDatabase(DB_NAME);
+  assertStorageScope(current);
   const fallbackV2 = currentV2.length ? [] : readUnscopedFallbackRecords();
   const legacy = currentV2.length || fallbackV2.length ? [] : await readLegacyRecords();
+  assertStorageScope(current);
+  if(!canMigrateLegacyScope())return [];
   const records = currentV2.length
     ? currentV2.map(normalizeRecord)
     : fallbackV2.length
@@ -334,6 +367,7 @@ async function migrateUnscopedRecordsForCurrentScope() {
 
   if (records.length) {
     await replaceAllRecords(records);
+    assertStorageScope(current);
     claimLegacyScope();
   }
   return records;

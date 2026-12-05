@@ -27,10 +27,14 @@ import { BrandLockup } from "./brand";
 import type { EventCategory, EventRecord, MapConfig } from "./domain";
 import { categoryLabels, effectiveStatus, primaryMedia } from "./domain";
 import { loadAmap, type AMapLngLatLike, type AMapNamespace } from "./amap";
-import { loadMediaImage, preloadPrimaryRecordMedia, useCachedMediaSrc } from "./mediaCache";
+import { captureMediaCacheScope, loadMediaImage, measureMediaImage, mediaMeasureIdentity, peekMediaDimensions, useCachedMediaSrc } from "./mediaCache";
+import { buildShareMediaPlan, mergeShareDimensions } from "./lib/shareMediaPlan.mjs";
 import "./shareStudio.css";
 import { useDialogBehavior } from "./ui/useDialogBehavior";
 import { curateFeaturedRecords } from "./ui/real/curateFeaturedRecords";
+import { sharePosterNeedsContain } from "./ui/real/posterFraming";
+import { solveTiling, type TilingItem, type TilingOptions, type TilingResult } from "./lib/ratioTiling.mjs";
+import { applyPosterPreferences, swapOrder } from "./lib/posterPreferences.mjs";
 
 export type ShareFormat =
   | "adaptive-landscape"
@@ -48,7 +52,7 @@ type ItemLimit = 12 | 20 | 30 | "all";
 type SortMode = "date-desc" | "date-asc";
 
 type Rect = { x: number; y: number; width: number; height: number };
-type PosterSlot = { record: EventRecord; rect: Rect; emphasis?: "hero" | "feature" | "normal" };
+type PosterSlot = { record: EventRecord; rect: Rect; exact?: boolean; emphasis?: "hero" | "feature" | "normal" };
 type TimelineBand = { label: string; count: number; rect: Rect; headerHeight: number; slots: PosterSlot[] };
 type CityChip = { label: string; count: number };
 type ShareMapPoint = { position: [number, number]; title: string; date: string };
@@ -81,6 +85,8 @@ interface CanvasSpec {
   padding: number;
   headerHeight: number;
   footerHeight: number;
+  tiling?: TilingResult;
+  tilingOptions?: {gap:number;balance:number;seed:number};
 }
 
 interface ExportOptions {
@@ -94,12 +100,15 @@ interface ExportOptions {
   showStats: boolean;
   sortMode: SortMode;
   mapSnapshot?: HTMLCanvasElement | null;
+  spec: CanvasSpec;
+  assertCurrentScope:()=>void;
+  requireOriginals:boolean;
 }
 
 const categoryOptions: EventCategory[] = ["concert", "festival", "livehouse", "theatre", "other"];
 
 const layoutOptions: Array<{ value: ShareLayout; label: string; description: string; icon: ReactNode }> = [
-  { value: "wall", label: "密集海报墙", description: "按原比例紧密拼接，适合一次分享很多现场", icon: <Grid3X3 /> },
+  { value: "wall", label: "自由海报墙", description: "按真实比例搜索横纵组合，自动画幅无额外空白", icon: <Grid3X3 /> },
   { value: "tickets", label: "票根聚合", description: "把海报色彩、日期、场馆与座位整理成磨砂票根", icon: <Ticket /> },
   { value: "timeline", label: "时间长卷", description: "按年份分带，突出观演经历的时间脉络", icon: <Rows3 /> },
   { value: "magazine", label: "编目杂志", description: "主视觉、次重点与密集补位形成清晰层级", icon: <LayoutTemplate /> },
@@ -174,7 +183,26 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   const earliestDate = eligibleRecords.length ? eligibleRecords[eligibleRecords.length - 1].date : "";
   const latestDate = eligibleRecords.length ? eligibleRecords[0].date : "";
   const [layout, setLayout] = useState<ShareLayout>("wall");
+  const [currentMediaScope]=useState(()=>captureMediaCacheScope());
+  const assertCurrentScope=()=>{if(!currentMediaScope())throw Error("账号已切换，已停止本次分享导出。")};
   const [palette, setPalette] = useState<SharePalette>("jade");
+  const [tilingBalance,setTilingBalance]=useState(80);
+  const [tilingGap,setTilingGap]=useState(4);
+  const [tilingSeed,setTilingSeed]=useState(1);
+  const [posterEditing,setPosterEditing]=useState(false);
+  const [posterOrder,setPosterOrder]=useState<string[]>([]);
+  const [posterWeights,setPosterWeights]=useState<Record<string,number>>({});
+  const [activePoster,setActivePoster]=useState("");
+  const dragPoster=useRef("");
+  const canEditPosters=layout==="wall"||layout==="magazine";
+  const [customFrame,setCustomFrame]=useState<{width:number;height:number}|null>(null);
+  const [customWidth,setCustomWidth]=useState("1600");
+  const [customHeight,setCustomHeight]=useState("1200");
+  const [resolved,setResolved]=useState<{key:string;dimensions:Map<string,{width:number;height:number}|null>}|null>(null);
+  const [retryingMedia,setRetryingMedia]=useState(false);
+  const [mediaRetry,setMediaRetry]=useState(0);
+  const [computed,setComputed]=useState<{key:string;previewKey:string;result:TilingResult}|null>(null);
+  const [layoutFailure,setLayoutFailure]=useState("");
   const [headline, setHeadline] = useState(initialHeadline || "我的现场档案");
   const [scope, setScope] = useState<ScopeMode>("all");
   const [itemLimit, setItemLimit] = useState<ItemLimit>("all");
@@ -184,13 +212,12 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   const [endDate, setEndDate] = useState(latestDate);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set(eligibleRecords.map((record) => record.id)));
   const [selectionQuery, setSelectionQuery] = useState("");
-  const [showDetails, setShowDetails] = useState(experience === "v3");
+  const [showDetails, setShowDetails] = useState(false);
   const [showBrand, setShowBrand] = useState(true);
   const [showStats, setShowStats] = useState(true);
   const [allowMissingPosters, setAllowMissingPosters] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [preparing, setPreparing] = useState(true);
   const [error, setError] = useState("");
   const [fitScale, setFitScale] = useState(0.5);
   const [manualScale, setManualScale] = useState<number | null>(null);
@@ -308,29 +335,103 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   const period = useMemo(() => formatPeriod(selectedRecords), [selectedRecords]);
   const watched = selectedRecords.filter((record) => effectiveStatus(record) === "watched").length;
   const cities = new Set(selectedRecords.map((record) => record.city).filter(Boolean)).size;
-  const spec = useMemo(
-    () => getCanvasSpec(format, selectedRecords.length, layout, selectedRecords),
-    [format, layout, selectedRecords],
-  );
+  const mediaPlan=useMemo(()=>buildShareMediaPlan(selectedRecords,primaryMedia,mediaMeasureIdentity),[selectedRecords]);
+  const warmDimensions=useMemo(()=>{
+    const dimensions=new Map<string,{width:number;height:number}|null>();
+    for(const [identity,asset] of mediaPlan.assets){
+      const cached=peekMediaDimensions(asset);
+      if(cached)dimensions.set(identity,cached);
+    }
+    return dimensions;
+  },[mediaPlan]);
+  const readyDimensions=resolved?.key===mediaPlan.key?resolved.dimensions:
+    warmDimensions.size===mediaPlan.assets.size?warmDimensions:null;
+  const mediaPending=readyDimensions===null;
+  const failedDimensions=readyDimensions?[...readyDimensions.values()].filter(size=>size===null).length:0;
+  const layoutRecords=useMemo(()=>readyDimensions
+    ?mergeShareDimensions(selectedRecords,primaryMedia,mediaMeasureIdentity,readyDimensions)
+    :selectedRecords,[selectedRecords,readyDimensions]);
+  const orderedItems=useMemo(()=>applyPosterPreferences(tilingItems(layoutRecords,layout),posterOrder,posterWeights),[layoutRecords,layout,posterOrder,posterWeights]);
+  const chosenPoster=orderedItems.find(item=>item.id===activePoster);
+  const editActive=posterEditing&&canEditPosters;
+  function exchangePosters(from:string,to:string){
+    if(!canEditPosters||from===to||!orderedItems.some(item=>item.id===from)||!orderedItems.some(item=>item.id===to))return;
+    setPosterOrder(swapOrder(orderedItems.map(item=>item.id),from,to));
+    setActivePoster(to);
+  }
+  function choosePoster(id:string){
+    if(activePoster&&activePoster!==id&&orderedItems.some(item=>item.id===activePoster))exchangePosters(activePoster,id);
+    else setActivePoster(activePoster===id?"":id);
+  }
+  const baseSpec=useMemo<CanvasSpec>(()=>{
+    if(!customFrame)return getCanvasSpec(format,layoutRecords.length,layout,layoutRecords);
+    const {width,height}=customFrame,short=Math.min(width,height);
+    return {width,height,format:width>=height?"landscape-4-3":"portrait-3-4",
+      padding:Math.round(short*.045),headerHeight:Math.round(short*.105),footerHeight:Math.round(short*.055)};
+  },[format,layout,layoutRecords,customFrame]);
+  const autoFrame=!customFrame&&(isAdaptiveFormat(format)||format==="long");
+  const search=useMemo(()=>{
+    if((layout!=="wall"&&layout!=="magazine")||!layoutRecords.length||mediaPending)return null;
+    const area=contentArea(baseSpec);
+    const items=orderedItems;
+    const automatic=autoFrame;
+    const options:TilingOptions={width:area.width,targetAspect:area.width/area.height,
+      maxHeight:automatic?Infinity:area.height,gap:tilingGap*baseSpec.width/1600,
+      balance:tilingBalance/100,seed:tilingSeed,iterations:260};
+    // Keep the last complete composition during weight/gap/order edits, but
+    // never reuse slots for a different selection, layout or frame.
+    const previewKey=JSON.stringify([layout,baseSpec,automatic,items.map(item=>[item.id,item.ratio]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))]);
+    return {items,options,previewKey,key:JSON.stringify([previewKey,items,options])};
+  },[layoutRecords,layout,baseSpec,autoFrame,tilingGap,tilingBalance,tilingSeed,mediaPending,orderedItems]);
+  useEffect(()=>{
+    if(!search)return;
+    let active=true,worker:Worker|undefined;
+    setLayoutFailure("");
+    const accept=(result:TilingResult)=>{if(active)setComputed({key:search.key,previewKey:search.previewKey,result})};
+    const fallback=()=>{if(!active)return;try{accept(solveTiling(search.items,search.options))}catch(e){if(active)setLayoutFailure(e instanceof Error?e.message:"排版失败")}};
+    // Slider changes are coalesced rather than creating a worker for every
+    // pointer movement. Only the latest requested geometry may commit.
+    const timer=window.setTimeout(()=>{
+      if(!active)return;
+      try{
+        worker=new Worker(new URL("./lib/ratioTiling.worker.ts",import.meta.url),{type:"module"});
+        worker.onmessage=(event)=>{if(!active)return;if(event.data.result)accept(event.data.result);else if(event.data.error)setLayoutFailure(event.data.error);worker?.terminate()};
+        worker.onerror=()=>{worker?.terminate();fallback()};
+        worker.postMessage({items:search.items,options:search.options});
+      }catch{fallback()}
+    },100);
+    return()=>{active=false;window.clearTimeout(timer);worker?.terminate()};
+  },[search?.key]);
+  const solved=search&&computed?.key===search.key?computed.result:undefined;
+  const visibleSolved=solved??(search&&computed?.previewKey===search.previewKey?computed.result:undefined);
+  const layoutPending=(layout==="wall"||layout==="magazine")&&layoutRecords.length>0&&(!solved);
+  const spec=useMemo<CanvasSpec>(()=>{
+    const tilingOptions={gap:tilingGap,balance:tilingBalance/100,seed:tilingSeed};
+    if(!visibleSolved)return {...baseSpec,tilingOptions};
+    const height=autoFrame
+      ?Math.ceil(visibleSolved.height+baseSpec.padding*2+baseSpec.headerHeight+baseSpec.footerHeight):baseSpec.height;
+    return {...baseSpec,height,tiling:visibleSolved,tilingOptions};
+  },[baseSpec,visibleSolved,autoFrame,tilingGap,tilingBalance,tilingSeed]);
   const effectiveScale = manualScale ?? fitScale;
 
   const recalculateFit = useCallback(() => {
     const area = previewAreaRef.current;
     if (!area) return;
     const bounds = area.getBoundingClientRect();
-    const availableWidth = Math.max(180, bounds.width - 52);
-    const toolbarHeight = 54;
-    const availableHeight = Math.max(180, bounds.height - toolbarHeight - 40);
-    const next = format === "long"
+    const availableWidth = Math.max(100, bounds.width - 24);
+    const availableHeight = Math.max(100, bounds.height - 24);
+    const next = spec.format === "long"
       ? Math.min(1, availableWidth / spec.width)
       : Math.min(1, availableWidth / spec.width, availableHeight / spec.height);
     setFitScale(clamp(next, 0.14, 1));
-  }, [format, spec.height, spec.width]);
+  }, [spec.format, spec.height, spec.width]);
 
+  // Explicit changes of frame/layout fit the window; asynchronous re-solving
+  // and unrelated renders must not discard a manually chosen zoom.
+  useLayoutEffect(()=>{setManualScale(null)},[format,layout,customFrame]);
   useLayoutEffect(() => {
     const area = previewAreaRef.current;
     if (!area) return;
-    setManualScale(null);
     recalculateFit();
     const observer = new ResizeObserver(recalculateFit);
     observer.observe(area);
@@ -341,16 +442,29 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   const shareRef = useDialogBehavior<HTMLElement>({ onClose: requestClose, allowEscape: !saving, focusSelector: 'button[aria-label="退出分享制作"]' });
 
   useEffect(() => {
-    let active = true;
-    setPreparing(true);
-    // Share compositions use the primary poster from every selected record. Warm
-    // those exact assets before mounting the dense canvas so the preview appears
-    // as one composition instead of progressively refetching a few late posters.
-    void preloadPrimaryRecordMedia(selectedRecords).finally(() => {
-      if (active) setPreparing(false);
+    let active=true;
+    if((readyDimensions!==null&&!retryingMedia)||!currentMediaScope())return;
+    // Only a changed asset set or explicit retry triggers preparation.
+    // Preserve successful dimensions and retry only the missing images.
+    const dimensions=new Map<string,{width:number;height:number}|null>();
+    for(const [identity,asset] of mediaPlan.assets){
+      const prior=resolved?.dimensions.get(identity);
+      const cached=peekMediaDimensions(asset)??prior;
+      if(cached)dimensions.set(identity,cached);
+    }
+    const pending=[...mediaPlan.assets].filter(([identity])=>!dimensions.has(identity));
+    let cursor=0;
+    void Promise.all(Array.from({length:Math.min(6,pending.length)},async()=>{
+      while(active&&currentMediaScope()&&cursor<pending.length){
+        const [identity,asset]=pending[cursor++];
+        const size=await measureMediaImage(asset).catch(()=>null);
+        dimensions.set(identity,size&&size.width>0&&size.height>0?size:null);
+      }
+    })).then(()=>{
+      if(active&&currentMediaScope()){setResolved({key:mediaPlan.key,dimensions});setRetryingMedia(false);}
     });
-    return () => { active = false; };
-  }, [selectedRecords]);
+    return ()=>{active=false};
+  },[mediaPlan.key,currentMediaScope,mediaRetry]);
 
   function toggleCategory(category: EventCategory) {
     setCategories((current) => {
@@ -381,32 +495,17 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
   }
 
   async function savePng() {
-    if (saving || !selectedRecords.length) return;
+    if (saving || mediaPending || retryingMedia || layoutPending || !selectedRecords.length) return;
     setSaving(true);
     setSaved(false);
     setError("");
     try {
-      if(experience==="v3" && !allowMissingPosters){
-        // Checking the shared decoded-media cache is essential: a browser
-        // can show a remote <img> yet be unable to draw it into a PNG due to
-        // CDN CORS. Never silently substitute colored placeholders in V3.
-        let unavailable=0;
-        const inspected=await Promise.all(selectedRecords.map(async record=>{
-          const asset=primaryMedia(record);
-          if(!asset)return false;
-          try{return Boolean(await loadMediaImage(asset));}
-          catch{return false;}
-        }));
-        for(const valid of inspected)if(!valid)unavailable++;
-        if(unavailable){
-          setError(`有 ${unavailable} 张海报无法取得可导出的原图，已停止生成，避免出现缺图分享图。可在原图恢复后重试，或主动启用下方的占位色块选项。`);
-          return;
-        }
-      }
+      assertCurrentScope();
       const mapSnapshot = layout === "cities" ? captureShareAmapSurface() : null;
       await exportSharePng({
-        records: selectedRecords,
-        format,
+        records: layoutRecords,
+        spec,
+        format: spec.format,
         layout,
         palette,
         headline: headline.trim() || "我的现场档案",
@@ -415,12 +514,14 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
         showStats,
         sortMode,
         mapSnapshot,
+        assertCurrentScope,
+        requireOriginals:experience==="v3" && !allowMissingPosters,
       });
       setSaved(true);
       window.setTimeout(() => setSaved(false), 2400);
     } catch (caught) {
       console.error("Share PNG export failed", caught);
-      setError("图片生成失败。请稍后重试；无法读取的图片会自动改用标题色块。");
+      setError(caught instanceof Error?caught.message:"图片生成失败，请检查海报和画幅。");
     } finally {
       setSaving(false);
     }
@@ -562,14 +663,26 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
         </section>
 
         <section className="share-control-group">
-          <strong>成图比例 <small>智能尺寸会按海报数量自动计算</small></strong>
+          <strong>成图比例 <small>智能画幅按原图组合计算；固定画幅可能留边</small></strong>
           <div className="share-format-control">
             {(["adaptive-landscape", "adaptive-portrait", "landscape-4-3", "landscape-16-9", "portrait-3-4", "portrait-9-16", "square", "long"] as ShareFormat[]).map((item) => (
-              <button className={format === item ? "is-active" : ""} key={item} type="button" onClick={() => setFormat(item)}>
+              <button className={format === item && !customFrame ? "is-active" : ""} key={item} type="button" onClick={() => {setCustomFrame(null);setFormat(item)}}>
                 {formatLabel(item)}
               </button>
             ))}
           </div>
+          <details className="share-custom-frame">
+            <summary>{customFrame?`自定义 ${customFrame.width} × ${customFrame.height}`:"自定义画幅"}</summary>
+            <div><label>宽<input aria-label="自定义画幅宽度" type="number" min="320" max="16000" value={customWidth} onChange={event=>setCustomWidth(event.target.value)}/></label>
+            <label>高<input aria-label="自定义画幅高度" type="number" min="320" max="16000" value={customHeight} onChange={event=>setCustomHeight(event.target.value)}/></label></div>
+            <button type="button" disabled={saving} onClick={()=>{
+              const width=Number(customWidth),height=Number(customHeight);
+              if(!Number.isInteger(width)||!Number.isInteger(height)||width<320||height<320||width>16000||height>16000||width*height>64000000){
+                setError("自定义宽高须为 320–16000 像素，且总像素不超过 6400 万。");return;
+              }
+              setError("");setCustomFrame({width,height});
+            }}>应用尺寸</button>
+          </details>
         </section>
         </div>
 
@@ -584,6 +697,24 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
           </div>
         </section>
 
+        {layout!=="tickets"&&<details className="share-control-group share-tiling-controls">
+          <summary>自由组合 <small>{layoutPending?"正在搜索布局":solved?"图像覆盖 "+Math.round(solved.fill*100)+"%":""}</small></summary>
+          <label>尺寸均一度 <output>{tilingBalance}%</output><input type="range" min="0" max="100" step="5" value={tilingBalance} onChange={event=>setTilingBalance(Number(event.target.value))}/></label>
+          <label>间距 <output>{tilingGap}px</output><input type="range" min="0" max="20" step="1" value={tilingGap} onChange={event=>setTilingGap(Number(event.target.value))}/></label>
+          <button type="button" onClick={()=>setTilingSeed(seed=>seed+1)} disabled={saving||(layoutPending&&!layoutFailure)}>重新组合</button>
+          {canEditPosters&&<>
+            <div className="share-poster-edit-actions"><button type="button" aria-pressed={editActive} onClick={()=>{setPosterEditing(v=>!v);setActivePoster("")}}>{editActive?"结束编辑":"交换位置 / 主图权重"}</button>
+            <button type="button" disabled={saving||(!posterOrder.length&&!Object.keys(posterWeights).length)} onClick={()=>{setPosterOrder([]);setPosterWeights({});setActivePoster("")}}>恢复默认</button></div>
+            {editActive&&<div className="share-poster-edit-detail">
+              <small>拖动海报到另一张交换位置；手机或键盘可依次选择两张。选择主图后调整其期望面积。</small>
+              <select aria-label="选择需要调整权重的海报" value={chosenPoster?.id||""} onChange={event=>setActivePoster(event.target.value)}>
+                <option value="">选择海报</option>{orderedItems.map(item=><option key={item.id} value={item.id}>{layoutRecords.find(r=>r.id===item.id)?.title||item.id}</option>)}
+              </select>
+              {chosenPoster&&<label>主图权重 <output>{(chosenPoster.weight??1).toFixed(1)}×</output><input aria-label="主图权重" type="range" min=".25" max="8" step=".25" value={chosenPoster.weight??1} onChange={event=>setPosterWeights(previous=>({...previous,[chosenPoster.id]:Number(event.target.value)}))}/></label>}
+            </div>}
+          </>}
+          {layoutFailure&&<p role="alert">{layoutFailure}</p>}
+        </details>}
         <section className="share-control-group">
           <strong><Palette />主题风格</strong>
           <div className="share-palette-control">
@@ -604,39 +735,44 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
         </section>
 
         {error && <p className="share-export-error">{error}</p>}
-        <button className="share-export-button" type="button" disabled={saving || preparing || !selectedRecords.length} onClick={() => void savePng()}>
-          <Download />{preparing ? "正在准备海报…" : saving ? "正在生成…" : saved ? "已保存到下载目录" : `保存 ${selectedRecords.length} 项档案的 PNG`}
+        <button className="share-export-button" type="button" disabled={saving || mediaPending || retryingMedia || layoutPending || !selectedRecords.length} onClick={() => void savePng()}>
+          <Download />{saving ? "正在生成…" : mediaPending ? "正在准备海报…" : layoutPending ? "正在更新排版…" : saved ? "已保存到下载目录" : `保存 ${selectedRecords.length} 项档案的 PNG`}
         </button>
       </aside>
 
-      <main ref={previewAreaRef} className={`share-preview-area ${format === "long" ? "is-long" : "is-fixed"}`} onMouseDown={(event) => event.stopPropagation()}>
+      <main className={`share-preview-area ${spec.format === "long" ? "is-long" : "is-fixed"}`} onMouseDown={(event) => event.stopPropagation()}>
         <div className="share-preview-toolbar" aria-label="预览缩放">
           <button type="button" className={manualScale === null ? "is-active" : ""} onClick={() => setManualScale(null)}><Maximize2 />适应窗口</button>
           <button type="button" aria-label="缩小预览" onClick={() => nudgeScale(-0.08)}><Minus /></button>
           <strong>{Math.round(effectiveScale * 100)}%</strong>
           <button type="button" aria-label="放大预览" onClick={() => nudgeScale(0.08)}><Plus /></button>
+          {(failedDimensions>0||retryingMedia)&&<button type="button" disabled={saving||retryingMedia} onClick={()=>{setRetryingMedia(true);setMediaRetry(value=>value+1)}}>{retryingMedia?"正在重试…":`重试 ${failedDimensions} 张海报`}</button>}
         </div>
+        {layoutPending&&visibleSolved&&<div className="share-preview-status" role="status">{layoutFailure||"正在更新排版，保留上一版预览"}</div>}
+        <div ref={previewAreaRef} className="share-preview-scroll" aria-label="可滚动的画布预览">
         <div className="share-preview-viewport" style={viewportStyle}>
-          <article className={`share-preview share-preview-${format} share-layout-${layout}`} style={previewStyle}>
+          <article className={`share-preview share-preview-${spec.format} share-layout-${layout}`} style={previewStyle}>
             <span className="share-preview-aura" aria-hidden="true" />
             <header>
               <div><span>LIVE MEMORY · CONCERT ARCHIVE</span><h1>{headline.trim() || "我的现场档案"}</h1><p>{period} · {selectedRecords.length} 场演出 · {sortMode === "date-desc" ? "最新在前" : "最早在前"}</p></div>
               {showBrand ? <BrandLockup compact inverse={isDarkPalette(palette)} size={44} /> : null}
             </header>
-            {preparing
-              ? <div className="share-preview-preparing"><span>正在从统一图片缓存准备海报…</span></div>
-              : <SharePreviewLayout records={selectedRecords} layout={layout} spec={spec} showDetails={showDetails} mapSettings={mapSettings} onOpenMapSettings={onOpenMapSettings} />}
+            {mediaPending||(layoutPending&&!visibleSolved)
+              ? <div className="share-preview-preparing"><span>{layoutFailure|| (mediaPending?"正在从统一图片缓存准备海报…":"正在搜索原比例组合…")}</span></div>
+              : <SharePreviewLayout records={layoutRecords} layout={layout} spec={spec} showDetails={showDetails} mapSettings={mapSettings} onOpenMapSettings={onOpenMapSettings} editor={editActive&&!saving&&!layoutPending?{active:activePoster,choose:choosePoster,start:id=>{dragPoster.current=id},drop:id=>{const from=dragPoster.current;dragPoster.current="";exchangePosters(from,id)},end:()=>{dragPoster.current=""}}:undefined} />}
             <footer>
               {showBrand ? <span className="share-preview-github">GitHub · Qi-i/live-memory</span> : <span />}
               {showStats ? <strong>{cities} 城市 · {watched} 已看</strong> : <strong />}
             </footer>
           </article>
         </div>
+        </div>
       </main>
     </section>
   );
 }
 
+type PosterEditor={active:string;choose:(id:string)=>void;start:(id:string)=>void;drop:(id:string)=>void;end:()=>void};
 function SharePreviewLayout({
   records,
   layout,
@@ -644,6 +780,7 @@ function SharePreviewLayout({
   showDetails,
   mapSettings,
   onOpenMapSettings,
+  editor,
 }: {
   records: EventRecord[];
   layout: ShareLayout;
@@ -651,6 +788,7 @@ function SharePreviewLayout({
   showDetails: boolean;
   mapSettings: MapConfig;
   onOpenMapSettings: () => void;
+  editor?:PosterEditor;
 }) {
   const area = contentArea(spec);
   if (!records.length) return <div className="share-preview-empty">请选择至少一张海报</div>;
@@ -699,7 +837,7 @@ function SharePreviewLayout({
   const slots = layout === "magazine" ? buildMagazineSlots(records, area, spec) : buildWallFillSlots(records, area, spec);
   return (
     <div className={`share-layout-canvas share-layout-canvas-${layout}`} style={rectStyle(area)}>
-      {slots.map((slot) => <PosterFigure key={slot.record.id} slot={slot} origin={area} showDetails={showDetails} />)}
+      {slots.map((slot) => <PosterFigure key={slot.record.id} slot={slot} origin={area} showDetails={showDetails} editor={editor} />)}
     </div>
   );
 }
@@ -742,7 +880,7 @@ function ShareTicketCard({ slot, origin }: { slot: PosterSlot; origin: Rect }) {
     <article className="share-ticket-card" style={style}>
       <span className="share-ticket-backdrop" aria-hidden="true">{src ? <img src={src} alt="" decoding="async" /> : null}</span>
       <span className="share-ticket-tint" aria-hidden="true" />
-      <div className="share-ticket-poster"><SharePoster record={slot.record} /></div>
+      <div className="share-ticket-poster"><SharePoster record={slot.record} frameRatio={Math.max(64,posterWidth)/posterHeight} /></div>
       <section>
         <span>{slot.record.date} · {slot.record.city || categoryLabels[slot.record.category]}</span>
         <h3>{slot.record.title}</h3>
@@ -757,22 +895,28 @@ function ShareTicketCard({ slot, origin }: { slot: PosterSlot; origin: Rect }) {
   );
 }
 
-function PosterFigure({ slot, origin, showDetails }: { slot: PosterSlot; origin: Rect; showDetails: boolean }) {
-  const preserveFullPoster = slot.rect.width / Math.max(1, slot.rect.height) > SHARE_POSTER_MAX_FRAME_ASPECT;
+function PosterFigure({ slot, origin, showDetails,editor }: { slot: PosterSlot; origin: Rect; showDetails: boolean;editor?:PosterEditor }) {
+  const frameRatio=slot.rect.width / Math.max(1, slot.rect.height);
+  const preserveFullPoster = !slot.exact && sharePosterNeedsContain(originalPosterRatio(slot.record),frameRatio,SHARE_POSTER_MAX_FRAME_ASPECT);
   return (
     <figure
-      className={`share-layout-poster is-${slot.emphasis || "normal"}${preserveFullPoster ? " is-poster-preserved" : ""}`}
+      className={`share-layout-poster is-${slot.emphasis || "normal"}${preserveFullPoster ? " is-poster-preserved" : ""}${slot.exact?" is-exact-tiling":""}`}
       style={localRectStyle(slot.rect, origin)}
+      data-poster-id={slot.record.id}
     >
-      <SharePoster record={slot.record} preserveFull={preserveFullPoster} />
+      <SharePoster record={slot.record} frameRatio={frameRatio} exact={slot.exact} />
       {showDetails ? <figcaption><span>{slot.record.date} · {slot.record.city || categoryLabels[slot.record.category]}</span><b>{slot.record.title}</b></figcaption> : null}
+      {editor&&<button type="button" className="share-poster-edit-hit" aria-label={`选择或交换 ${slot.record.title}`} aria-pressed={editor.active===slot.record.id} draggable onClick={()=>editor.choose(slot.record.id)} onDragStart={event=>{editor.start(slot.record.id);event.dataTransfer.effectAllowed="move";event.dataTransfer.setData("text/plain","live-memory-poster")}} onDragEnd={editor.end} onDragOver={event=>{event.preventDefault();event.dataTransfer.dropEffect="move"}} onDrop={event=>{event.preventDefault();editor.drop(slot.record.id)}}><span>{editor.active===slot.record.id?"已选":"交换"}</span></button>}
     </figure>
   );
 }
 
-function SharePoster({ record, preserveFull = false }: { record: EventRecord; preserveFull?: boolean }) {
+function SharePoster({ record, frameRatio = 0.8, exact=false }: { record: EventRecord; frameRatio?: number; exact?:boolean }) {
   const media = primaryMedia(record);
   const src = useCachedMediaSrc(media);
+  const [decoded,setDecoded]=useState<{src:string;ratio:number}|null>(null);
+  const ratio=decoded&&decoded.src===src ? decoded.ratio : originalPosterRatio(record);
+  const preserveFull=!exact&&sharePosterNeedsContain(ratio,frameRatio,SHARE_POSTER_MAX_FRAME_ASPECT);
   const style = {
     "--poster-a": record.colors[0],
     "--poster-b": record.colors[1],
@@ -781,14 +925,23 @@ function SharePoster({ record, preserveFull = false }: { record: EventRecord; pr
   if (!src) return <span className={`share-poster-frame${preserveFull ? " is-preserved" : ""}`} style={style}><span className="share-poster-fallback">{record.title.slice(0, 4)}</span></span>;
   return <span className={`share-poster-frame${preserveFull ? " is-preserved" : ""}`} style={style}>
     {preserveFull ? <img className="share-poster-backdrop" src={src} alt="" aria-hidden="true" decoding="async" /> : null}
-    <img className="share-poster-foreground" src={src} alt={record.title} decoding="async" />
+    <img className="share-poster-foreground" src={src} alt={record.title} decoding="async" onLoad={event=>{
+      const image=event.currentTarget;
+      if(image.naturalWidth>0&&image.naturalHeight>0){
+        const ratio=image.naturalWidth/image.naturalHeight;
+        setDecoded(prior=>prior?.src===src&&prior.ratio===ratio?prior:{src,ratio});
+      }
+    }} />
   </span>;
 }
 
-function recordPosterRatio(record: EventRecord) {
+function originalPosterRatio(record: EventRecord) {
   const media = primaryMedia(record);
-  if (!media?.width || !media.height) return 0.8;
-  return clamp(media.width / media.height, 0.5, 1.55);
+  return media?.width&&media.height ? media.width/media.height : 0;
+}
+function recordPosterRatio(record: EventRecord) {
+  const original=originalPosterRatio(record);
+  return original>0?clamp(original,0.5,1.55):0.8;
 }
 
 function contentArea(spec: CanvasSpec): Rect {
@@ -920,126 +1073,22 @@ function buildFilledGridRects(
 
 const SHARE_POSTER_MAX_FRAME_ASPECT = 0.86;
 
-function posterLayoutRatio(record: EventRecord) {
-  // Concert posters are overwhelmingly portrait artwork. A share slot wider than
-  // this starts cropping the title/logo area into a horizontal strip.
-  return Math.min(recordPosterRatio(record), SHARE_POSTER_MAX_FRAME_ASPECT);
+function tilingItems(records:EventRecord[],layout:ShareLayout):TilingItem[]{
+  if(layout!=="magazine")return records.map(record=>({id:record.id,ratio:originalPosterRatio(record)||.67}));
+  const {ordered,featuredIds}=orderMagazineRecords(records);
+  return ordered.map((record,index)=>({id:record.id,ratio:originalPosterRatio(record)||.67,weight:featuredIds.has(record.id)?(index===0?2.7:index<3?2.15:1.38):.72}));
 }
-
-function partitionByAspect(records: EventRecord[], rowCount: number): Array<[number, number]> {
-  if (rowCount <= 1) return [[0, records.length]];
-  const ratios = records.map(posterLayoutRatio);
-  const groups: Array<[number, number]> = [];
-  let start = 0;
-  for (let row = 0; row < rowCount; row += 1) {
-    const remainingRows = rowCount - row;
-    const maxEnd = records.length - (remainingRows - 1);
-    if (row === rowCount - 1) {
-      groups.push([start, records.length]);
-      break;
-    }
-    const remainingRatio = ratios.slice(start).reduce((sum, ratio) => sum + ratio, 0);
-    const target = remainingRatio / remainingRows;
-    let end = start + 1;
-    let sum = ratios[start] || 0.8;
-    while (end < maxEnd) {
-      const next = ratios[end];
-      if (Math.abs(sum - target) <= Math.abs(sum + next - target)) break;
-      sum += next;
-      end += 1;
-    }
-    groups.push([start, end]);
-    start = end;
-  }
-  return groups;
+function slotsFromTiling(records:EventRecord[],area:Rect,result:TilingResult,layout:ShareLayout):PosterSlot[]{
+  const byId=new Map(records.map(record=>[record.id,record]));
+  const featured=layout==="magazine"?orderMagazineRecords(records).featuredIds:new Set<string>();
+  return result.rects.map((rect,index)=>({record:byId.get(rect.id)!,rect:{x:area.x+rect.x,y:area.y+rect.y,width:rect.width,height:rect.height},exact:true,
+    emphasis:layout==="magazine"?(index===0?"hero":featured.has(rect.id)?"feature":"normal"):"normal"}));
 }
-
-function fitPosterRowRatios(records: EventRecord[], targetRatioSum: number) {
-  const ratios = records.map(posterLayoutRatio);
-  const baseSum = ratios.reduce((sum, ratio) => sum + ratio, 0);
-  if (!ratios.length || baseSum <= 0) return ratios;
-
-  // Making a frame narrower only increases its portrait character, so shrinking
-  // the row is always safe. Expansion is capped to prevent any poster becoming
-  // a landscape strip.
-  if (targetRatioSum <= baseSum) {
-    const scale = targetRatioSum / baseSum;
-    return ratios.map((ratio) => ratio * scale);
-  }
-
-  let remaining = targetRatioSum - baseSum;
-  for (let pass = 0; pass < 4 && remaining > 0.0001; pass += 1) {
-    const headrooms = ratios.map((ratio) => Math.max(0, SHARE_POSTER_MAX_FRAME_ASPECT - ratio));
-    const totalHeadroom = headrooms.reduce((sum, value) => sum + value, 0);
-    if (totalHeadroom <= 0.0001) break;
-    const distributed = Math.min(remaining, totalHeadroom);
-    ratios.forEach((ratio, index) => {
-      ratios[index] = ratio + distributed * headrooms[index] / totalHeadroom;
-    });
-    remaining -= distributed;
-  }
-  return ratios;
-}
-
 function buildWallFillSlots(records: EventRecord[], area: Rect, spec: CanvasSpec): PosterSlot[] {
-  if (!records.length || area.width <= 0 || area.height <= 0) return [];
-  const scale = spec.width / 1600;
-  const gap = clamp(11 * scale, 7, 18);
-  const maxRows = Math.min(records.length, spec.format === "long" ? 14 : isLandscapeFormat(spec.format) ? 9 : 13);
-  let bestRows = 1;
-  let bestGroups: Array<[number, number]> = [[0, records.length]];
-  let bestScore = Number.POSITIVE_INFINITY;
-
-  for (let rows = 1; rows <= maxRows; rows += 1) {
-    const rowHeight = (area.height - gap * Math.max(0, rows - 1)) / rows;
-    if (rowHeight <= 38) continue;
-    const groups = partitionByAspect(records, rows);
-    let adjustmentPenalty = 0;
-    let narrowPenalty = 0;
-    let stripPenalty = 0;
-    for (const [start, end] of groups) {
-      const rowRecords = records.slice(start, end);
-      const availableWidth = area.width - gap * Math.max(0, rowRecords.length - 1);
-      const targetRatioSum = availableWidth / Math.max(1, rowHeight);
-      const baseSum = rowRecords.reduce((sum, record) => sum + posterLayoutRatio(record), 0);
-      const maxSum = rowRecords.length * SHARE_POSTER_MAX_FRAME_ASPECT;
-      const fitted = fitPosterRowRatios(rowRecords, targetRatioSum);
-      const usedWidth = fitted.reduce((sum, ratio) => sum + ratio * rowHeight, 0);
-      adjustmentPenalty += Math.abs(Math.log(Math.max(0.01, Math.min(targetRatioSum, maxSum) / Math.max(0.01, baseSum))));
-      if (targetRatioSum > maxSum) {
-        stripPenalty += (targetRatioSum - maxSum) / Math.max(0.01, targetRatioSum) * 8;
-      }
-      const smallest = Math.min(...fitted.map((ratio) => ratio * rowHeight));
-      if (smallest < 72 * scale) narrowPenalty += (72 * scale - smallest) / Math.max(1, 72 * scale);
-      if (usedWidth > availableWidth + 1) stripPenalty += (usedWidth - availableWidth) / Math.max(1, availableWidth) * 4;
-    }
-    const score = adjustmentPenalty / groups.length + stripPenalty + narrowPenalty * 0.35;
-    if (score < bestScore) {
-      bestScore = score;
-      bestRows = rows;
-      bestGroups = groups;
-    }
-  }
-
-  const rowHeight = (area.height - gap * Math.max(0, bestRows - 1)) / bestRows;
-  const slots: PosterSlot[] = [];
-  let y = area.y;
-  bestGroups.forEach(([start, end]) => {
-    const rowRecords = records.slice(start, end);
-    const availableWidth = area.width - gap * Math.max(0, rowRecords.length - 1);
-    const targetRatioSum = availableWidth / Math.max(1, rowHeight);
-    const fitted = fitPosterRowRatios(rowRecords, targetRatioSum);
-    const posterWidth = fitted.reduce((sum, ratio) => sum + ratio * rowHeight, 0);
-    const usedWidth = posterWidth + gap * Math.max(0, rowRecords.length - 1);
-    let x = area.x + Math.max(0, (area.width - usedWidth) / 2);
-    rowRecords.forEach((record, index) => {
-      const width = Math.max(1, fitted[index] * rowHeight);
-      slots.push({ record, rect: { x, y, width, height: rowHeight } });
-      x += width + gap;
-    });
-    y += rowHeight + gap;
-  });
-  return slots;
+  if(!records.length||area.width<=0||area.height<=0)return [];
+  const result=spec.tiling??solveTiling(tilingItems(records,"wall"),{width:area.width,maxHeight:area.height,targetAspect:area.width/area.height,
+    gap:(spec.tilingOptions?.gap??4)*spec.width/1600,balance:spec.tilingOptions?.balance??.8,seed:spec.tilingOptions?.seed??1,iterations:100});
+  return slotsFromTiling(records,area,result,"wall");
 }
 
 function magazineArtistKey(record: EventRecord) {
@@ -1061,111 +1110,11 @@ function orderMagazineRecords(records: EventRecord[]) {
   };
 }
 
-function buildMagazineSlots(records: EventRecord[], area: Rect, spec: CanvasSpec): PosterSlot[] {
-  if (!records.length) return [];
-  const gap = clamp(12 * (spec.width / 1600), 8, 20);
-  const { ordered, featuredIds } = orderMagazineRecords(records);
-  const featuredCount = ordered.filter((record) => featuredIds.has(record.id)).length;
-  const weights = ordered.map((record, index) => {
-    if (!featuredIds.has(record.id)) return 0.72;
-    if (index === 0) return 2.7;
-    if (index < 3) return 2.15;
-    if (index < 6) return 1.75;
-    return 1.38;
-  });
-  const rects = buildWeightedMosaic(weights, area, gap);
-  const assignedRects = assignMagazineRectsByAspect(ordered, rects, featuredIds);
-  return ordered.map((record, index) => ({
-    record,
-    rect: assignedRects[index],
-    emphasis: index === 0
-      ? "hero"
-      : index < Math.min(featuredCount, 6)
-        ? "feature"
-        : "normal",
-  }));
-}
-
-function assignMagazineRectsByAspect(records: EventRecord[], rects: Rect[], featuredIds: Set<string>) {
-  const byArea = rects
-    .map((rect, index) => ({ rect, index, area: rect.width * rect.height }))
-    .sort((a, b) => b.area - a.area);
-  const featuredRecords = records.filter((record) => featuredIds.has(record.id));
-  const regularRecords = records.filter((record) => !featuredIds.has(record.id));
-  const featuredPool = byArea.slice(0, featuredRecords.length);
-  const regularPool = byArea.slice(featuredRecords.length);
-  const assignments = new Map<string, Rect>();
-
-  function assignGroup(group: EventRecord[], pool: typeof byArea, feature: boolean) {
-    const remaining = pool.slice();
-    for (let recordIndex = 0; recordIndex < group.length; recordIndex += 1) {
-      const record = group[recordIndex];
-      const posterRatio = recordPosterRatio(record);
-      const maxArea = Math.max(1, ...remaining.map((item) => item.area));
-      let bestIndex = 0;
-      let bestScore = Number.POSITIVE_INFINITY;
-      remaining.forEach((item, index) => {
-        const rectRatio = item.rect.width / Math.max(1, item.rect.height);
-        const ratioPenalty = Math.abs(Math.log(Math.max(0.01, rectRatio / posterRatio)));
-        const areaPenalty = 1 - item.area / maxArea;
-        const sizeWeight = feature ? (recordIndex === 0 ? 0.9 : 0.24) : 0.04;
-        const score = ratioPenalty + areaPenalty * sizeWeight;
-        if (score < bestScore) {
-          bestScore = score;
-          bestIndex = index;
-        }
-      });
-      const [chosen] = remaining.splice(bestIndex, 1);
-      if (chosen) assignments.set(record.id, chosen.rect);
-    }
-  }
-
-  assignGroup(featuredRecords, featuredPool, true);
-  assignGroup(regularRecords, regularPool, false);
-  return records.map((record, index) => assignments.get(record.id) || rects[index]);
-}
-
-function buildWeightedMosaic(weights: number[], area: Rect, gap: number): Rect[] {
-  const output = new Array<Rect>(weights.length);
-  const entries = weights.map((weight, index) => ({ weight: Math.max(0.1, weight), index }));
-
-  function split(items: typeof entries, rect: Rect, depth: number) {
-    if (!items.length) return;
-    if (items.length === 1) {
-      output[items[0].index] = rect;
-      return;
-    }
-    const total = items.reduce((sum, item) => sum + item.weight, 0);
-    let running = 0;
-    let splitAt = 1;
-    let best = Number.POSITIVE_INFINITY;
-    for (let index = 1; index < items.length; index += 1) {
-      running += items[index - 1].weight;
-      const delta = Math.abs(total / 2 - running);
-      if (delta < best) {
-        best = delta;
-        splitAt = index;
-      }
-    }
-    const first = items.slice(0, splitAt);
-    const second = items.slice(splitAt);
-    const firstWeight = first.reduce((sum, item) => sum + item.weight, 0);
-    const horizontal = rect.width >= rect.height * (depth % 2 ? 0.9 : 1.08);
-    if (horizontal) {
-      const usable = Math.max(1, rect.width - gap);
-      const firstWidth = usable * firstWeight / total;
-      split(first, { x: rect.x, y: rect.y, width: firstWidth, height: rect.height }, depth + 1);
-      split(second, { x: rect.x + firstWidth + gap, y: rect.y, width: usable - firstWidth, height: rect.height }, depth + 1);
-    } else {
-      const usable = Math.max(1, rect.height - gap);
-      const firstHeight = usable * firstWeight / total;
-      split(first, { x: rect.x, y: rect.y, width: rect.width, height: firstHeight }, depth + 1);
-      split(second, { x: rect.x, y: rect.y + firstHeight + gap, width: rect.width, height: usable - firstHeight }, depth + 1);
-    }
-  }
-
-  split(entries, area, 0);
-  return output;
+function buildMagazineSlots(records:EventRecord[],area:Rect,spec:CanvasSpec):PosterSlot[]{
+  if(!records.length||area.width<=0||area.height<=0)return [];
+  const result=spec.tiling??solveTiling(tilingItems(records,"magazine"),{width:area.width,maxHeight:area.height,targetAspect:area.width/area.height,
+    gap:(spec.tilingOptions?.gap??4)*spec.width/1600,balance:spec.tilingOptions?.balance??.8,seed:spec.tilingOptions?.seed??1,iterations:100});
+  return slotsFromTiling(records,area,result,"magazine");
 }
 
 function buildTimelineBands(records: EventRecord[], area: Rect, spec: CanvasSpec): TimelineBand[] {
@@ -1598,30 +1547,51 @@ function getCanvasSpec(format: ShareFormat, count: number, layout: ShareLayout, 
 }
 
 async function exportSharePng(options: ExportOptions) {
-  const spec = getCanvasSpec(options.format, options.records.length, options.layout, options.records);
+  options.assertCurrentScope();
+  const spec = options.spec;
+  if(spec.width>16000||spec.height>16000||spec.width*spec.height>64000000)throw Error("画幅超出浏览器安全导出限制，请减少场次或使用其他画幅。");
   const canvas = document.createElement("canvas");
   canvas.width = spec.width;
   canvas.height = spec.height;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Canvas is unavailable");
   await document.fonts?.ready;
+  options.assertCurrentScope();
 
   const palette = palettes[options.palette];
   drawBackground(context, spec.width, spec.height, palette);
   drawShareHeader(context, spec, options, palette);
   const area = contentArea(spec);
+  const missing = new Set<string>();
+  const rendered = new Set<string>();
+  const readPoster = async (record:EventRecord)=>{
+    options.assertCurrentScope();
+    const asset=primaryMedia(record);
+    const image=asset?await loadMediaImage(asset).catch(()=>null):null;
+    options.assertCurrentScope();
+    rendered.add(record.id);
+    if(!image)missing.add(record.id);
+    return image;
+  };
 
-  if (options.layout === "timeline") await drawTimelineCanvas(context, buildTimelineBands(options.records, area, spec), options, palette);
-  else if (options.layout === "cities") await drawCitiesCanvas(context, buildCityModel(options.records, area, spec), options, palette);
+  if (options.layout === "timeline") await drawTimelineCanvas(context, buildTimelineBands(options.records, area, spec), options, palette,readPoster);
+  else if (options.layout === "cities") await drawCitiesCanvas(context, buildCityModel(options.records, area, spec), options, palette,readPoster);
   else if (options.layout === "tickets") {
-    for (const slot of buildTicketSlots(options.records, area, spec)) await drawTicket(context, slot.record, slot.rect, palette);
+    for (const slot of buildTicketSlots(options.records, area, spec)) {options.assertCurrentScope();await drawTicket(context, slot.record, slot.rect, palette,readPoster);}
   } else {
     const slots = options.layout === "magazine" ? buildMagazineSlots(options.records, area, spec) : buildWallFillSlots(options.records, area, spec);
-    for (const slot of slots) await drawPoster(context, slot.record, slot.rect, palette, options.showDetails, slot.emphasis);
+    for (const slot of slots) {options.assertCurrentScope();await drawPoster(context, slot.record, slot.rect, palette, options.showDetails, slot.emphasis,slot.exact,readPoster);}
   }
 
+  options.assertCurrentScope();
+  if(options.requireOriginals){
+    if(options.records.some(record=>!rendered.has(record.id)))throw Error("排版未包含全部选定场次，请重新组合后导出。");
+    const unavailable=missing.size;
+    if(unavailable)throw Error(`有 ${unavailable} 张海报无法取得可导出的原图，已停止生成。恢复原图后重试，或启用占位色块选项。`);
+  }
   drawShareFooter(context, spec, options, palette);
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png", 0.96));
+  options.assertCurrentScope();
   if (!blob) throw new Error("PNG export failed");
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
@@ -1633,16 +1603,19 @@ async function exportSharePng(options: ExportOptions) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
+type ReadSharePoster=(record:EventRecord)=>Promise<HTMLImageElement|null>;
+
 async function drawTicket(
   context: CanvasRenderingContext2D,
   record: EventRecord,
   slot: Rect,
   palette: PaletteDefinition,
+  readPoster:ReadSharePoster,
 ) {
   context.save();
   roundedPath(context, slot.x, slot.y, slot.width, slot.height, Math.max(12, slot.height * 0.06));
   context.clip();
-  const image = await loadMediaImage(primaryMedia(record));
+  const image = await readPoster(record);
   if (image) {
     context.save();
     context.filter = "blur(20px) saturate(1.15)";
@@ -1661,7 +1634,13 @@ async function drawTicket(
   const posterHeight = Math.max(1, slot.height - inset * 2);
   const posterWidth = Math.min(slot.width * 0.46, posterHeight * recordPosterRatio(record));
   const posterRect = { x: slot.x + inset, y: slot.y + inset, width: posterWidth, height: posterHeight };
-  if (image) drawCover(context, image, posterRect.x, posterRect.y, posterRect.width, posterRect.height, palette.surface);
+  if (image) {
+    if(sharePosterNeedsContain(image.naturalWidth/image.naturalHeight,posterRect.width/posterRect.height,SHARE_POSTER_MAX_FRAME_ASPECT)){
+      context.fillStyle=palette.surface;
+      context.fillRect(posterRect.x,posterRect.y,posterRect.width,posterRect.height);
+      drawContain(context,image,posterRect.x,posterRect.y,posterRect.width,posterRect.height);
+    } else drawCover(context, image, posterRect.x, posterRect.y, posterRect.width, posterRect.height, palette.surface);
+  }
   else drawFallback(context, record, posterRect.x, posterRect.y, posterRect.width, posterRect.height);
   roundedPath(context, posterRect.x, posterRect.y, posterRect.width, posterRect.height, 10);
   context.strokeStyle = "rgba(255,255,255,.42)";
@@ -1694,7 +1673,7 @@ async function drawTicket(
   context.stroke();
 }
 
-async function drawTimelineCanvas(context: CanvasRenderingContext2D, bands: TimelineBand[], options: ExportOptions, palette: PaletteDefinition) {
+async function drawTimelineCanvas(context: CanvasRenderingContext2D, bands: TimelineBand[], options: ExportOptions, palette: PaletteDefinition,readPoster:ReadSharePoster) {
   for (const band of bands) {
     roundedPath(context, band.rect.x, band.rect.y, band.rect.width, band.rect.height, 18);
     context.fillStyle = alphaSurface(palette.surface, 0.78);
@@ -1711,7 +1690,7 @@ async function drawTimelineCanvas(context: CanvasRenderingContext2D, bands: Time
     context.fillStyle = palette.muted;
     context.font = `800 ${metaSize}px system-ui, sans-serif`;
     context.fillText(`${band.count} 场现场`, band.rect.x + 42 + context.measureText(band.label).width, band.rect.y + 18 + titleSize);
-    for (const slot of band.slots) await drawPoster(context, slot.record, slot.rect, palette, options.showDetails);
+    for (const slot of band.slots) {options.assertCurrentScope();await drawPoster(context, slot.record, slot.rect, palette, options.showDetails, slot.emphasis,slot.exact,readPoster);}
   }
 }
 
@@ -1721,6 +1700,7 @@ async function drawCitiesCanvas(
   model: ReturnType<typeof buildCityModel>,
   options: ExportOptions,
   palette: PaletteDefinition,
+  readPoster:ReadSharePoster,
 ) {
   const map = model.mapRect;
   roundedPath(context, map.x, map.y, map.width, map.height, 22);
@@ -1776,7 +1756,8 @@ async function drawCitiesCanvas(
   }
 
   for (const slot of model.slots) {
-    await drawPoster(context, slot.record, slot.rect, palette, options.showDetails, slot.emphasis);
+    options.assertCurrentScope();
+    await drawPoster(context, slot.record, slot.rect, palette, options.showDetails, slot.emphasis,slot.exact,readPoster);
   }
 }
 
@@ -1786,13 +1767,15 @@ async function drawPoster(
   slot: Rect,
   palette: PaletteDefinition,
   showDetails: boolean,
-  emphasis: PosterSlot["emphasis"] = "normal",
+  emphasis: PosterSlot["emphasis"],
+  exact:boolean|undefined,
+  readPoster:ReadSharePoster,
 ) {
   context.save();
-  const radius = Math.max(5, Math.min(slot.width, slot.height) * 0.045);
+  const radius = exact?0:Math.max(5, Math.min(slot.width, slot.height) * 0.045);
   context.shadowColor = emphasis === "hero" ? "rgba(0,0,0,.3)" : "rgba(0,0,0,.2)";
-  context.shadowBlur = emphasis === "hero" ? 28 : 14;
-  context.shadowOffsetY = emphasis === "hero" ? 12 : 6;
+  context.shadowBlur = exact?0:emphasis === "hero" ? 28 : 14;
+  context.shadowOffsetY = exact?0:emphasis === "hero" ? 12 : 6;
   roundedPath(context, slot.x, slot.y, slot.width, slot.height, radius);
   context.fillStyle = palette.surface;
   context.fill();
@@ -1800,10 +1783,11 @@ async function drawPoster(
   roundedPath(context, slot.x, slot.y, slot.width, slot.height, radius);
   context.clip();
 
-  const image = await loadMediaImage(primaryMedia(record));
+  const image = await readPoster(record);
   if (image) {
-    const preserveFullPoster = slot.width / Math.max(1, slot.height) > SHARE_POSTER_MAX_FRAME_ASPECT;
-    if (preserveFullPoster) {
+    const preserveFullPoster = sharePosterNeedsContain(image.naturalWidth/image.naturalHeight,slot.width/Math.max(1,slot.height),SHARE_POSTER_MAX_FRAME_ASPECT);
+    if(exact){drawContain(context,image,slot.x,slot.y,slot.width,slot.height);}
+    else if (preserveFullPoster) {
       context.save();
       context.filter = "blur(18px) saturate(.9)";
       drawCover(context, image, slot.x - 16, slot.y - 16, slot.width + 32, slot.height + 32, palette.surface);
@@ -1818,6 +1802,7 @@ async function drawPoster(
   if (showDetails) drawDetails(context, record, slot, palette);
   context.restore();
 
+  if(exact)return;
   context.strokeStyle = palette.border;
   context.lineWidth = emphasis === "hero" ? 3 : 1.5;
   roundedPath(context, slot.x, slot.y, slot.width, slot.height, radius);

@@ -41,8 +41,10 @@ import type {
 import { ShareStudio, type ShareFormat } from "./shareStudio";
 import { BrandMark } from "./brand";
 import { EmptyState } from "./ui/PagePrimitives";
-import { loadMediaImage, resolveMediaSource, useCachedMediaSrc } from "./mediaCache";
-import { loadAmap, type AMapMapInstance } from "./amap";
+import { captureMediaCacheScope, peekResolvedMediaSource, resolveMediaSource, useCachedMediaSrc } from "./mediaCache";
+import {useNearViewport} from "./ui/useNearViewport";
+import VirtualRows from "./ui/VirtualRows";
+import { loadAmap, type AMapMapInstance, type AMapNamespace, type AMapMarkerInstance } from "./amap";
 import "./archiveContextMenu.css";
 export type { ShareFormat } from "./shareStudio";
 import {
@@ -629,25 +631,54 @@ function placeGroupMapFingerprint(groups: PlaceGroup[]) {
     const point = group.point ? `${group.point[0].toFixed(5)},${group.point[1].toFixed(5)}` : "none";
     const posters = group.records.slice(0, 3).map((record) => {
       const poster = primaryMedia(record);
-      return `${record.id}:${poster?.storagePath || poster?.id || ""}`;
+      return JSON.stringify([record.id,poster?.storagePath || (poster?.src?.startsWith("data:")||poster?.src?.startsWith("blob:") ? [poster.id,poster.updatedAt] : poster?.src || poster?.id || "")]);
     }).join(",");
-    return `${group.key}:${group.count}:${point}:${posters}`;
+    return JSON.stringify([group.key,group.label,group.count,group.heat,point,posters]);
   }).join("|");
 }
 
-async function resolveMarkerPosterSources(groups: PlaceGroup[]) {
-  const sources = new Map<string, string>();
+function markerPosterRecords(groups: PlaceGroup[]) {
   const records = new Map<string, EventRecord>();
   for (const group of groups) {
+    if (!group.point) continue;
     for (const record of group.records.slice(0, 3)) records.set(record.id, record);
   }
-  await Promise.all(Array.from(records.values()).map(async (record) => {
-    const media = primaryMedia(record);
-    const image = await loadMediaImage(media).catch(() => null);
-    const source = image?.src || await resolveMediaSource(media).catch(() => "");
-    if (source) sources.set(record.id, source);
+  return records;
+}
+
+function setMarkerPosterFrame(frame: HTMLElement, record: EventRecord, source: string) {
+  frame.replaceChildren();
+  frame.classList.toggle("is-fallback", !source);
+  if (!source) {
+    frame.textContent = record.title.slice(0, 1);
+    return;
+  }
+  const image = document.createElement("img");
+  image.alt = "";
+  image.decoding = "async";
+  image.addEventListener("error", () => {
+    image.remove();
+    frame.classList.add("is-fallback");
+    frame.textContent = record.title.slice(0, 1);
+  }, { once: true });
+  image.src = source;
+  frame.appendChild(image);
+}
+
+async function resolveMarkerPosterSources(
+  records: Map<string, EventRecord>,
+  ready: Map<string, string>,
+  current: () => boolean,
+  onResolved: (record: EventRecord, source: string) => void,
+) {
+  // Loaded archive posters already have stable object URLs. Only cold
+  // posters need a cache/network lookup; the browser decodes each marker
+  // image naturally instead of allocating a second full-size Image object.
+  await Promise.all(Array.from(records.values()).filter(record=>!ready.has(record.id)).map(async record => {
+    if (!current()) return;
+    const source = await resolveMediaSource(primaryMedia(record)).catch(() => "");
+    if (current() && source) onResolved(record, source);
   }));
-  return sources;
 }
 
 function buildPosterMarkerContent(group: PlaceGroup, posterSources: Map<string, string>) {
@@ -667,22 +698,8 @@ function buildPosterMarkerContent(group: PlaceGroup, posterSources: Map<string, 
     const frame = document.createElement("span");
     frame.className = "amap-poster-layer";
     frame.style.setProperty("--poster-index", String(index));
-    const source = posterSources.get(record.id) || "";
-    if (source) {
-      const image = document.createElement("img");
-      image.src = source;
-      image.alt = "";
-      image.decoding = "async";
-      image.addEventListener("error", () => {
-        image.remove();
-        frame.classList.add("is-fallback");
-        frame.textContent = record.title.slice(0, 1);
-      }, { once: true });
-      frame.appendChild(image);
-    } else {
-      frame.classList.add("is-fallback");
-      frame.textContent = record.title.slice(0, 1);
-    }
+    frame.dataset.posterRecordId = record.id;
+    setMarkerPosterFrame(frame, record, posterSources.get(record.id) || "");
     stack.appendChild(frame);
   });
   markerContent.appendChild(stack);
@@ -771,6 +788,12 @@ function AmapFootprintMap({ groups, mode, mapSettings, selectedPlaceKey, hovered
 }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<AMapMapInstance | null>(null);
+  const namespaceRef = useRef<AMapNamespace | null>(null);
+  const markersRef = useRef<AMapMarkerInstance[]>([]);
+  const selectionRef=useRef({selectedPlaceKey,hoveredPlaceKey});
+  selectionRef.current={selectedPlaceKey,hoveredPlaceKey};
+  const callbacksRef=useRef({onSelectPlace,onHoverPlace});
+  callbacksRef.current={onSelectPlace,onHoverPlace};
   const groupsRef = useRef(groups);
   groupsRef.current = groups;
   const markerElementsRef = useRef(new Map<string, HTMLElement>());
@@ -778,60 +801,100 @@ function AmapFootprintMap({ groups, mode, mapSettings, selectedPlaceKey, hovered
   const selectedGroup = groups.find((group) => group.key === selectedPlaceKey) || null;
   const mapFingerprint = useMemo(() => placeGroupMapFingerprint(groups), [groups]);
 
+  // The base map and camera belong to the settings, not to record refreshes.
+  // Updating marker data must not recreate the map or reset the user's zoom.
   useEffect(() => {
     let disposed = false;
+    let instance:AMapMapInstance|null=null;
     setStatus("loading");
-    markerElementsRef.current.clear();
-    const mapGroups = groupsRef.current;
+    const host=hostRef.current;
+    if(host)delete host.dataset.amapReady;
     loadAmap({ key: mapSettings.amapKey, securityCode: mapSettings.amapSecurityCode })
-      .then(async (AMap) => {
+      .then((AMap) => {
         if (disposed || !hostRef.current) return;
-        const map = new AMap.Map(hostRef.current, {
+        instance = new AMap.Map(hostRef.current, {
           center: [104.2, 35.8],
           zoom: 4.1,
           viewMode: "2D",
           resizeEnable: false,
         });
-        mapRef.current = map;
-
-        // Marker posters use the exact same media cache as every archive/share view.
-        // Resolve them in parallel before mounting markers, so entering the map does
-        // not trigger a second progressive image download sequence.
-        const posterSources = await resolveMarkerPosterSources(mapGroups);
-        if (disposed || !mapRef.current) return;
-        const markers = mapGroups.flatMap((group) => {
-          if (!group.point) return [];
-          const markerContent = buildPosterMarkerContent(group, posterSources);
-          markerElementsRef.current.set(group.key, markerContent);
-          const marker = new AMap.Marker({
-            position: group.point,
-            title: `${group.label} · ${group.count} 场`,
-            content: markerContent,
-            anchor: "bottom-center",
-            zIndex: 100 + Math.round(group.heat * 100),
-          });
-          marker.on?.("click", (event) => {
-            const original = (event as { originalEvent?: { stopPropagation?: () => void } } | undefined)?.originalEvent;
-            original?.stopPropagation?.();
-            onSelectPlace(group.key);
-          });
-          marker.on?.("mouseover", () => onHoverPlace(group.key));
-          marker.on?.("mouseout", () => onHoverPlace(null));
-          return [marker];
-        });
-        map.add?.(markers);
-        map.on?.("click", () => onSelectPlace(null));
-        hostRef.current.dataset.amapReady = "true";
+        mapRef.current=instance;
+        namespaceRef.current=AMap;
+        instance.on?.("click",()=>callbacksRef.current.onSelectPlace(null));
         setStatus("ready");
       })
       .catch(() => { if (!disposed) setStatus("error"); });
     return () => {
       disposed = true;
       markerElementsRef.current.clear();
-      mapRef.current?.destroy();
-      mapRef.current = null;
+      markersRef.current=[];
+      namespaceRef.current=null;
+      instance?.destroy();
+      if(mapRef.current===instance)mapRef.current=null;
     };
-  }, [mapFingerprint, mapSettings.amapKey, mapSettings.amapSecurityCode, onHoverPlace, onSelectPlace]);
+  }, [mapSettings.amapKey, mapSettings.amapSecurityCode]);
+
+  useEffect(()=>{
+    if(status!=="ready"||!mapRef.current||!namespaceRef.current)return;
+    let disposed=false;
+    const map=mapRef.current;
+    const AMap=namespaceRef.current;
+    const mapGroups=groupsRef.current;
+    const scopeCurrent=captureMediaCacheScope();
+    const current=()=>!disposed&&scopeCurrent()&&mapRef.current===map;
+    const records=markerPosterRecords(mapGroups);
+    const posterSources=new Map<string,string>();
+    for(const record of records.values()){
+      const source=peekResolvedMediaSource(primaryMedia(record));
+      if(source)posterSources.set(record.id,source);
+    }
+    // Mount the map immediately with all warm posters. Cold images fill
+    // their existing frames without replacing markers or moving the camera.
+    if(!current()||!hostRef.current)return;
+    {
+      const elements=new Map<string,HTMLElement>();
+      const markers=mapGroups.flatMap(group=>{
+        if(!group.point)return [];
+        const markerContent=buildPosterMarkerContent(group,posterSources);
+        markerContent.classList.toggle("is-selected",group.key===selectionRef.current.selectedPlaceKey);
+        markerContent.classList.toggle("is-hovered",group.key===selectionRef.current.hoveredPlaceKey);
+        elements.set(group.key,markerContent);
+        const marker=new AMap.Marker({
+          position:group.point,title:`${group.label} · ${group.count} 场`,content:markerContent,
+          anchor:"bottom-center",zIndex:100+Math.round(group.heat*100)
+        });
+        marker.on?.("click",event=>{
+          const original=(event as {originalEvent?:{stopPropagation?:()=>void}}|undefined)?.originalEvent;
+          original?.stopPropagation?.();
+          callbacksRef.current.onSelectPlace(group.key);
+        });
+        marker.on?.("mouseover",()=>callbacksRef.current.onHoverPlace(group.key));
+        marker.on?.("mouseout",()=>callbacksRef.current.onHoverPlace(null));
+        return [marker];
+      });
+      // AMap v2 exposes remove(); do not accumulate duplicate markers if a
+      // compatibility provider does not expose it.
+      if(markersRef.current.length&&!map.remove)return;
+      if(markersRef.current.length)map.remove?.(markersRef.current);
+      map.add?.(markers);
+      markersRef.current=markers;
+      markerElementsRef.current=elements;
+      hostRef.current.dataset.amapReady="true";
+      const frames=new Map<string,HTMLElement[]>();
+      for(const element of elements.values()){
+        for(const frame of element.querySelectorAll<HTMLElement>("[data-poster-record-id]")){
+          const id=frame.dataset.posterRecordId!;
+          const entries=frames.get(id)||[];
+          entries.push(frame);
+          frames.set(id,entries);
+        }
+      }
+      void resolveMarkerPosterSources(records,posterSources,current,(record,source)=>{
+        for(const frame of frames.get(record.id)||[])setMarkerPosterFrame(frame,record,source);
+      }).catch(()=>{/* cold thumbnails remain usable as text fallbacks */});
+    }
+    return()=>{disposed=true};
+  },[status,mapFingerprint,mapSettings.amapKey,mapSettings.amapSecurityCode]);
 
   useEffect(() => {
     markerElementsRef.current.forEach((element, key) => {
@@ -891,22 +954,24 @@ function SummaryPanel({ title, rows }: { title: string; rows: [string, number][]
 function ListView({ records, onOpen }: { records: EventRecord[]; onOpen: (record: EventRecord) => void }) {
   return <section className="archive-list">
     <header><span>日期</span><span>演出</span><span>艺人</span><span>地点</span><span>票座</span></header>
-    {records.map((record) => <button data-archive-record-id={record.id} key={record.id} type="button" onClick={() => onOpen(record)}>
+    <VirtualRows rows={records} estimate={56} threshold={36} blockSize={12} render={(record) => <button data-archive-record-id={record.id} key={record.id} type="button" onClick={() => onOpen(record)}>
       <span>{record.date}</span>
       <strong>{record.title}</strong>
       <em className="archive-card-artist">{archiveArtist(record)}</em>
       <span>{archiveLocation(record)}</span>
       <div className="archive-list-ticket"><span>{archivePrice(record)}</span><small>{record.seat || "座位待补"}</small></div>
-    </button>)}
+    </button>} />
   </section>;
 }
 
 function RecordMedia({ media, alt, fallback = "图片待补", onClick }: { media?: MediaAsset; alt?: string; fallback?: string; onClick?: (event: MouseEvent<HTMLImageElement | HTMLSpanElement>) => void }) {
-  const src = useCachedMediaSrc(media);
+  const {ref,ready}=useNearViewport();
+  const src = useCachedMediaSrc(media,ready);
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [src, media?.storagePath]);
-  if (!src || failed) return <span className="record-media-fallback" onClick={onClick}>{media?.storagePath ? "图片正在载入" : fallback}</span>;
+  if (!src || failed) return <span ref={ref} className="record-media-fallback" onClick={onClick}>{media?.storagePath ? (failed?"图片暂不可用":"图片正在载入") : fallback}</span>;
   return <img
+    ref={ref}
     src={src}
     alt={alt || ""}
     loading="lazy"

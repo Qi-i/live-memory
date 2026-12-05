@@ -164,7 +164,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
         setUser(sessionUser);
         setMode("account");
       } else {
-        if (activeUserId.current) void clearPersistentMediaCache();
+        if (activeUserId.current) void clearPersistentMediaCache(activeUserId.current);
         activeUserId.current = "";
         clearStorageScope();
         const guestSession = sessionStorage.getItem(GUEST_SESSION_KEY) === "1";
@@ -229,8 +229,9 @@ export function AccessGate({ children }: { children: ReactNode }) {
       setAuthEnabled(true);
       return;
     }
+    const signingOutOwner = activeUserId.current;
     await signOut(readSettings());
-    await clearPersistentMediaCache();
+    if (signingOutOwner) await clearPersistentMediaCache(signingOutOwner);
     activeUserId.current = "";
     clearStorageScope();
     setMediaCacheScope("anonymous");
@@ -288,7 +289,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
     );
   }
 
-  return <AccessContext.Provider value={contextValue}>{children}</AccessContext.Provider>;
+  return <AccessContext.Provider key={`${mode}:${user?.id || ""}`} value={contextValue}>{children}</AccessContext.Provider>;
 }
 
 const demoCards = [
