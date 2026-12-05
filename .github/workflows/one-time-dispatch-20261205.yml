@@ -1,0 +1,33 @@
+name: One-time release verification dispatch 20261205
+on:
+  push:
+    branches: ['release-dispatch/20261205-once']
+    paths: ['.github/workflows/one-time-dispatch-20261205.yml']
+permissions:
+  actions: write
+  contents: read
+jobs:
+  dispatch:
+    if: >-
+      github.event.head_commit.message == 'ci: one-time release verification 20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TARGET_REF: 'fix/beta-worker-isolation-release-lock-20261201'
+      TARGET_SHA: '3c370c4da018cb46ff5beec7d596dacc657fabde'
+    steps:
+      - name: Dispatch existing manual acceptance workflow once
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$TARGET_REF" --jq .object.sha)"
+          test "$actual" = "$TARGET_SHA"
+          workflow=ci.yml
+          count="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?head_sha=$TARGET_SHA&event=workflow_dispatch" --jq .total_count)"
+          if [ "$count" = 0 ]; then
+            gh workflow run "$workflow" --repo "$GITHUB_REPOSITORY" --ref "$TARGET_REF"
+            echo "Dispatched $workflow at $TARGET_SHA"
+          else
+            echo "Existing dispatch; no duplicate"
+          fi
