@@ -1,0 +1,136 @@
+/*
+ * QiDesign v2 — Canonical Liquid Glass CSS Foundation (2026-2027)
+ * Synced from QiHub/contracts/design-system/qidesign-v2.web.css
+ * Domain default: Live Memory (Warm Amber / Adaptive Poster Backdrop)
+ */
+
+@layer qd.tokens, qd.base, qd.surfaces, qd.layout;
+
+@layer qd.tokens {
+  :root {
+    --qd-canvas: #f4f6fa;
+    --qd-canvas-elevated: #edf1f7;
+    --qd-surface-l1: rgba(255, 255, 255, 0.62);
+    --qd-surface-l1-hover: rgba(255, 255, 255, 0.78);
+    --qd-surface-l2-pill: rgba(255, 255, 255, 0.74);
+    --qd-surface-l3-sheet: rgba(252, 253, 255, 0.90);
+
+    --qd-rim-specular: rgba(255, 255, 255, 0.82);
+    --qd-rim-subtle: rgba(15, 23, 42, 0.08);
+    --qd-shadow-l1: 0 8px 28px -8px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+    --qd-shadow-l2: 0 14px 36px -10px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+    --qd-shadow-l3: 0 24px 60px -12px rgba(15, 23, 42, 0.22);
+
+    --qd-text-primary: #0f172a;
+    --qd-text-secondary: #475569;
+    --qd-text-muted: #64748b;
+    --qd-scrim: rgba(15, 23, 42, 0.24);
+
+    --qd-accent: #d97706;
+    --qd-accent-glow: rgba(245, 158, 11, 0.15);
+
+    --qd-blur-l1: 24px;
+    --qd-blur-l2: 32px;
+    --qd-blur-l3: 40px;
+    --qd-saturate-l1: 1.65;
+    --qd-saturate-l2: 1.85;
+
+    --qd-radius-xs: 8px;
+    --qd-radius-sm: 12px;
+    --qd-radius-md: 18px;
+    --qd-radius-lg: 24px;
+    --qd-radius-xl: 32px;
+    --qd-radius-pill: 9999px;
+
+    --qd-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "MiSans", "PingFang SC", "Segoe UI", Inter, system-ui, sans-serif;
+    --qd-font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    --qd-ease-fluid: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  [data-theme="dark"],
+  .dark {
+    --qd-canvas: #090c12;
+    --qd-canvas-elevated: #101521;
+    --qd-surface-l1: rgba(22, 28, 42, 0.56);
+    --qd-surface-l1-hover: rgba(30, 38, 56, 0.70);
+    --qd-surface-l2-pill: rgba(26, 33, 49, 0.74);
+    --qd-surface-l3-sheet: rgba(18, 23, 35, 0.92);
+
+    --qd-rim-specular: rgba(255, 255, 255, 0.16);
+    --qd-rim-subtle: rgba(255, 255, 255, 0.08);
+    --qd-shadow-l1: 0 10px 30px -10px rgba(0, 0, 0, 0.45);
+    --qd-shadow-l2: 0 18px 42px -12px rgba(0, 0, 0, 0.58);
+    --qd-shadow-l3: 0 28px 72px -14px rgba(0, 0, 0, 0.72);
+
+    --qd-text-primary: #f1f5f9;
+    --qd-text-secondary: #94a3b8;
+    --qd-text-muted: #64748b;
+    --qd-scrim: rgba(0, 0, 0, 0.54);
+    --qd-accent: #fbbf24;
+  }
+}
+
+@layer qd.base {
+  html, body {
+    background-color: var(--qd-canvas);
+    color: var(--qd-text-primary);
+    font-family: var(--qd-font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  .qd-tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer qd.surfaces {
+  .qd-canvas-ambient {
+    background-color: var(--qd-canvas);
+    background-image:
+      radial-gradient(60rem 40rem at 12% -8%, var(--qd-accent-glow), transparent 62%),
+      radial-gradient(48rem 36rem at 92% 4%, rgba(148, 163, 184, 0.10), transparent 60%);
+  }
+
+  .qd-glass-l1 {
+    background: var(--qd-surface-l1);
+    backdrop-filter: blur(var(--qd-blur-l1)) saturate(var(--qd-saturate-l1));
+    -webkit-backdrop-filter: blur(var(--qd-blur-l1)) saturate(var(--qd-saturate-l1));
+    border: 1px solid var(--qd-rim-subtle);
+    box-shadow: inset 0 1px 0 0 var(--qd-rim-specular), var(--qd-shadow-l1);
+    border-radius: var(--qd-radius-lg);
+    transition: background-color 220ms var(--qd-ease-fluid), transform 220ms var(--qd-ease-fluid), box-shadow 220ms var(--qd-ease-fluid);
+  }
+
+  .qd-glass-l1:hover {
+    background: var(--qd-surface-l1-hover);
+  }
+
+  .qd-glass-l2-pill {
+    background: var(--qd-surface-l2-pill);
+    backdrop-filter: blur(var(--qd-blur-l2)) saturate(var(--qd-saturate-l2));
+    -webkit-backdrop-filter: blur(var(--qd-blur-l2)) saturate(var(--qd-saturate-l2));
+    border: 1px solid var(--qd-rim-subtle);
+    box-shadow: inset 0 1px 0 0 var(--qd-rim-specular), var(--qd-shadow-l2);
+    border-radius: var(--qd-radius-pill);
+  }
+
+  .qd-glass-l3-sheet {
+    background: var(--qd-surface-l3-sheet);
+    backdrop-filter: blur(var(--qd-blur-l3)) saturate(1.5);
+    -webkit-backdrop-filter: blur(var(--qd-blur-l3)) saturate(1.5);
+    border: 1px solid var(--qd-rim-subtle);
+    box-shadow: inset 0 1px 0 0 var(--qd-rim-specular), var(--qd-shadow-l3);
+    border-radius: var(--qd-radius-xl);
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .qd-glass-l1,
+    .qd-glass-l2-pill,
+    .qd-glass-l3-sheet {
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      background: var(--qd-canvas-elevated);
+    }
+  }
+}

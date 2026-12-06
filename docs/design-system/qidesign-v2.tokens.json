@@ -1,0 +1,59 @@
+{
+  "$schema": "https://qihub.liuzhiqi.top/schemas/qidesign-v2.tokens.schema.json",
+  "version": "2.0.0",
+  "name": "QiDesign v2 — Liquid Glass Unified System (2026-2027)",
+  "description": "Single source of truth for QiHub (Web + Android/HyperOS 4), submission-hub (Web), live-memory (Web), and Qi-Ledger (Web).",
+  "color": {
+    "light": {
+      "canvas": "#F4F6FA",
+      "canvasElevated": "#EDF1F7",
+      "surfaceL1": "rgba(255, 255, 255, 0.62)",
+      "surfaceL1Hover": "rgba(255, 255, 255, 0.76)",
+      "surfaceL2Pill": "rgba(255, 255, 255, 0.72)",
+      "surfaceL3Sheet": "rgba(252, 253, 255, 0.88)",
+      "rimSpecular": "rgba(255, 255, 255, 0.78)",
+      "rimSubtle": "rgba(15, 23, 42, 0.08)",
+      "textPrimary": "#0F172A",
+      "textSecondary": "#475569",
+      "textMuted": "#64748B",
+      "scrim": "rgba(15, 23, 42, 0.24)"
+    },
+    "dark": {
+      "canvas": "#090C12",
+      "canvasElevated": "#101521",
+      "surfaceL1": "rgba(22, 28, 42, 0.56)",
+      "surfaceL1Hover": "rgba(30, 38, 56, 0.68)",
+      "surfaceL2Pill": "rgba(26, 33, 49, 0.72)",
+      "surfaceL3Sheet": "rgba(18, 23, 35, 0.90)",
+      "rimSpecular": "rgba(255, 255, 255, 0.16)",
+      "rimSubtle": "rgba(255, 255, 255, 0.07)",
+      "textPrimary": "#F1F5F9",
+      "textSecondary": "#94A3B8",
+      "textMuted": "#64748B",
+      "scrim": "rgba(0, 0, 0, 0.54)"
+    },
+    "domains": {
+      "memory": {
+        "accent": "#D97706",
+        "accentDark": "#FBBF24",
+        "glow": "rgba(245, 158, 11, 0.16)",
+        "islandTint": "#F59E0B"
+      }
+    }
+  },
+  "material": {
+    "l1Card": { "blurPx": 24, "saturate": 1.65 },
+    "l2Pill": { "blurPx": 32, "saturate": 1.85 },
+    "l3Sheet": { "blurPx": 40, "saturate": 1.5 }
+  },
+  "radius": { "xs": 8, "sm": 12, "md": 18, "lg": 24, "xl": 32, "pill": 9999 },
+  "typography": {
+    "fontFamilySans": "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'MiSans', 'PingFang SC', 'Segoe UI', Inter, system-ui, sans-serif",
+    "numericVariant": "tabular-nums"
+  },
+  "motion": {
+    "cssEasingFluid": "cubic-bezier(0.22, 1, 0.36, 1)",
+    "durationFastMs": 180,
+    "durationFluidMs": 320
+  }
+}
