@@ -70,9 +70,11 @@ export function ExperienceThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const root = document.documentElement;
     const apply = () => {
-      root.dataset.appearance = resolvedAppearance(theme.appearance);
+      const appearance = resolvedAppearance(theme.appearance);
+      root.dataset.appearance = appearance;
+      root.dataset.theme = appearance;
       root.dataset.visualTheme = theme.visualTheme;
-      root.style.colorScheme = resolvedAppearance(theme.appearance);
+      root.style.colorScheme = appearance;
     };
     apply();
     localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(theme));
@@ -184,6 +186,8 @@ export function ExperienceShell({
                 className={route === item ? "is-active" : ""}
                 key={item}
                 type="button"
+                aria-label={itemMeta.label}
+                title={itemMeta.label}
                 onClick={() => navigate(item)}
               >
                 {itemMeta.icon}

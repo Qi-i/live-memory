@@ -33,6 +33,8 @@ import { hasPersonalCloudConnection, isAdmin } from "./supabase";
 import { replaceAllRecords } from "./storage";
 import { KeepsakeStudio, type KeepsakeSubject } from "./keepsakeStudio";
 import { readConcertCatalogRequest,createConcertCatalogReply } from "./core/application/concertCatalogHandoff";
+import "./qidesign-v2.web.css";
+import "./qidesign-v2.app.css";
 
 export default function AppRoot() {
   const controller = useAppController();
