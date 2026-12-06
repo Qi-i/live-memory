@@ -47,6 +47,7 @@
     --qd-ease-fluid: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
+  [data-appearance="dark"],
   [data-theme="dark"],
   .dark {
     --qd-canvas: #090c12;
@@ -64,7 +65,7 @@
 
     --qd-text-primary: #f1f5f9;
     --qd-text-secondary: #94a3b8;
-    --qd-text-muted: #64748b;
+    --qd-text-muted: #a0aec0;
     --qd-scrim: rgba(0, 0, 0, 0.54);
     --qd-accent: #fbbf24;
   }

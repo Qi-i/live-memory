@@ -3,57 +3,54 @@
  * Preserves full-bleed poster showcase, venue map, timeline, and poster ambient tinting.
  */
 
-:root[data-visual-theme] {
-  --lm-amber: var(--qd-accent, #d97706);
+:root[data-visual-theme="aurora"] {
+  --lm-amber: #b45309;
   --lm-amber-glow: var(--qd-accent-glow, rgba(217, 119, 6, 0.16));
 }
 
 :root[data-appearance="dark"][data-visual-theme] {
-  --lm-amber: var(--qd-accent, #fbbf24);
+  --lm-amber: #fbbf24;
 }
 
-:root[data-visual-theme] .experience-shell {
+:root[data-visual-theme="aurora"] .experience-shell {
   min-height: 100dvh;
   background-color: var(--qd-canvas);
   color: var(--qd-text-primary);
 }
 
-:root[data-visual-theme] .experience-rail,
-:root[data-visual-theme] .experience-topbar,
-:root[data-visual-theme] .archive-command {
+:root[data-visual-theme="aurora"] .experience-rail,
+:root[data-visual-theme="aurora"] .experience-topbar,
+:root[data-visual-theme="aurora"] .archive-command {
   border: 1px solid var(--qd-rim-subtle);
-  border-radius: var(--qd-radius-pill);
+  border-radius: var(--qd-radius-md);
   background: var(--qd-surface-l2-pill);
   box-shadow: inset 0 1px 0 var(--qd-rim-specular), var(--qd-shadow-l2);
   backdrop-filter: blur(var(--qd-blur-l2)) saturate(var(--qd-saturate-l2));
   -webkit-backdrop-filter: blur(var(--qd-blur-l2)) saturate(var(--qd-saturate-l2));
 }
 
-:root[data-visual-theme] .experience-nav button.is-active,
-:root[data-visual-theme] .archive-layout-switch button.is-active,
-:root[data-visual-theme] .archive-command-actions button.is-active {
+:root[data-visual-theme="aurora"] .experience-nav button.is-active,
+:root[data-visual-theme="aurora"] .archive-layout-switch button.is-active,
+:root[data-visual-theme="aurora"] .archive-command-actions button.is-active {
   color: var(--lm-amber);
   background: color-mix(in srgb, var(--lm-amber) 15%, var(--qd-surface-l1));
   box-shadow: inset 0 1px 0 var(--qd-rim-specular);
 }
 
-:root[data-visual-theme] .archive-highlight-card {
-  box-shadow: 0 22px 52px color-mix(in srgb, var(--poster-ambient, var(--lm-amber)) 32%, transparent);
+:root[data-visual-theme="aurora"] .archive-highlight-card {
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--poster-ambient, var(--lm-amber)) 14%, transparent);
 }
 
-:root[data-visual-theme] .archive-poster-card {
+:root[data-visual-theme="aurora"] .archive-poster-card {
   position: relative;
   isolation: isolate;
-  overflow: hidden;
   border: 1px solid var(--qd-rim-subtle);
-  border-radius: var(--qd-radius-lg);
-  background:
-    radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--poster-ambient, var(--lm-amber)) 24%, transparent), transparent 68%),
-    var(--qd-surface-l1);
+  border-radius: var(--qd-radius-sm);
+  background: var(--experience-surface-solid, var(--qd-canvas-elevated));
   box-shadow: inset 0 1px 0 var(--qd-rim-specular), var(--qd-shadow-l1);
 }
 
-:root[data-visual-theme] :is(
+:root[data-visual-theme="aurora"] :is(
   .record-detail-v2,
   .record-editor-v2,
   .import-drawer-v2,
@@ -62,12 +59,30 @@
 ) {
   border: 1px solid var(--qd-rim-subtle);
   border-radius: var(--qd-radius-xl);
-  background: var(--qd-surface-l3-sheet);
+  background: var(--experience-surface-solid, var(--qd-canvas-elevated));
   box-shadow: inset 0 1px 0 var(--qd-rim-specular), var(--qd-shadow-l3);
-  backdrop-filter: blur(var(--qd-blur-l3)) saturate(1.5);
-  -webkit-backdrop-filter: blur(var(--qd-blur-l3)) saturate(1.5);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
-:root[data-visual-theme] :is(time, .qd-tabular, .experience-metrics, .archive-masthead-stats, .statistics-metrics strong, .price-metrics strong) {
+:root[data-visual-theme="aurora"] :is(time, .qd-tabular, .experience-metrics, .archive-masthead-stats, .statistics-metrics strong, .price-metrics strong) {
   font-variant-numeric: tabular-nums;
+}
+
+/* The real V3 workspace has its own appearance and layout contracts. Only
+ * shared chrome geometry and numeric alignment are adapted here; no poster
+ * crop, map dimensions, scroll ownership or editor sizing are changed. */
+.v3-workspace-shell:not([data-v3-surface="editorial"]) :is(.v3-global-toolbar, .v3-sidebar) {
+  border-radius: 14px;
+  box-shadow: 0 3px 12px rgba(38,37,34,.06);
+}
+.v3-workspace-shell :is(.v3-real-poster-meta, .v3-real-index-row, .v3-real-archive-controls, time) {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 800px), (prefers-reduced-transparency: reduce) {
+  :root[data-visual-theme="aurora"] :is(.experience-rail, .experience-topbar, .archive-command) {
+    background: var(--experience-surface-solid, var(--qd-canvas-elevated));
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }
