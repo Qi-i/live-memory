@@ -372,7 +372,7 @@ function ArchiveHighlights({ records, onOpen }: { records: EventRecord[]; onOpen
       <span className="archive-highlight-orbit" aria-hidden="true" />
       <div className="archive-highlight-stack">
         {highlights.map((record, index) => (
-          <button className={`archive-highlight-card archive-highlight-card-${index + 1}`} data-archive-record-id={record.id} key={record.id} type="button" onClick={() => onOpen(record)}>
+          <button className={`archive-highlight-card archive-highlight-card-${index + 1}`} data-archive-record-id={record.id} key={record.id} type="button" style={{ "--poster-ambient": record.colors[0] } as CSSProperties} onClick={() => onOpen(record)}>
             <RecordMedia media={primaryMedia(record)} alt={record.title} fallback={record.title.slice(0, 4)} />
             <span><b>{record.city || categoryLabels[record.category]}</b><small>{record.date.slice(0, 4)}</small></span>
           </button>
@@ -444,7 +444,7 @@ function archiveLocation(record: EventRecord) {
 function PosterCard({ record, index, onOpen, onZoom }: { record: EventRecord; index: number; onOpen: (record: EventRecord) => void; onZoom: (media: MediaAsset) => void }) {
   const poster = primaryMedia(record);
   return (
-    <article className="archive-poster-card" data-archive-record-id={record.id} onClick={() => onOpen(record)}>
+    <article className="archive-poster-card" data-archive-record-id={record.id} style={{ "--poster-ambient": record.colors[0] } as CSSProperties} onClick={() => onOpen(record)}>
       <span className="archive-rank">#{String(index + 1).padStart(2, "0")}</span>
       <button className="archive-poster-media" type="button" onClick={(event) => { event.stopPropagation(); if (poster) onZoom(poster); else onOpen(record); }}>
         <RecordMedia media={poster} alt={record.title} fallback={record.title.slice(0, 4)} />
