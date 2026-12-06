@@ -1,0 +1,73 @@
+/*
+ * QiDesign v2 — Live Memory Edge-to-Edge Archive & Adaptive Poster Glass Stylesheet
+ * Preserves full-bleed poster showcase, venue map, timeline, and poster ambient tinting.
+ */
+
+:root[data-visual-theme] {
+  --lm-amber: var(--qd-accent, #d97706);
+  --lm-amber-glow: var(--qd-accent-glow, rgba(217, 119, 6, 0.16));
+}
+
+:root[data-appearance="dark"][data-visual-theme] {
+  --lm-amber: var(--qd-accent, #fbbf24);
+}
+
+:root[data-visual-theme] .experience-shell {
+  min-height: 100dvh;
+  background-color: var(--qd-canvas);
+  color: var(--qd-text-primary);
+}
+
+:root[data-visual-theme] .experience-rail,
+:root[data-visual-theme] .experience-topbar,
+:root[data-visual-theme] .archive-command {
+  border: 1px solid var(--qd-rim-subtle);
+  border-radius: var(--qd-radius-pill);
+  background: var(--qd-surface-l2-pill);
+  box-shadow: inset 0 1px 0 var(--qd-rim-specular), var(--qd-shadow-l2);
+  backdrop-filter: blur(var(--qd-blur-l2)) saturate(var(--qd-saturate-l2));
+  -webkit-backdrop-filter: blur(var(--qd-blur-l2)) saturate(var(--qd-saturate-l2));
+}
+
+:root[data-visual-theme] .experience-nav button.is-active,
+:root[data-visual-theme] .archive-layout-switch button.is-active,
+:root[data-visual-theme] .archive-command-actions button.is-active {
+  color: var(--lm-amber);
+  background: color-mix(in srgb, var(--lm-amber) 15%, var(--qd-surface-l1));
+  box-shadow: inset 0 1px 0 var(--qd-rim-specular);
+}
+
+:root[data-visual-theme] .archive-highlight-card {
+  box-shadow: 0 22px 52px color-mix(in srgb, var(--poster-ambient, var(--lm-amber)) 32%, transparent);
+}
+
+:root[data-visual-theme] .archive-poster-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid var(--qd-rim-subtle);
+  border-radius: var(--qd-radius-lg);
+  background:
+    radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--poster-ambient, var(--lm-amber)) 24%, transparent), transparent 68%),
+    var(--qd-surface-l1);
+  box-shadow: inset 0 1px 0 var(--qd-rim-specular), var(--qd-shadow-l1);
+}
+
+:root[data-visual-theme] :is(
+  .record-detail-v2,
+  .record-editor-v2,
+  .import-drawer-v2,
+  .keepsake-dialog,
+  .sync-conflict-dialog
+) {
+  border: 1px solid var(--qd-rim-subtle);
+  border-radius: var(--qd-radius-xl);
+  background: var(--qd-surface-l3-sheet);
+  box-shadow: inset 0 1px 0 var(--qd-rim-specular), var(--qd-shadow-l3);
+  backdrop-filter: blur(var(--qd-blur-l3)) saturate(1.5);
+  -webkit-backdrop-filter: blur(var(--qd-blur-l3)) saturate(1.5);
+}
+
+:root[data-visual-theme] :is(time, .qd-tabular, .experience-metrics, .archive-masthead-stats, .statistics-metrics strong, .price-metrics strong) {
+  font-variant-numeric: tabular-nums;
+}
