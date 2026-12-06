@@ -15,6 +15,7 @@ import "./archivePolish.css";
 import "./brand.css";
 import "./liquidStage.css";
 import "./ui/editorWorkflow.css";
+import "./qidesign-v2.app.css";
 
 const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
 // Switching the public application shell is reversible. Account writes stay
