@@ -34,6 +34,13 @@ function Artwork({record,frameRatio=2/3,natural=false}:{
   return <AdaptivePoster src={src} alt={record.title+"海报"}
     frameRatio={natural?Math.max(.48,Math.min(.92,actual)):frameRatio} onNaturalRatio={natural?setRatio:undefined} className="v3-collection-artwork"/>;
 }
+function StubBackdrop({record}:{record:EventRecord}){
+  const asset=primaryMedia(record, ["poster"]);
+  const src=useCachedMediaSrc(asset);
+  return <span className="v3-stub-backdrop" aria-hidden="true">
+    {src?<img src={src} alt="" decoding="async" loading="lazy"/>:null}
+  </span>;
+}
 function Meta({record}:{record:EventRecord}){
   return <span className="v3-collection-meta">
     {record.date||"日期待补"} · {record.city||"城市待补"} · {statusLabels[effectiveStatus(record)]}
@@ -74,6 +81,7 @@ function Wallet({records,onOpen,onEdit,onShare}:Omit<Props,"mode">){
     <div className="v3-collection-wallet-grid">
       {records.map(record=><article className="v3-collection-wallet" key={record.id}
         style={{"--ticket-a":record.colors[0],"--ticket-b":record.colors[1]} as CSSProperties}>
+        <StubBackdrop record={record}/>
         <div className="v3-collection-wallet-cover"><Artwork record={record}/></div>
         <div className="v3-collection-wallet-info">
           <span>{categoryLabels[record.category]} · {statusLabels[effectiveStatus(record)]}</span>
@@ -97,6 +105,7 @@ function Stubs({records,onOpen,onEdit,onShare}:Omit<Props,"mode">){
     <div className="v3-collection-stubs">
       {records.map(record=><article key={record.id} className="v3-collection-stub"
         style={{"--ticket-a":record.colors[0],"--ticket-b":record.colors[1]} as CSSProperties}>
+        <StubBackdrop record={record}/>
         <div className="v3-collection-stub-cover"><Artwork record={record}/></div>
         <div className="v3-collection-stub-main">
           <span>{categoryLabels[record.category]} · {statusLabels[effectiveStatus(record)]}</span>

@@ -1,12 +1,11 @@
 /*
- * QiDesign v2 — Live Memory Exhibition-Grade Visual & Density Overhaul
- * Applies to both V3RealWorkspace (.v3-workspace-shell) and classic V2 (.experience-shell).
- * Focuses on:
- *  1. Rich gallery ambient canvas + L2 frosted Liquid Glass chrome
- *  2. Compact multi-row toolbars (reclaiming vertical viewport for posters/tickets)
- *  3. High-density, poster-tinted Wallet (3-4 cols) & Stubs (3 cols)
- *  4. Proportional Tour Themes cards (eliminating giant empty voids on 1-show tours)
- *  5. Museum-grade shareable Presentation Mode (纯净截图)
+ * QiDesign v2 — Live Memory True Liquid Glass & Equal-Height Exhibition System
+ * Rebuilds V3RealWorkspace (.v3-workspace-shell) with:
+ *  1. Luminous multi-chromatic ambient mesh backdrop so frosted glass visibly refracts color
+ *  2. True translucent Liquid Glass chrome (L1/L2/L3) with specular top-left rim highlights
+ *  3. Poster-backlit Liquid Glass Ticket Stubs & Wallet (zero flat yellow paper, zero green ink)
+ *  4. Strict equal-height card rows (align-items: stretch + bottom-pinned action bars)
+ *  5. Proportional Tour Themes & museum-grade Presentation Mode (纯净截图)
  */
 
 :root[data-visual-theme="aurora"] {
@@ -49,95 +48,120 @@
 }
 
 /* ==========================================================================
- * V3 REAL WORKSPACE — EXHIBITION LIQUID GLASS & HIGH-DENSITY OVERHAUL
+ * V3 REAL WORKSPACE — TRUE LIQUID GLASS & EQUAL-HEIGHT EXHIBITION SYSTEM
  * ========================================================================== */
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) {
-  --v3-ink: #111827;
-  --v3-muted: #526074;
-  --v3-border: rgba(15, 23, 42, 0.09);
-  --v3-card-border: rgba(15, 23, 42, 0.085);
-  --v3-panel: rgba(255, 255, 255, 0.72);
-  --v3-strong-panel: rgba(255, 255, 255, 0.80);
-  --v3-card-bg: rgba(255, 255, 255, 0.78);
-  --v3-control-bg: rgba(255, 255, 255, 0.86);
-  --v3-accent: #c2650a;
-  --v3-accent-tint: rgba(217, 119, 6, 0.11);
-  --v3-radius: 18px;
+  --v3-ink: #0f172a;
+  --v3-muted: #475569;
+  --v3-border: rgba(255, 255, 255, 0.72);
+  --v3-hairline: rgba(15, 23, 42, 0.08);
+  --v3-card-border: rgba(255, 255, 255, 0.74);
+  --v3-panel: rgba(255, 255, 255, 0.52);
+  --v3-strong-panel: rgba(255, 255, 255, 0.60);
+  --v3-card-bg: rgba(255, 255, 255, 0.54);
+  --v3-control-bg: rgba(255, 255, 255, 0.66);
+  --v3-accent: #c2590a;
+  --v3-accent-tint: rgba(234, 88, 12, 0.12);
+  --v3-radius: 20px;
   --v3-control-radius: 10px;
-  --v3-glass-rim: rgba(255, 255, 255, 0.88);
-  --v3-shadow-soft: 0 10px 30px -12px rgba(15, 23, 42, 0.11), 0 1px 2px rgba(15, 23, 42, 0.04);
-  --v3-shadow-hover: 0 20px 44px -16px rgba(15, 23, 42, 0.20), 0 2px 6px rgba(15, 23, 42, 0.06);
-  background-color: #eef1f7;
+  --v3-glass-rim: rgba(255, 255, 255, 0.94);
+  --v3-glass-inner: rgba(255, 255, 255, 0.42);
+  --v3-shadow-soft: 0 12px 34px -14px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.04);
+  --v3-shadow-hover: 0 22px 48px -16px rgba(15, 23, 42, 0.24), 0 4px 12px rgba(15, 23, 42, 0.08);
+  background-color: #e4eaf5;
   background-image:
-    radial-gradient(64rem 42rem at 8% -10%, rgba(245, 158, 11, 0.14), transparent 60%),
-    radial-gradient(54rem 38rem at 92% 2%, rgba(99, 102, 241, 0.11), transparent 58%),
-    radial-gradient(46rem 34rem at 52% 104%, rgba(20, 184, 166, 0.08), transparent 62%);
+    radial-gradient(56rem 38rem at 6% -6%, rgba(251, 146, 60, 0.34), transparent 58%),
+    radial-gradient(52rem 40rem at 94% 4%, rgba(99, 102, 241, 0.30), transparent 56%),
+    radial-gradient(48rem 36rem at 50% 98%, rgba(45, 212, 191, 0.26), transparent 60%),
+    radial-gradient(36rem 28rem at 24% 58%, rgba(244, 114, 182, 0.18), transparent 62%),
+    linear-gradient(135deg, #eaeef8 0%, #e5ecf7 50%, #ede9f6 100%);
+  background-attachment: fixed;
   font-variant-numeric: tabular-nums;
 }
 
-/* 1. Compact L2 Liquid Glass Topbar & Unified Command Dock */
+/* 1. True L2 Liquid Glass Topbar & Control Dock */
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-global-toolbar {
   min-height: 50px;
   padding: 6px 14px;
-  border-radius: 18px;
+  border-radius: 20px;
   border: 1px solid var(--v3-border);
   background: var(--v3-panel);
-  box-shadow: inset 0 1px 0 var(--v3-glass-rim), var(--v3-shadow-soft);
-  backdrop-filter: blur(26px) saturate(1.75);
-  -webkit-backdrop-filter: blur(26px) saturate(1.75);
+  box-shadow:
+    inset 0 1px 0 var(--v3-glass-rim),
+    inset 0 0 0 1px var(--v3-glass-inner),
+    var(--v3-shadow-soft);
+  backdrop-filter: blur(32px) saturate(1.9);
+  -webkit-backdrop-filter: blur(32px) saturate(1.9);
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-top-navigation .v3-sidebar-navigation {
   padding: 3px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  background: rgba(255, 255, 255, 0.34);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.05);
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-top-navigation .v3-sidebar-navigation button {
   min-height: 32px;
-  padding: 5px 12px;
+  padding: 5px 13px;
   border-radius: 999px;
   font-size: 13px;
+  color: var(--v3-muted);
   transition: background-color 180ms ease, color 180ms ease, box-shadow 180ms ease;
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-top-navigation .v3-sidebar-navigation button[aria-current="page"] {
-  background: #ffffff;
-  color: var(--v3-accent);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--v3-ink);
+  font-weight: 700;
+  box-shadow: inset 0 1px 0 #ffffff, 0 4px 12px -4px rgba(15, 23, 42, 0.16);
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-topbar-actions button,
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-more-tools > summary {
   min-height: 34px;
-  padding: 5px 11px;
+  padding: 5px 12px;
   border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.56);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 4px 12px -6px rgba(15, 23, 42, 0.12);
   font-size: 12.5px;
-  transition: transform 160ms ease, background-color 160ms ease, border-color 160ms ease;
+  transition: transform 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
 }
 
-.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-topbar-actions button.v3-real-action-primary {
-  background: linear-gradient(135deg, #d97706, #b45309);
-  border-color: transparent;
-  box-shadow: 0 6px 16px -6px rgba(180, 83, 9, 0.55);
-}
-
-.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-topbar-actions button.v3-real-action-primary:not(:disabled):hover {
-  background: linear-gradient(135deg, #b45309, #92400e);
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-topbar-actions button:not(:disabled):hover {
+  background: rgba(255, 255, 255, 0.86);
+  border-color: rgba(255, 255, 255, 0.95);
   transform: translateY(-1px);
 }
 
-/* Sleek compressed archive control dock (reclaims ~70px vertical height) */
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-topbar-actions button.v3-real-action-primary {
+  background: linear-gradient(135deg, #ea580c, #c2410c);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 8px 20px -6px rgba(194, 65, 12, 0.55);
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-topbar-actions button.v3-real-action-primary:not(:disabled):hover {
+  background: linear-gradient(135deg, #c2410c, #9a3412);
+  color: #ffffff;
+}
+
+/* Frosted Glass Archive Control Dock */
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-archive-controls {
-  padding: 7px 12px;
+  padding: 8px 12px;
   gap: 6px;
-  border-radius: 16px;
+  border-radius: 18px;
   border: 1px solid var(--v3-border);
   background: var(--v3-strong-panel);
-  box-shadow: inset 0 1px 0 var(--v3-glass-rim), var(--v3-shadow-soft);
-  backdrop-filter: blur(22px) saturate(1.65);
-  -webkit-backdrop-filter: blur(22px) saturate(1.65);
+  box-shadow:
+    inset 0 1px 0 var(--v3-glass-rim),
+    inset 0 0 0 1px var(--v3-glass-inner),
+    var(--v3-shadow-soft);
+  backdrop-filter: blur(28px) saturate(1.85);
+  -webkit-backdrop-filter: blur(28px) saturate(1.85);
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-action-toolbar {
@@ -149,6 +173,9 @@
   min-height: 34px;
   padding: 0 12px;
   border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.64);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.05);
   font-size: 13px;
 }
 
@@ -156,18 +183,27 @@
   min-height: 32px;
   padding: 0 10px;
   border-radius: 999px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.42);
   font-size: 12.5px;
+  transition: background-color 160ms ease, box-shadow 160ms ease, color 160ms ease;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-action-toolbar button:hover {
+  background: rgba(255, 255, 255, 0.76);
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-action-toolbar button[aria-pressed="true"] {
-  background: linear-gradient(135deg, rgba(217, 119, 6, 0.16), rgba(245, 158, 11, 0.10));
-  border-color: rgba(217, 119, 6, 0.42);
-  color: #9a3412;
-  font-weight: 650;
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(234, 88, 12, 0.32);
+  color: #c2410c;
+  font-weight: 700;
+  box-shadow: inset 0 1px 0 #ffffff, 0 4px 12px -4px rgba(194, 65, 12, 0.22);
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-refine-bar {
-  padding-top: 5px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
   gap: 6px 10px;
 }
 
@@ -176,12 +212,14 @@
   min-height: 32px;
   padding: 4px 10px;
   border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  background: rgba(255, 255, 255, 0.62);
   font-size: 12px;
 }
 
-/* 2. Collection Container & Compact Presentation Bar */
+/* 2. Frosted Glass Outer Collection Stage */
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-presentation {
-  gap: 6px;
+  gap: 8px;
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-presentation-tools {
@@ -191,18 +229,24 @@
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-presentation-tools button {
   min-height: 30px;
   padding: 4px 12px;
-  background: var(--v3-panel);
-  box-shadow: inset 0 1px 0 var(--v3-glass-rim), 0 4px 12px rgba(15, 23, 42, 0.06);
-  backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.58);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 4px 12px -4px rgba(15, 23, 42, 0.12);
+  backdrop-filter: blur(18px) saturate(1.7);
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection {
-  padding: 16px 18px;
+  padding: 16px 18px 20px;
   gap: 14px;
-  border-radius: 20px;
+  border-radius: 24px;
   border: 1px solid var(--v3-border);
-  background: rgba(255, 255, 255, 0.66);
-  box-shadow: inset 0 1px 0 var(--v3-glass-rim), var(--v3-shadow-soft);
+  background: rgba(255, 255, 255, 0.42);
+  box-shadow:
+    inset 0 1px 0 var(--v3-glass-rim),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.34),
+    var(--v3-shadow-soft);
+  backdrop-filter: blur(26px) saturate(1.75);
+  -webkit-backdrop-filter: blur(26px) saturate(1.75);
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection > header {
@@ -213,9 +257,10 @@
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection > header > h2 {
-  font-size: clamp(18px, 1.7vw, 22px);
-  font-weight: 750;
+  font-size: clamp(19px, 1.75vw, 23px);
+  font-weight: 760;
   letter-spacing: -0.025em;
+  color: var(--v3-ink);
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection > header > p {
@@ -223,109 +268,340 @@
   color: var(--v3-muted);
 }
 
-/* 3. High-Density Poster-Tinted Wallet (3-4 cards/row on desktop, zero empty void) */
+/* Shared Poster-Backlit Glass Layer inside Wallet & Ticket Stub cards */
+.v3-stub-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.v3-stub-backdrop img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(26px) saturate(1.9) contrast(1.06);
+  transform: scale(1.26);
+  opacity: 0.34;
+}
+
+.v3-stub-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(110% 90% at 0% 0%, color-mix(in srgb, var(--ticket-a, #f59e0b) 22%, transparent), transparent 60%),
+    radial-gradient(95% 85% at 100% 100%, color-mix(in srgb, var(--ticket-b, #6366f1) 18%, transparent), transparent 62%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.70) 0%, rgba(255, 255, 255, 0.56) 55%, rgba(255, 255, 255, 0.64) 100%);
+}
+
+/* 3. Strict Equal-Height Poster-Backlit Liquid Glass Ticket Stubs (ZERO yellow/green) */
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stubs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 372px), 1fr));
+  align-items: stretch;
+  gap: 14px;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stub {
+  position: relative;
+  isolation: isolate;
+  height: 100%;
+  grid-template-columns: minmax(96px, 30%) minmax(0, 1fr) 28px;
+  align-items: stretch;
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  border-left: 1px solid rgba(255, 255, 255, 0.78);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.56);
+  color: var(--v3-ink);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.35),
+    0 12px 30px -14px color-mix(in srgb, var(--ticket-a, #0f172a) 34%, rgba(15, 23, 42, 0.18));
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease, border-color 220ms ease;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stub:hover {
+  transform: translateY(-3px);
+  border-color: rgba(255, 255, 255, 0.96);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 22px 44px -16px color-mix(in srgb, var(--ticket-a, #0f172a) 44%, rgba(15, 23, 42, 0.24));
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stub-cover {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  padding: 12px 0 12px 12px;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stub-cover .v3-adaptive-poster {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: 10px;
+  box-shadow: 0 10px 22px -8px rgba(15, 23, 42, 0.34);
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stub-main {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 13px 12px 12px 13px;
+  gap: 6px;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stub-main > span {
+  display: inline-flex;
+  width: fit-content;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.62);
+  color: color-mix(in srgb, var(--ticket-a, #334155) 70%, #0f172a);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  opacity: 1;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stub-main > h3 {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 750;
+  line-height: 1.32;
+  color: var(--v3-ink);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stub-main > p {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--v3-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 1;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stub-main > dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+  margin: 2px 0 0;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stub-main dt {
+  font-size: 10.5px;
+  font-weight: 650;
+  color: #64748b;
+  letter-spacing: 0.04em;
+  opacity: 1;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stub-main dd {
+  margin: 1px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #1e293b;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stub-main .v3-collection-actions {
+  margin-top: auto;
+  padding-top: 8px;
+  gap: 6px;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stub-main .v3-collection-actions button {
+  min-height: 30px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.80);
+  background: rgba(255, 255, 255, 0.72);
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 650;
+  box-shadow: inset 0 1px 0 #ffffff, 0 2px 6px rgba(15, 23, 42, 0.06);
+  transition: background-color 160ms ease, color 160ms ease, transform 160ms ease;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stub-main .v3-collection-actions button:hover {
+  background: #ffffff;
+  color: var(--v3-accent);
+  border-color: rgba(234, 88, 12, 0.35);
+  transform: translateY(-1px);
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stub-number {
+  position: relative;
+  z-index: 1;
+  background: rgba(255, 255, 255, 0.36);
+  border-left: 1px dashed rgba(15, 23, 42, 0.16);
+  color: #475569;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  opacity: 0.9;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stub-number::before,
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stub-number::after {
+  content: "";
+  position: absolute;
+  left: -7px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: rgba(228, 234, 245, 0.92);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.12);
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stub-number::before {
+  top: -7px;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stub-number::after {
+  bottom: -7px;
+}
+
+/* 4. Strict Equal-Height Poster-Backlit Liquid Glass Wallet (3-4 cols) */
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet-grid {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 348px), 1fr));
+  align-items: stretch;
+  gap: 14px;
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet {
-  grid-template-columns: minmax(94px, 31%) minmax(0, 1fr);
+  position: relative;
+  isolation: isolate;
+  height: 100%;
+  grid-template-columns: minmax(96px, 31%) minmax(0, 1fr);
+  align-items: stretch;
   gap: 12px;
-  padding: 11px;
-  border-radius: 16px;
-  border: 1px solid color-mix(in srgb, var(--ticket-a, #d97706) 22%, rgba(15, 23, 42, 0.09));
-  border-left: 4px solid color-mix(in srgb, var(--ticket-a, #d97706) 72%, #b45309);
-  background:
-    radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--ticket-a, #d97706) 16%, transparent), transparent 62%),
-    radial-gradient(90% 80% at 100% 100%, color-mix(in srgb, var(--ticket-b, #6366f1) 12%, transparent), transparent 65%),
-    rgba(255, 255, 255, 0.84);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 8px 24px -12px color-mix(in srgb, var(--ticket-a, #0f172a) 28%, rgba(15, 23, 42, 0.14));
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease, border-color 200ms ease;
+  padding: 12px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  border-left: 1px solid rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.54);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.34),
+    0 12px 30px -14px color-mix(in srgb, var(--ticket-a, #0f172a) 32%, rgba(15, 23, 42, 0.16));
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease, border-color 220ms ease;
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet:hover {
   transform: translateY(-3px);
-  border-color: color-mix(in srgb, var(--ticket-a, #d97706) 44%, rgba(15, 23, 42, 0.14));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 18px 36px -14px color-mix(in srgb, var(--ticket-a, #0f172a) 38%, rgba(15, 23, 42, 0.22));
+  border-color: rgba(255, 255, 255, 0.96);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 22px 44px -16px color-mix(in srgb, var(--ticket-a, #0f172a) 42%, rgba(15, 23, 42, 0.24));
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet-cover {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet-cover .v3-collection-artwork {
+  width: 100%;
   border-radius: 10px;
-  box-shadow: 0 8px 20px -8px rgba(15, 23, 42, 0.28);
+  box-shadow: 0 10px 22px -8px rgba(15, 23, 42, 0.32);
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet-info {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
   gap: 5px;
-  align-content: start;
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet-info > span {
   display: inline-flex;
   width: fit-content;
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.64);
   font-size: 11px;
-  color: color-mix(in srgb, var(--ticket-a, #b45309) 75%, #111827);
-  background: color-mix(in srgb, var(--ticket-a, #d97706) 14%, rgba(255, 255, 255, 0.85));
+  font-weight: 700;
+  color: color-mix(in srgb, var(--ticket-a, #334155) 70%, #0f172a);
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet-info > h3 {
   font-size: 15px;
-  font-weight: 720;
+  font-weight: 740;
   line-height: 1.32;
   color: var(--v3-ink);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet-info > p,
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet-info > div:not(.v3-collection-actions) {
   font-size: 12px;
   line-height: 1.4;
+  color: #334155;
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet-price {
   display: inline-flex;
   width: fit-content;
   margin-top: 2px;
-  padding: 2px 8px;
-  border-radius: 7px;
-  background: rgba(15, 23, 42, 0.055);
+  padding: 2px 9px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  color: var(--v3-ink) !important;
   font-size: 12px;
+  font-weight: 750;
   font-variant-numeric: tabular-nums;
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet .v3-collection-actions {
   margin-top: auto;
-  padding-top: 6px;
-  gap: 5px;
+  padding-top: 8px;
+  gap: 6px;
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet .v3-collection-actions > button {
   min-height: 30px;
-  padding: 4px 10px;
+  padding: 4px 11px;
   border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.80);
+  background: rgba(255, 255, 255, 0.72);
+  color: #0f172a;
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 650;
 }
 
-/* 4. High-Density Ticket Stubs (3 cols on desktop) */
-.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stubs {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 370px), 1fr));
-  gap: 12px;
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet .v3-collection-actions > button:hover {
+  background: #ffffff;
+  color: var(--v3-accent);
+  border-color: rgba(234, 88, 12, 0.35);
 }
 
-.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stub {
-  border-radius: 15px;
-  box-shadow: 0 10px 26px -12px rgba(15, 23, 42, 0.16);
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease;
-}
-
-.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stub:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 18px 36px -14px rgba(15, 23, 42, 0.22);
-}
-
-/* 5. Proportional Tour Themes (fixes huge empty right void & 1-poster card bloat) */
+/* 5. Proportional Liquid Glass Tour Themes */
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-collection {
   gap: 14px;
 }
@@ -337,7 +613,7 @@
   justify-content: space-between;
   gap: 10px 16px;
   padding-bottom: 10px;
-  border-bottom: 1px solid var(--v3-border);
+  border-bottom: 1px solid var(--v3-hairline);
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-topbar > header {
@@ -348,8 +624,8 @@
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-topbar > header h2 {
   margin: 0;
-  font-size: clamp(18px, 1.7vw, 22px);
-  font-weight: 750;
+  font-size: clamp(19px, 1.75vw, 23px);
+  font-weight: 760;
   letter-spacing: -0.025em;
 }
 
@@ -387,7 +663,7 @@
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 14px;
   align-items: stretch;
 }
 
@@ -398,24 +674,27 @@
   max-width: 100%;
   display: flex;
   flex-direction: column;
-  padding: 13px 14px;
-  border-radius: 16px;
-  border: 1px solid color-mix(in srgb, var(--tour-accent, #d97706) 22%, rgba(15, 23, 42, 0.09));
+  padding: 14px 15px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.78);
   background:
-    radial-gradient(110% 80% at 0% 0%, color-mix(in srgb, var(--tour-accent, #d97706) 13%, transparent), transparent 64%),
-    rgba(255, 255, 255, 0.84);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), var(--v3-shadow-soft);
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease;
+    radial-gradient(110% 80% at 0% 0%, color-mix(in srgb, var(--tour-accent, #f59e0b) 20%, transparent), transparent 64%),
+    rgba(255, 255, 255, 0.58);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.34),
+    var(--v3-shadow-soft);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease;
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-grid > article:hover {
-  transform: translateY(-2px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), var(--v3-shadow-hover);
+  transform: translateY(-3px);
+  box-shadow: inset 0 1px 0 #ffffff, var(--v3-shadow-hover);
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-heading h4 {
   font-size: 16px;
-  font-weight: 740;
+  font-weight: 750;
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-heading button,
@@ -423,8 +702,11 @@
   min-height: 31px;
   padding: 4px 12px;
   border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--v3-accent);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 680;
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-poster-strip {
@@ -444,13 +726,13 @@
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-poster-strip .v3-collection-artwork {
   border-radius: 10px;
-  box-shadow: 0 8px 18px -8px rgba(15, 23, 42, 0.28);
+  box-shadow: 0 10px 22px -8px rgba(15, 23, 42, 0.32);
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-footer-tools {
   margin-top: auto;
   padding-top: 8px;
-  border-top: 1px solid var(--v3-border);
+  border-top: 1px solid var(--v3-hairline);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -464,42 +746,59 @@
   border-top: 0;
 }
 
-/* 6. Poster Wall & Showcase Elevation */
+/* 6. Equal-Height Liquid Glass Poster Wall & Summary/Places Cards */
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-poster-grid,
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-summary-grid,
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-places-grid {
+  align-items: stretch;
+}
+
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-poster-card {
-  border-radius: 15px;
-  border: 1px solid var(--v3-border);
-  background: rgba(255, 255, 255, 0.84);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 8px 22px -12px rgba(15, 23, 42, 0.16);
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease, border-color 200ms ease;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.62);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 10px 24px -12px rgba(15, 23, 42, 0.16);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease, border-color 220ms ease;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-poster-open {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-poster-card:hover {
   transform: translateY(-4px);
-  border-color: rgba(217, 119, 6, 0.38);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), var(--v3-shadow-hover);
+  border-color: rgba(255, 255, 255, 0.98);
+  box-shadow: inset 0 1px 0 #ffffff, var(--v3-shadow-hover);
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-poster-meta {
+  flex: 1;
   min-height: 64px;
-  padding: 9px 11px;
+  padding: 10px 12px;
   background: transparent;
 }
 
 /* 7. Museum-Grade Shareable Presentation Mode (纯净截图) */
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-presentation.is-presentation {
   background:
-    radial-gradient(60rem 40rem at 12% 0%, rgba(245, 158, 11, 0.16), transparent 58%),
-    radial-gradient(50rem 36rem at 88% 8%, rgba(99, 102, 241, 0.13), transparent 58%),
-    linear-gradient(180deg, #f8f9fc 0%, #eef2f8 100%);
+    radial-gradient(58rem 38rem at 10% 0%, rgba(251, 146, 60, 0.32), transparent 58%),
+    radial-gradient(50rem 36rem at 90% 8%, rgba(99, 102, 241, 0.28), transparent 58%),
+    radial-gradient(46rem 34rem at 50% 100%, rgba(45, 212, 191, 0.22), transparent 62%),
+    linear-gradient(135deg, #eaeef8 0%, #e5ecf7 50%, #ede9f6 100%);
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-presentation.is-presentation > .v3-collection {
-  border-radius: 26px;
+  border-radius: 28px;
   border: 1px solid rgba(255, 255, 255, 0.85);
-  background: rgba(255, 255, 255, 0.72);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 28px 70px -24px rgba(15, 23, 42, 0.18);
-  backdrop-filter: blur(28px) saturate(1.7);
-  -webkit-backdrop-filter: blur(28px) saturate(1.7);
+  background: rgba(255, 255, 255, 0.48);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 28px 70px -24px rgba(15, 23, 42, 0.22);
+  backdrop-filter: blur(32px) saturate(1.85);
+  -webkit-backdrop-filter: blur(32px) saturate(1.85);
 }
 
 .v3-workspace-shell :is(.v3-real-poster-meta, .v3-real-index-row, .v3-real-archive-controls, time) {
@@ -508,7 +807,7 @@
 
 @media (max-width: 800px), (prefers-reduced-transparency: reduce) {
   :root[data-visual-theme="aurora"] :is(.experience-rail, .experience-topbar, .archive-command),
-  .v3-workspace-shell:not([data-v3-surface="editorial"]) :is(.v3-global-toolbar, .v3-real-archive-controls) {
+  .v3-workspace-shell:not([data-v3-surface="editorial"]) :is(.v3-global-toolbar, .v3-real-archive-controls, .v3-collection) {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
