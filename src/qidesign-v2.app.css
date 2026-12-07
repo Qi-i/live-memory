@@ -1,6 +1,12 @@
 /*
- * QiDesign v2 — Live Memory Edge-to-Edge Archive & Adaptive Poster Glass Stylesheet
- * Preserves full-bleed poster showcase, venue map, timeline, and poster ambient tinting.
+ * QiDesign v2 — Live Memory Exhibition-Grade Visual & Density Overhaul
+ * Applies to both V3RealWorkspace (.v3-workspace-shell) and classic V2 (.experience-shell).
+ * Focuses on:
+ *  1. Rich gallery ambient canvas + L2 frosted Liquid Glass chrome
+ *  2. Compact multi-row toolbars (reclaiming vertical viewport for posters/tickets)
+ *  3. High-density, poster-tinted Wallet (3-4 cols) & Stubs (3 cols)
+ *  4. Proportional Tour Themes cards (eliminating giant empty voids on 1-show tours)
+ *  5. Museum-grade shareable Presentation Mode (纯净截图)
  */
 
 :root[data-visual-theme="aurora"] {
@@ -12,6 +18,7 @@
   --lm-amber: #fbbf24;
 }
 
+/* ---------- Classic V2 compatibility ---------- */
 :root[data-visual-theme="aurora"] .experience-shell {
   min-height: 100dvh;
   background-color: var(--qd-canvas);
@@ -37,51 +44,471 @@
   box-shadow: inset 0 1px 0 var(--qd-rim-specular);
 }
 
-:root[data-visual-theme="aurora"] .archive-highlight-card {
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--poster-ambient, var(--lm-amber)) 14%, transparent);
-}
-
-:root[data-visual-theme="aurora"] .archive-poster-card {
-  position: relative;
-  isolation: isolate;
-  border: 1px solid var(--qd-rim-subtle);
-  border-radius: var(--qd-radius-sm);
-  background: var(--experience-surface-solid, var(--qd-canvas-elevated));
-  box-shadow: inset 0 1px 0 var(--qd-rim-specular), var(--qd-shadow-l1);
-}
-
-:root[data-visual-theme="aurora"] :is(
-  .record-detail-v2,
-  .record-editor-v2,
-  .import-drawer-v2,
-  .keepsake-dialog,
-  .sync-conflict-dialog
-) {
-  border: 1px solid var(--qd-rim-subtle);
-  border-radius: var(--qd-radius-xl);
-  background: var(--experience-surface-solid, var(--qd-canvas-elevated));
-  box-shadow: inset 0 1px 0 var(--qd-rim-specular), var(--qd-shadow-l3);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-
 :root[data-visual-theme="aurora"] :is(time, .qd-tabular, .experience-metrics, .archive-masthead-stats, .statistics-metrics strong, .price-metrics strong) {
   font-variant-numeric: tabular-nums;
 }
 
-/* The real V3 workspace has its own appearance and layout contracts. Only
- * shared chrome geometry and numeric alignment are adapted here; no poster
- * crop, map dimensions, scroll ownership or editor sizing are changed. */
-.v3-workspace-shell:not([data-v3-surface="editorial"]) :is(.v3-global-toolbar, .v3-sidebar) {
-  border-radius: 14px;
-  box-shadow: 0 3px 12px rgba(38,37,34,.06);
+/* ==========================================================================
+ * V3 REAL WORKSPACE — EXHIBITION LIQUID GLASS & HIGH-DENSITY OVERHAUL
+ * ========================================================================== */
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) {
+  --v3-ink: #111827;
+  --v3-muted: #526074;
+  --v3-border: rgba(15, 23, 42, 0.09);
+  --v3-card-border: rgba(15, 23, 42, 0.085);
+  --v3-panel: rgba(255, 255, 255, 0.72);
+  --v3-strong-panel: rgba(255, 255, 255, 0.80);
+  --v3-card-bg: rgba(255, 255, 255, 0.78);
+  --v3-control-bg: rgba(255, 255, 255, 0.86);
+  --v3-accent: #c2650a;
+  --v3-accent-tint: rgba(217, 119, 6, 0.11);
+  --v3-radius: 18px;
+  --v3-control-radius: 10px;
+  --v3-glass-rim: rgba(255, 255, 255, 0.88);
+  --v3-shadow-soft: 0 10px 30px -12px rgba(15, 23, 42, 0.11), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --v3-shadow-hover: 0 20px 44px -16px rgba(15, 23, 42, 0.20), 0 2px 6px rgba(15, 23, 42, 0.06);
+  background-color: #eef1f7;
+  background-image:
+    radial-gradient(64rem 42rem at 8% -10%, rgba(245, 158, 11, 0.14), transparent 60%),
+    radial-gradient(54rem 38rem at 92% 2%, rgba(99, 102, 241, 0.11), transparent 58%),
+    radial-gradient(46rem 34rem at 52% 104%, rgba(20, 184, 166, 0.08), transparent 62%);
+  font-variant-numeric: tabular-nums;
 }
+
+/* 1. Compact L2 Liquid Glass Topbar & Unified Command Dock */
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-global-toolbar {
+  min-height: 50px;
+  padding: 6px 14px;
+  border-radius: 18px;
+  border: 1px solid var(--v3-border);
+  background: var(--v3-panel);
+  box-shadow: inset 0 1px 0 var(--v3-glass-rim), var(--v3-shadow-soft);
+  backdrop-filter: blur(26px) saturate(1.75);
+  -webkit-backdrop-filter: blur(26px) saturate(1.75);
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-top-navigation .v3-sidebar-navigation {
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.045);
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-top-navigation .v3-sidebar-navigation button {
+  min-height: 32px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  transition: background-color 180ms ease, color 180ms ease, box-shadow 180ms ease;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-top-navigation .v3-sidebar-navigation button[aria-current="page"] {
+  background: #ffffff;
+  color: var(--v3-accent);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-topbar-actions button,
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-more-tools > summary {
+  min-height: 34px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  transition: transform 160ms ease, background-color 160ms ease, border-color 160ms ease;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-topbar-actions button.v3-real-action-primary {
+  background: linear-gradient(135deg, #d97706, #b45309);
+  border-color: transparent;
+  box-shadow: 0 6px 16px -6px rgba(180, 83, 9, 0.55);
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-topbar-actions button.v3-real-action-primary:not(:disabled):hover {
+  background: linear-gradient(135deg, #b45309, #92400e);
+  transform: translateY(-1px);
+}
+
+/* Sleek compressed archive control dock (reclaims ~70px vertical height) */
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-archive-controls {
+  padding: 7px 12px;
+  gap: 6px;
+  border-radius: 16px;
+  border: 1px solid var(--v3-border);
+  background: var(--v3-strong-panel);
+  box-shadow: inset 0 1px 0 var(--v3-glass-rim), var(--v3-shadow-soft);
+  backdrop-filter: blur(22px) saturate(1.65);
+  -webkit-backdrop-filter: blur(22px) saturate(1.65);
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-action-toolbar {
+  background: transparent;
+  gap: 6px;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-action-toolbar input {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-action-toolbar button {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-action-toolbar button[aria-pressed="true"] {
+  background: linear-gradient(135deg, rgba(217, 119, 6, 0.16), rgba(245, 158, 11, 0.10));
+  border-color: rgba(217, 119, 6, 0.42);
+  color: #9a3412;
+  font-weight: 650;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-refine-bar {
+  padding-top: 5px;
+  gap: 6px 10px;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-refine-bar select,
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-refine-bar button {
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+/* 2. Collection Container & Compact Presentation Bar */
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-presentation {
+  gap: 6px;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-presentation-tools {
+  padding: 0 4px;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-presentation-tools button {
+  min-height: 30px;
+  padding: 4px 12px;
+  background: var(--v3-panel);
+  box-shadow: inset 0 1px 0 var(--v3-glass-rim), 0 4px 12px rgba(15, 23, 42, 0.06);
+  backdrop-filter: blur(16px);
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection {
+  padding: 16px 18px;
+  gap: 14px;
+  border-radius: 20px;
+  border: 1px solid var(--v3-border);
+  background: rgba(255, 255, 255, 0.66);
+  box-shadow: inset 0 1px 0 var(--v3-glass-rim), var(--v3-shadow-soft);
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection > header > h2 {
+  font-size: clamp(18px, 1.7vw, 22px);
+  font-weight: 750;
+  letter-spacing: -0.025em;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection > header > p {
+  font-size: 12.5px;
+  color: var(--v3-muted);
+}
+
+/* 3. High-Density Poster-Tinted Wallet (3-4 cards/row on desktop, zero empty void) */
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 12px;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet {
+  grid-template-columns: minmax(94px, 31%) minmax(0, 1fr);
+  gap: 12px;
+  padding: 11px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--ticket-a, #d97706) 22%, rgba(15, 23, 42, 0.09));
+  border-left: 4px solid color-mix(in srgb, var(--ticket-a, #d97706) 72%, #b45309);
+  background:
+    radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--ticket-a, #d97706) 16%, transparent), transparent 62%),
+    radial-gradient(90% 80% at 100% 100%, color-mix(in srgb, var(--ticket-b, #6366f1) 12%, transparent), transparent 65%),
+    rgba(255, 255, 255, 0.84);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 8px 24px -12px color-mix(in srgb, var(--ticket-a, #0f172a) 28%, rgba(15, 23, 42, 0.14));
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease, border-color 200ms ease;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--ticket-a, #d97706) 44%, rgba(15, 23, 42, 0.14));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 18px 36px -14px color-mix(in srgb, var(--ticket-a, #0f172a) 38%, rgba(15, 23, 42, 0.22));
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet-cover .v3-collection-artwork {
+  border-radius: 10px;
+  box-shadow: 0 8px 20px -8px rgba(15, 23, 42, 0.28);
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet-info {
+  gap: 5px;
+  align-content: start;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet-info > span {
+  display: inline-flex;
+  width: fit-content;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: color-mix(in srgb, var(--ticket-a, #b45309) 75%, #111827);
+  background: color-mix(in srgb, var(--ticket-a, #d97706) 14%, rgba(255, 255, 255, 0.85));
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet-info > h3 {
+  font-size: 15px;
+  font-weight: 720;
+  line-height: 1.32;
+  color: var(--v3-ink);
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet-info > p,
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet-info > div:not(.v3-collection-actions) {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet-price {
+  display: inline-flex;
+  width: fit-content;
+  margin-top: 2px;
+  padding: 2px 8px;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.055);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet .v3-collection-actions {
+  margin-top: auto;
+  padding-top: 6px;
+  gap: 5px;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-wallet .v3-collection-actions > button {
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 620;
+}
+
+/* 4. High-Density Ticket Stubs (3 cols on desktop) */
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stubs {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 370px), 1fr));
+  gap: 12px;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stub {
+  border-radius: 15px;
+  box-shadow: 0 10px 26px -12px rgba(15, 23, 42, 0.16);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stub:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 18px 36px -14px rgba(15, 23, 42, 0.22);
+}
+
+/* 5. Proportional Tour Themes (fixes huge empty right void & 1-poster card bloat) */
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-collection {
+  gap: 14px;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--v3-border);
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-topbar > header {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-topbar > header h2 {
+  margin: 0;
+  font-size: clamp(18px, 1.7vw, 22px);
+  font-weight: 750;
+  letter-spacing: -0.025em;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-topbar > header p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--v3-muted);
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-filters .v3-collection-local-filter {
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-artist {
+  gap: 10px;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-artist-heading {
+  padding: 2px 2px 0;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-artist-heading h3 {
+  font-size: 19px;
+  font-weight: 760;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: stretch;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-grid > article {
+  flex: 1 1 auto;
+  width: fit-content;
+  min-width: min(100%, 250px);
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 13px 14px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--tour-accent, #d97706) 22%, rgba(15, 23, 42, 0.09));
+  background:
+    radial-gradient(110% 80% at 0% 0%, color-mix(in srgb, var(--tour-accent, #d97706) 13%, transparent), transparent 64%),
+    rgba(255, 255, 255, 0.84);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), var(--v3-shadow-soft);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-grid > article:hover {
+  transform: translateY(-2px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), var(--v3-shadow-hover);
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-heading h4 {
+  font-size: 16px;
+  font-weight: 740;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-heading button,
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-artist-heading button {
+  min-height: 31px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-poster-strip {
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 0 6px;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-poster-strip > button {
+  flex: 0 0 clamp(104px, 10vw, 138px);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-poster-strip > button:hover {
+  transform: translateY(-3px);
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-poster-strip .v3-collection-artwork {
+  border-radius: 10px;
+  box-shadow: 0 8px 18px -8px rgba(15, 23, 42, 0.28);
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-footer-tools {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--v3-border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-footer-tools .v3-tour-corrections {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* 6. Poster Wall & Showcase Elevation */
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-poster-card {
+  border-radius: 15px;
+  border: 1px solid var(--v3-border);
+  background: rgba(255, 255, 255, 0.84);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 8px 22px -12px rgba(15, 23, 42, 0.16);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease, border-color 200ms ease;
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-poster-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(217, 119, 6, 0.38);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), var(--v3-shadow-hover);
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-poster-meta {
+  min-height: 64px;
+  padding: 9px 11px;
+  background: transparent;
+}
+
+/* 7. Museum-Grade Shareable Presentation Mode (纯净截图) */
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-presentation.is-presentation {
+  background:
+    radial-gradient(60rem 40rem at 12% 0%, rgba(245, 158, 11, 0.16), transparent 58%),
+    radial-gradient(50rem 36rem at 88% 8%, rgba(99, 102, 241, 0.13), transparent 58%),
+    linear-gradient(180deg, #f8f9fc 0%, #eef2f8 100%);
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-presentation.is-presentation > .v3-collection {
+  border-radius: 26px;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 28px 70px -24px rgba(15, 23, 42, 0.18);
+  backdrop-filter: blur(28px) saturate(1.7);
+  -webkit-backdrop-filter: blur(28px) saturate(1.7);
+}
+
 .v3-workspace-shell :is(.v3-real-poster-meta, .v3-real-index-row, .v3-real-archive-controls, time) {
   font-variant-numeric: tabular-nums;
 }
+
 @media (max-width: 800px), (prefers-reduced-transparency: reduce) {
-  :root[data-visual-theme="aurora"] :is(.experience-rail, .experience-topbar, .archive-command) {
-    background: var(--experience-surface-solid, var(--qd-canvas-elevated));
+  :root[data-visual-theme="aurora"] :is(.experience-rail, .experience-topbar, .archive-command),
+  .v3-workspace-shell:not([data-v3-surface="editorial"]) :is(.v3-global-toolbar, .v3-real-archive-controls) {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
