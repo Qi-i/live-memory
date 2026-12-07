@@ -1231,17 +1231,9 @@ function buildCityModel(records: EventRecord[], area: Rect, spec: CanvasSpec) {
 }
 
 function shareCityFingerprint(records: EventRecord[]) {
-  const cities = new Map<string, string>();
-  for (const record of records) {
-    const label = record.city.trim();
-    if (!label) continue;
-    const key = label.replace(/市$/u, "").trim().toLowerCase();
-    const current = cities.get(key);
-    if (!current || record.date.localeCompare(current) < 0) cities.set(key, record.date);
-  }
-  return Array.from(cities.entries())
+  return Array.from(collectShareCities(records).entries())
     .sort(([a], [b]) => a.localeCompare(b, "zh-CN"))
-    .map(([city, date]) => `${city}:${date}`)
+    .map(([key, city]) => `${key}:${city.label}:${city.date}:${city.position?.join(",") ?? ""}`)
     .join("|");
 }
 
@@ -1261,7 +1253,7 @@ function ShareAmapMap({
   const hostRef = useRef<HTMLDivElement | null>(null);
   const recordsRef = useRef(records);
   recordsRef.current = records;
-  const [state, setState] = useState<"idle" | "loading" | "ready" | "empty" | "error">("idle");
+  const [state, setState] = useState<"idle" | "loading" | "ready" | "empty" | "geocode-error" | "error">("idle");
   const [resolvedCount, setResolvedCount] = useState(0);
   const cityFingerprint = useMemo(() => shareCityFingerprint(records), [records]);
   const viewportFingerprint = `${Math.round(rect.width)}x${Math.round(rect.height)}`;
@@ -1277,6 +1269,7 @@ function ShareAmapMap({
     let disposed = false;
     let map: ReturnType<typeof createAmapInstance> | null = null;
     setState("loading");
+    setResolvedCount(0);
 
     void loadAmap({ key: mapSettings.amapKey, securityCode: mapSettings.amapSecurityCode })
       .then(async (AMap) => {
@@ -1298,7 +1291,7 @@ function ShareAmapMap({
         }
         if (markers.length) map.add?.(markers);
         setResolvedCount(points.length);
-        setState(points.length ? "ready" : "empty");
+        setState(points.length ? "ready" : collectShareCities(recordsRef.current).size ? "geocode-error" : "empty");
       })
       .catch(() => {
         if (!disposed) setState("error");
@@ -1323,6 +1316,7 @@ function ShareAmapMap({
       {!configured ? <div className="share-amap-state"><b>需要高德地图</b><span>这里直接复用个人内容中已保存的高德 Web JS API Key。</span><button type="button" onClick={onOpenMapSettings}>去配置高德地图</button></div> : null}
       {configured && state === "loading" ? <div className="share-amap-state"><b>正在匹配城市…</b><span>地图保持固定全国视野，仅由高德匹配演出城市位置。</span></div> : null}
       {configured && state === "empty" ? <div className="share-amap-state"><b>暂无可定位城市</b><span>请先为演出记录补充城市名称。</span></div> : null}
+      {configured && state === "geocode-error" ? <div className="share-amap-state"><b>高德城市解析失败（请检查安全密钥/配额）</b></div> : null}
       {configured && state === "error" ? <div className="share-amap-state"><b>高德地图加载失败</b><span>请检查 Key、安全密钥与域名白名单。</span></div> : null}
     </section>
   );
@@ -1375,30 +1369,57 @@ function createAmapInstance(AMap: AMapNamespace, host: HTMLElement) {
 
 const shareCityPositionCache = new Map<string, [number, number]>();
 
-async function resolveShareMapPoints(AMap: AMapNamespace, records: EventRecord[]): Promise<ShareMapPoint[]> {
-  const cities = new Map<string, { label: string; date: string }>();
+function collectShareCities(records: EventRecord[]) {
+  const cities = new Map<string, { label: string; date: string; position?: [number, number]; coordinateDate?: string }>();
   for (const record of records) {
     const label = record.city.trim();
     if (!label) continue;
     const key = label.replace(/市$/u, "").trim().toLowerCase();
     const current = cities.get(key);
-    if (!current || record.date.localeCompare(current.date) < 0) cities.set(key, { label, date: record.date });
+    const city = current ?? { label, date: record.date };
+    if (record.date.localeCompare(city.date) < 0) {
+      city.label = label;
+      city.date = record.date;
+    }
+    const coordinates = record.coordinates;
+    if (coordinates && Number.isFinite(coordinates.lng) && Number.isFinite(coordinates.lat) &&
+        Math.abs(coordinates.lng) <= 180 && Math.abs(coordinates.lat) <= 90 &&
+        (!city.coordinateDate || record.date.localeCompare(city.coordinateDate) < 0)) {
+      city.position = [coordinates.lng, coordinates.lat];
+      city.coordinateDate = record.date;
+    }
+    cities.set(key, city);
   }
-  if (!cities.size) return [];
+  return cities;
+}
+
+async function resolveShareMapPoints(AMap: AMapNamespace, records: EventRecord[]): Promise<ShareMapPoint[]> {
+  const cities = collectShareCities(records);
+  const points: ShareMapPoint[] = [];
+  const pending = Array.from(cities.entries()).filter(([key, city]) => {
+    const position = city.position ?? shareCityPositionCache.get(key);
+    if (!position) return true;
+    points.push({ position, title: city.label, date: city.date });
+    return false;
+  });
+  if (!pending.length) return points;
 
   if (!AMap.Geocoder && AMap.plugin) {
     await new Promise<void>((resolve) => AMap.plugin?.("AMap.Geocoder", resolve));
   }
-  if (!AMap.Geocoder) return [];
+  if (!AMap.Geocoder) return points;
   const geocoder = new AMap.Geocoder({ city: "全国" });
 
-  const points = await Promise.all(Array.from(cities.entries()).map(async ([key, city]) => {
-    const cached = shareCityPositionCache.get(key);
-    const position = cached || await geocodeAmapPlace(geocoder, city.label);
-    if (position && !cached) shareCityPositionCache.set(key, position);
-    return position ? { position, title: city.label, date: city.date } satisfies ShareMapPoint : null;
-  }));
-  return points.filter((point): point is ShareMapPoint => Boolean(point));
+  for (let index = 0; index < pending.length; index += 2) {
+    const batch = await Promise.all(pending.slice(index, index + 2).map(async ([key, city]) => {
+      let position = await geocodeAmapPlace(geocoder, city.label);
+      if (!position && !city.label.endsWith("市")) position = await geocodeAmapPlace(geocoder, `${city.label}市`);
+      if (position) shareCityPositionCache.set(key, position);
+      return position ? { position, title: city.label, date: city.date } satisfies ShareMapPoint : null;
+    }));
+    points.push(...batch.filter((point): point is ShareMapPoint => Boolean(point)));
+  }
+  return points;
 }
 
 function geocodeAmapPlace(
@@ -1407,7 +1428,7 @@ function geocodeAmapPlace(
 ): Promise<[number, number] | null> {
   return new Promise((resolve) => {
     geocoder.getLocation(query, (status, result) => {
-      if (status !== "complete" || result.info !== "OK") {
+      if (status !== "complete" || result?.info !== "OK") {
         resolve(null);
         return;
       }

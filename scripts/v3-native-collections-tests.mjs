@@ -76,7 +76,7 @@ assert.match(viewCSS,/\.v3-collection-calendar\{overflow-x:auto\}/,
   "Mobile calendar must scroll instead of collapsing labels");
 assert.match(viewCSS,/\.v3-collection-cost-list>button strong\{grid-column:1;grid-row:1;/,
   "Mobile cost records keep titles and values readable");
-assert.match(shareCSS,/\.share-studio-stage.is-v3 \.share-preview-area\{[\s\S]*?order:0;/,
+assert.match(shareCSS,/\.share-studio-stage\.is-v3 \.share-preview-area\s*\{[^}]*?order:\s*0;/,
   "Mobile sharing must present the live artwork before the long control panel");
 assert.match(share,/setFormat\("adaptive-portrait"\)/,
   "Poster wall presets must offer a portrait-oriented, readable default");
