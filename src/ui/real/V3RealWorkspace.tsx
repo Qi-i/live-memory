@@ -652,24 +652,54 @@ export function V3RealWorkspace() {
     };
     setExportBusy(true);
     try{
-      const {buildVerifiedPortableBackup}=await import("../../core/application/portableMediaBackup");
-      const {downloadBlob}=await import("../../media");
-      const bundle=await buildVerifiedPortableBackup(scope,assertScope);
+      const {createPortableBackup,verifyPortableBackupDocument}=
+        await import("../../core/application/portableMediaBackup");
+      const {readAsDataUrl,downloadBlob}=await import("../../media");
+      const {stableSerialize}=await import("../../core/sync/revision");
       assertScope();
-      downloadBlob(bundle.json,bundle.filename,"application/json");
-      setNotice(`已导出完整原图备份：${bundle.records} 条记录、${bundle.assets} 份已核验原图（${bundle.bytes} 字节）。`);
+      const original=await listRecords();
+      assertScope();
+      if(!original.length)throw Error("V3_BACKUP_EMPTY_LOCAL_ARCHIVE");
+      const archive=await createPortableBackup(original,{
+        assertScope,
+        async load(asset){
+          assertScope();
+          const src=await resolveMediaSource(asset,true);
+          assertScope();
+          if(!src)throw Error("V3_BACKUP_MEDIA_UNAVAILABLE");
+          const response=await fetch(src,{mode:"cors",credentials:"omit"});
+          assertScope();
+          if(!response.ok||response.type==="opaque")
+            throw Error("V3_BACKUP_MEDIA_UNAVAILABLE");
+          return response.blob();
+        },
+        encode:readAsDataUrl,
+      });
+      assertScope();
+      const proof=await verifyPortableBackupDocument(archive);
+      assertScope();
+      const live=await listRecords();
+      const baseline=new Map(original.map(row=>[row.id,stableSerialize(row)]));
+      if(live.length!==original.length||baseline.size!==original.length||
+        live.some(row=>baseline.get(row.id)!==stableSerialize(row)))
+        throw Error("V3_BACKUP_LOCAL_CHANGED");
+      assertScope();
+      downloadBlob(JSON.stringify(archive),
+        "live-memory-v3-local-"+new Date().toISOString().slice(0,10)+".json",
+        "application/json");
+      setNotice(`已请求下载本机可恢复备份：${proof.records} 条记录、${proof.assets} 个原图文件，原图总计 ${proof.totalBytes} 字节。请独立保存并用恢复入口验证；此文件不包含其他设备的云端独有记录。`);
     }catch(error){
-      setNotice("完整原图备份未完成，未覆盖任何文件。"+
-        (error instanceof Error?" "+error.message:""));
+      setNotice("未生成完整本机备份：原图字节缺失、文件超限或导出期间记录变化。未更改任何数据。"+
+        (error instanceof Error?error.message:""));
     }finally{setExportBusy(false);}
   };
 
   const exportAndroidConcertReminders=async()=>{
+    if(!canEdit||snapshot.busy||syncBusy)return;
     const scope=currentStorageScope();
-    if(!canEdit||!scope||scope!==actualScope)return;
     try{
-      const {stableSerialize}=await import("../../core/sync/revision");
       const {downloadBlob}=await import("../../media");
+      const {stableSerialize}=await import("../../core/sync/revision");
       const originals=await listRecords();
       if(scope!==currentStorageScope())throw Error("REMINDER_EXPORT_ACCOUNT_CHANGED");
       if(!originals.length){setNotice("当前设备没有演出记录可供导出。");return;}
