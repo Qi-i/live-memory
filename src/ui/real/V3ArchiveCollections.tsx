@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useState,type CSSProperties} from "react";
-import {CalendarDays,MapPin,Music2,Ticket,ArrowUpRight} from "lucide-react";
+import {CalendarDays,MapPin,Music2,Ticket,ArrowUpRight,Pencil,Share2} from "lucide-react";
 import type {EventRecord} from "../../domain";
 import {categoryLabels,primaryMedia,statusLabels,effectiveStatus} from "../../domain";
 import {useCachedMediaSrc} from "../../mediaCache";
@@ -25,14 +25,20 @@ interface Props {
 function Artwork({record,frameRatio=2/3,natural=false}:{
   record:EventRecord;frameRatio?:number;natural?:boolean;
 }){
-  // Match the V3 archive and share privacy rule: ticket and seat-map photos
-  // are never fallback artwork for a public-looking poster card.
   const asset=primaryMedia(record, ["poster"]);
   const src=useCachedMediaSrc(asset);
   const [ratio,setRatio]=useState<number|null>(null);
   const actual=ratio||(asset?.width&&asset.height?asset.width/asset.height:frameRatio);
   return <AdaptivePoster src={src} alt={record.title+"海报"}
     frameRatio={natural?Math.max(.48,Math.min(.92,actual)):frameRatio} onNaturalRatio={natural?setRatio:undefined} className="v3-collection-artwork"/>;
+}
+function FullBleedCover({record}:{record:EventRecord}){
+  const asset=primaryMedia(record, ["poster"]);
+  const src=useCachedMediaSrc(asset);
+  return <div className="v3-fullbleed-poster">
+    {src?<img src={src} alt={record.title+"海报"} loading="lazy" decoding="async"/>
+      :<span className="v3-fullbleed-fallback">{record.title.slice(0,4)}</span>}
+  </div>;
 }
 function StubBackdrop({record}:{record:EventRecord}){
   const asset=primaryMedia(record, ["poster"]);
@@ -46,29 +52,30 @@ function Meta({record}:{record:EventRecord}){
     {record.date||"日期待补"} · {record.city||"城市待补"} · {statusLabels[effectiveStatus(record)]}
   </span>;
 }
+/** Floating glass icon actions: zero layout height, never competes with posters. */
 function Actions({record,onOpen,onEdit,onShare}:Props&{record:EventRecord}){
-  return <div className="v3-collection-actions">
-    <button type="button" onClick={()=>onOpen(record.id)}>详情</button>
-    {onEdit&&<button type="button" onClick={()=>onEdit(record)}>编辑</button>}
-    <button type="button" onClick={()=>onShare(record)}>分享</button>
+  return <div className="v3-collection-actions v3-floating-actions" onClick={e=>e.stopPropagation()}>
+    {onEdit&&<button type="button" title="编辑" aria-label={"编辑 "+record.title} onClick={()=>onEdit(record)}><Pencil size={14}/></button>}
+    <button type="button" title="分享" aria-label={"分享 "+record.title} onClick={()=>onShare(record)}><Share2 size={14}/></button>
+    <button type="button" className="v3-action-sr" onClick={()=>onOpen(record.id)}>详情</button>
   </div>;
 }
 function Showcase({records,onOpen,onEdit,onShare}:Omit<Props,"mode">){
   return <section className="v3-collection v3-collection-showcase" aria-label="画报视图">
     <header><span>THE LIVE EDITION</span><h2>现场画报</h2>
-      <p>以海报构成你的现场收藏；每张都可以打开、编辑和分享。</p></header>
+      <p>点击海报查看详情，悬停快捷编辑或分享。</p></header>
     <div className="v3-collection-showcase-grid">
-      {records.map(record=><article key={record.id}>
+      {records.map(record=><article key={record.id} className="v3-interactive-card" onClick={()=>onOpen(record.id)}>
+        <Actions record={record} onOpen={onOpen} onEdit={onEdit} onShare={onShare} records={records} mode="画报"/>
         <button type="button" className="v3-collection-showcase-image"
-          aria-label={"查看 "+record.title} onClick={()=>onOpen(record.id)}>
+          aria-label={"查看 "+record.title} onClick={e=>{e.stopPropagation();onOpen(record.id);}}>
           <Artwork record={record} natural/>
         </button>
         <div className="v3-collection-showcase-caption">
           <strong>{record.title}</strong>
           {record.artists.length>0&&<span className="v3-collection-artists">{record.artists.join(" · ")}</span>}
           <Meta record={record}/>
-          {record.venue&&<span className="v3-collection-venue"><MapPin size={13}/>{record.venue}</span>}
-          <Actions record={record} onOpen={onOpen} onEdit={onEdit} onShare={onShare} records={records} mode="画报"/>
+          {record.venue&&<span className="v3-collection-venue"><MapPin size={12}/>{record.venue}</span>}
         </div>
       </article>)}
     </div>
@@ -77,22 +84,27 @@ function Showcase({records,onOpen,onEdit,onShare}:Omit<Props,"mode">){
 function Wallet({records,onOpen,onEdit,onShare}:Omit<Props,"mode">){
   return <section className="v3-collection" aria-label="票夹视图">
     <header><span>YOUR LIVE WALLET</span><h2>我的演出票夹</h2>
-      <p>海报、场馆、演出日期与票务信息集中查看。</p></header>
+      <p>点击卡片查看完整档案，悬停右上角快捷编辑或分享。</p></header>
     <div className="v3-collection-wallet-grid">
-      {records.map(record=><article className="v3-collection-wallet" key={record.id}
+      {records.map(record=><article className="v3-collection-wallet v3-interactive-card" key={record.id}
+        onClick={()=>onOpen(record.id)}
         style={{"--ticket-a":record.colors[0],"--ticket-b":record.colors[1]} as CSSProperties}>
         <StubBackdrop record={record}/>
-        <div className="v3-collection-wallet-cover"><Artwork record={record}/></div>
+        <Actions record={record} onOpen={onOpen} onEdit={onEdit} onShare={onShare} records={records} mode="票夹"/>
+        <div className="v3-collection-wallet-cover"><FullBleedCover record={record}/></div>
         <div className="v3-collection-wallet-info">
-          <span>{categoryLabels[record.category]} · {statusLabels[effectiveStatus(record)]}</span>
+          <span className="v3-card-badge">{categoryLabels[record.category]} · {statusLabels[effectiveStatus(record)]}</span>
           <h3>{record.title}</h3>
-          <p>{record.artists.join(" · ")||"艺人待补"}</p>
-          <div><CalendarDays size={14}/>{record.date||"日期待补"}</div>
-          <div><MapPin size={14}/>{record.venue||record.city||"场馆待补"}</div>
-          {record.seat&&<div><Ticket size={14}/>{record.seat}</div>}
-          {typeof record.price==="number"&&record.price>=0&&
-            <div className="v3-collection-wallet-price">票价 ¥{record.price.toLocaleString("zh-CN")}</div>}
-          <Actions record={record} onOpen={onOpen} onEdit={onEdit} onShare={onShare} records={records} mode="票夹"/>
+          <p className="v3-card-artist">{record.artists.join(" · ")||"艺人待补"}</p>
+          <div className="v3-card-meta-stack">
+            <div><CalendarDays size={13}/><span>{record.date||"日期待补"}</span></div>
+            <div><MapPin size={13}/><span>{record.venue||record.city||"场馆待补"}</span></div>
+          </div>
+          <div className="v3-card-foot-bar">
+            <span className="v3-card-seat">{record.seat||"未记座位"}</span>
+            {typeof record.price==="number"&&record.price>=0&&
+              <strong className="v3-collection-wallet-price">¥{record.price.toLocaleString("zh-CN")}</strong>}
+          </div>
         </div>
       </article>)}
     </div>
@@ -101,22 +113,28 @@ function Wallet({records,onOpen,onEdit,onShare}:Omit<Props,"mode">){
 function Stubs({records,onOpen,onEdit,onShare}:Omit<Props,"mode">){
   return <section className="v3-collection" aria-label="票根视图">
     <header><span>THE TICKET COLLECTION</span><h2>纪念票根</h2>
-      <p>每张票根沿用原记录的主色、海报、场馆和座位信息。</p></header>
+      <p>点击票根查看完整档案，悬停右上角快捷编辑或分享。</p></header>
     <div className="v3-collection-stubs">
-      {records.map(record=><article key={record.id} className="v3-collection-stub"
+      {records.map(record=><article key={record.id} className="v3-collection-stub v3-interactive-card"
+        onClick={()=>onOpen(record.id)}
         style={{"--ticket-a":record.colors[0],"--ticket-b":record.colors[1]} as CSSProperties}>
         <StubBackdrop record={record}/>
-        <div className="v3-collection-stub-cover"><Artwork record={record}/></div>
+        <Actions record={record} onOpen={onOpen} onEdit={onEdit} onShare={onShare} records={records} mode="票根"/>
+        <div className="v3-collection-stub-cover"><FullBleedCover record={record}/></div>
         <div className="v3-collection-stub-main">
-          <span>{categoryLabels[record.category]} · {statusLabels[effectiveStatus(record)]}</span>
-          <h3>{record.title}</h3><p>{record.artists.join(" · ")||"艺人待补"}</p>
-          <dl><div><dt>日期</dt><dd>{[record.date,record.time].filter(Boolean).join(" · ")||"待补"}</dd></div>
+          <span className="v3-card-badge">{categoryLabels[record.category]} · {statusLabels[effectiveStatus(record)]}</span>
+          <h3>{record.title}</h3>
+          <p className="v3-card-artist">{record.artists.join(" · ")||"艺人待补"}</p>
+          <dl>
+            <div><dt>日期</dt><dd>{[record.date,record.time].filter(Boolean).join(" ")||"待补"}</dd></div>
             <div><dt>场馆</dt><dd>{[record.city,record.venue].filter(Boolean).join(" · ")||"待补"}</dd></div>
-            <div><dt>座位</dt><dd>{record.seat||"未记录"}</dd></div>
-            <div><dt>票价</dt><dd>{typeof record.price==="number"?"¥"+record.price.toLocaleString("zh-CN"):"未记录"}</dd></div></dl>
-          <Actions record={record} onOpen={onOpen} onEdit={onEdit} onShare={onShare} records={records} mode="票根"/>
+          </dl>
+          <div className="v3-card-foot-bar">
+            <span className="v3-card-seat"><Ticket size={12}/>{record.seat||"未记录座位"}</span>
+            <strong className="v3-stub-price">{typeof record.price==="number"?"¥"+record.price.toLocaleString("zh-CN"):"—"}</strong>
+          </div>
         </div>
-        <span className="v3-collection-stub-number" aria-hidden="true">LIVE MEMORY · {record.date.slice(0,4)}</span>
+        <span className="v3-collection-stub-number" aria-hidden="true">LIVE · {record.date.slice(0,4)||"----"}</span>
       </article>)}
     </div>
   </section>;
@@ -251,12 +269,12 @@ function Memories({records,onOpen,onEdit,onShare}:Omit<Props,"mode">){
   return <section className="v3-collection v3-memory-journal" aria-label="回忆视图">
     <header><h2>现场回忆</h2><p>{entries.length} 篇 · 已看演出中的回忆、歌单与收藏</p></header>
     {!entries.length&&<p className="v3-collection-empty">还没有回忆条目。为已看演出添加备注、歌单或收藏，即可在这里回顾。</p>}
-    <div className="v3-memory-journal-grid">{entries.map(record=><article key={record.id}>
-      <button type="button" className="v3-memory-journal-art" onClick={()=>onOpen(record.id)} aria-label={"查看 "+record.title}><Artwork record={record}/></button>
+    <div className="v3-memory-journal-grid">{entries.map(record=><article key={record.id} className="v3-interactive-card" onClick={()=>onOpen(record.id)}>
+      <Actions mode="回忆" records={records} record={record} onOpen={onOpen} onEdit={onEdit} onShare={onShare}/>
+      <button type="button" className="v3-memory-journal-art" onClick={e=>{e.stopPropagation();onOpen(record.id);}} aria-label={"查看 "+record.title}><Artwork record={record}/></button>
       <div><Meta record={record}/><h3>{record.title}</h3><p className="v3-memory-journal-artists">{record.artists.join(" · ")}</p>
         {record.note&&<p className="v3-memory-journal-note">{record.note}</p>}
-        {!!record.setlist.length&&<details><summary>演出歌单 · {record.setlist.length} 首</summary><ol>{record.setlist.map((song,i)=><li key={i}>{song}</li>)}</ol></details>}
-        <Actions mode="回忆" records={records} record={record} onOpen={onOpen} onEdit={onEdit} onShare={onShare}/>
+        {!!record.setlist.length&&<details onClick={e=>e.stopPropagation()}><summary>演出歌单 · {record.setlist.length} 首</summary><ol>{record.setlist.map((song,i)=><li key={i}>{song}</li>)}</ol></details>}
       </div>
     </article>)}</div>
   </section>;
