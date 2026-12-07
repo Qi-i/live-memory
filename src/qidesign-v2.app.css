@@ -2,7 +2,7 @@
  * QiDesign v2 — Live Memory Structural Visual Rebuild
  * Core principles:
  *  1. Artwork is the hero: full-bleed edge-to-edge poster covers, ZERO vertical dead space.
- *  2. Zero button clutter: cards open details on click; edit/share float as subtle glass icon pills on hover.
+ *  2. Unified interaction grammar: right-click context menu + single glass "更多" (•••) pill across ALL views.
  *  3. True Liquid Glass material: translucent frosted layers refracting a luminous ambient mesh backdrop.
  *  4. Compact chrome: reclaim vertical viewport from stacked toolbars and redundant section headers.
  */
@@ -181,7 +181,7 @@
   font-size: 12px;
 }
 
-/* 2. Streamlined Collection Stage (merge redundant top rows so content rises immediately) */
+/* 2. Streamlined Collection Stage */
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-presentation {
   position: relative;
   gap: 0;
@@ -239,7 +239,7 @@
   color: var(--v3-muted);
 }
 
-/* 3. Interactive Cards & Zero-Footprint Floating Hover Actions */
+/* 3. Interactive Cards & Single Frosted Glass "更多" (•••) Trigger */
 .v3-interactive-card {
   position: relative;
   cursor: pointer;
@@ -263,7 +263,6 @@
   right: 10px;
   z-index: 6;
   display: flex;
-  gap: 5px;
   margin: 0;
   padding: 0;
   opacity: 0;
@@ -291,7 +290,8 @@
   }
 }
 
-.v3-collection-actions.v3-floating-actions > button:not(.v3-action-sr) {
+.v3-more-trigger,
+.v3-collection-actions.v3-floating-actions > button.v3-more-trigger {
   display: grid;
   place-items: center;
   width: 30px;
@@ -300,17 +300,117 @@
   padding: 0;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.85);
-  background: rgba(255, 255, 255, 0.82);
+  background: rgba(255, 255, 255, 0.80);
   color: #0f172a;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16);
+  box-shadow: inset 0 1px 0 #ffffff, 0 4px 12px rgba(15, 23, 42, 0.16);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease, transform 160ms ease;
 }
 
-.v3-collection-actions.v3-floating-actions > button:not(.v3-action-sr):hover {
+.v3-more-trigger:hover,
+.v3-collection-actions.v3-floating-actions > button.v3-more-trigger:hover {
   background: #ffffff;
   color: var(--v3-accent);
   border-color: rgba(234, 88, 12, 0.45);
+  transform: scale(1.05);
+}
+
+/* L3 Liquid Glass Floating Context / More Menu */
+.v3-record-context-menu {
+  position: fixed;
+  z-index: 260;
+  display: grid;
+  gap: 3px;
+  width: min(220px, calc(100vw - 20px));
+  padding: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  border-radius: 16px;
+  background: rgba(252, 253, 255, 0.86);
+  color: #0f172a;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 22px 54px -14px rgba(15, 23, 42, 0.28),
+    0 4px 14px rgba(15, 23, 42, 0.08);
+  backdrop-filter: blur(36px) saturate(1.9);
+  -webkit-backdrop-filter: blur(36px) saturate(1.9);
+  animation: v3-glass-menu-in 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes v3-glass-menu-in {
+  from { opacity: 0; transform: scale(0.96) translateY(-4px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.v3-record-context-menu > header {
+  display: grid;
+  gap: 2px;
+  padding: 6px 9px 8px;
+  margin-bottom: 3px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.v3-record-context-menu > header strong {
+  font-size: 12.5px;
+  font-weight: 740;
+  color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v3-record-context-menu > header span {
+  font-size: 11px;
+  color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v3-record-context-menu > button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #1e293b;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 620;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.v3-record-context-menu > button:hover,
+.v3-record-context-menu > button:focus-visible {
+  outline: none;
+  background: rgba(234, 88, 12, 0.11);
+  color: #c2410c;
+}
+
+.v3-record-context-menu > button svg {
+  flex: 0 0 auto;
+  opacity: 0.85;
+}
+
+.v3-record-context-menu > button.is-danger {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 0 0 10px 10px;
+  color: #b91c1c;
+}
+
+.v3-record-context-menu > button.is-danger:hover,
+.v3-record-context-menu > button.is-danger:focus-visible {
+  background: rgba(220, 38, 38, 0.10);
+  color: #991b1b;
 }
 
 /* 4. Full-Bleed Edge-to-Edge Poster Cover (ZERO vertical dead space) */
@@ -461,7 +561,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 5. Sleek Collectible Ticket Stubs (Full-Bleed Left Poster + Compact Height ~178px) */
+/* 5. Sleek Collectible Ticket Stubs (Full-Bleed Left Poster + Compact Height 178px) */
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-stubs {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
@@ -688,27 +788,64 @@
 }
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-tour-footer-tools .v3-tour-corrections { margin-top: 0; padding-top: 0; border-top: 0; }
 
-/* 8. Equal-Height Liquid Glass Poster Wall & Showcase */
+/* 8. Unified Liquid Glass Elevation across Poster Wall, Showcase, Timeline, Index, Stats & Places */
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-poster-grid,
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-summary-grid,
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-places-grid {
   align-items: stretch;
 }
 
+.v3-workspace-shell:not([data-v3-surface="editorial"]) :is(
+  .v3-real-poster-card,
+  .v3-collection-showcase-grid > article,
+  .v3-real-timeline > button,
+  .v3-real-index-row,
+  .v3-real-metrics article,
+  .v3-real-breakdown > div,
+  .v3-collection-places-grid > article,
+  .v3-collection-cost-totals article,
+  .v3-collection-cost-list > button,
+  .v3-collection-summary-grid > article,
+  .v3-memory-journal-grid > article,
+  .v3-itinerary-list > button
+) {
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.80);
+  background: rgba(255, 255, 255, 0.60);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 10px 24px -12px rgba(15, 23, 42, 0.15);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease, border-color 220ms ease;
+}
+
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-poster-card {
   height: 100%;
   display: flex;
   flex-direction: column;
-  border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.80);
-  background: rgba(255, 255, 255, 0.62);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 10px 24px -12px rgba(15, 23, 42, 0.16);
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease, border-color 220ms ease;
 }
 
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-poster-open { display: flex; flex-direction: column; flex: 1; }
-.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-poster-card:hover { transform: translateY(-4px); border-color: rgba(255, 255, 255, 0.98); box-shadow: inset 0 1px 0 #ffffff, var(--v3-shadow-hover); }
+.v3-workspace-shell:not([data-v3-surface="editorial"]) :is(.v3-real-poster-card, .v3-collection-showcase-grid > article, .v3-real-timeline > button, .v3-real-index-row):hover {
+  transform: translateY(-3px);
+  border-color: rgba(255, 255, 255, 0.98);
+  box-shadow: inset 0 1px 0 #ffffff, var(--v3-shadow-hover);
+}
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-poster-meta { flex: 1; min-height: 62px; padding: 9px 11px; background: transparent; }
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-poster-card .v3-real-poster-edit {
+  top: 8px;
+  right: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.80);
+  color: #0f172a;
+  box-shadow: inset 0 1px 0 #ffffff, 0 4px 12px rgba(15, 23, 42, 0.16);
+}
+
+.v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-real-poster-card .v3-real-poster-edit:hover {
+  background: #ffffff;
+  color: var(--v3-accent);
+}
 
 /* 9. Museum-Grade Shareable Presentation Mode (纯净截图) */
 .v3-workspace-shell:not([data-v3-surface="editorial"]) .v3-collection-presentation.is-presentation {
@@ -745,7 +882,7 @@
 
 @media (max-width: 800px), (prefers-reduced-transparency: reduce) {
   :root[data-visual-theme="aurora"] :is(.experience-rail, .experience-topbar, .archive-command),
-  .v3-workspace-shell:not([data-v3-surface="editorial"]) :is(.v3-global-toolbar, .v3-real-archive-controls, .v3-collection) {
+  .v3-workspace-shell:not([data-v3-surface="editorial"]) :is(.v3-global-toolbar, .v3-real-archive-controls, .v3-collection, .v3-record-context-menu) {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }

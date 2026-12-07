@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Pencil, MapPin, CloudAlert, Images, Sparkles, Ticket, Wallet, CalendarDays, List, Clock3, ChartBar, CircleDollarSign, BookOpen, CalendarCheck } from "lucide-react";
+import { Pencil, MapPin, CloudAlert, Images, Sparkles, Ticket, Wallet, CalendarDays, List, Clock3, ChartBar, CircleDollarSign, BookOpen, CalendarCheck, MoreHorizontal, Eye, Share2, Copy, Trash2 } from "lucide-react";
 import { BrandMark } from "../../brand";
 import { useAccess } from "../../access";
 import type { AppSettings, EventRecord, MediaAsset } from "../../domain";
@@ -68,15 +68,15 @@ function backToV2() {
   }
   window.location.assign(url.href);
 }
-function PosterCard({record,onOpen,onEdit,frameRatio,onNaturalRatio}:{
+function PosterCard({record,onOpen,onOpenMenu,frameRatio,onNaturalRatio}:{
   record:EventRecord;
   onOpen:(id:string)=>void;
-  onEdit?: (record:EventRecord)=>void;
+  onOpenMenu:(record:EventRecord,pos:{x:number;y:number})=>void;
   frameRatio:number;
   onNaturalRatio:(id:string,ratio:number)=>void;
 }){
   const src=useCachedMediaSrc(primaryMedia(record));
-  return <article className="v3-real-poster-card" data-record-id={record.id}>
+  return <article className="v3-real-poster-card v3-interactive-card" data-record-id={record.id} data-v3-record-id={record.id}>
     <button className="v3-real-poster-open" type="button" onClick={()=>onOpen(record.id)}
       aria-label={"查看 "+record.title}>
       <AdaptivePoster className="v3-real-poster-image" src={src}
@@ -87,9 +87,10 @@ function PosterCard({record,onOpen,onEdit,frameRatio,onNaturalRatio}:{
         <small>{record.date} · {record.city||"城市待补"}</small>
       </span>
     </button>
-    {onEdit&&<button className="v3-real-poster-edit" type="button"
-      onClick={()=>onEdit(record)} aria-label={"编辑 "+record.title}
-      title={"编辑 "+record.title}><Pencil size={16} aria-hidden="true"/></button>}
+    <button className="v3-real-poster-edit v3-more-trigger" type="button"
+      onClick={e=>{e.stopPropagation();const r=e.currentTarget.getBoundingClientRect();onOpenMenu(record,{x:r.right,y:r.bottom+6});}}
+      aria-label={"更多操作 "+record.title}
+      title="更多操作（或右键卡片）"><MoreHorizontal size={16} aria-hidden="true"/></button>
   </article>;
 }
 function RecordMediaPreview({media,onOpen}:{
@@ -172,14 +173,14 @@ function TimelineArt({record}:{record:EventRecord}){
   const src=useCachedMediaSrc(primaryMedia(record,["poster"]));
   return <AdaptivePoster className="v3-timeline-art" src={src} alt="" frameRatio={2/3}/>;
 }
-function RecordIndexCard({record,onOpen,onEdit,frameRatio}:{
+function RecordIndexCard({record,onOpen,onOpenMenu,frameRatio}:{
   record:EventRecord;
   onOpen:(id:string)=>void;
-  onEdit?: (record:EventRecord)=>void;
+  onOpenMenu:(record:EventRecord,pos:{x:number;y:number})=>void;
   frameRatio:number;
 }){
   const src=useCachedMediaSrc(primaryMedia(record));
-  return <article className="v3-real-index-row" data-record-id={record.id}>
+  return <article className="v3-real-index-row" data-record-id={record.id} data-v3-record-id={record.id}>
     <AdaptivePoster className="v3-real-index-thumb" src={src} alt="" frameRatio={frameRatio}/>
     <button type="button" className="v3-real-index-heading" onClick={()=>onOpen(record.id)}>
       <strong>{record.title}</strong>
@@ -188,8 +189,10 @@ function RecordIndexCard({record,onOpen,onEdit,frameRatio}:{
     <time>{record.date||"日期待补"}</time>
     <span className="v3-real-index-place">{record.city||"城市待补"}</span>
     <div className="v3-real-index-actions">
-      {onEdit&&<button type="button" onClick={()=>onEdit(record)}>编辑</button>}
-      <button type="button" onClick={()=>onOpen(record.id)}>查看</button>
+      <button type="button" className="v3-more-trigger" aria-label={"更多操作 "+record.title} title="更多操作（或右键行）"
+        onClick={e=>{e.stopPropagation();const r=e.currentTarget.getBoundingClientRect();onOpenMenu(record,{x:r.right,y:r.bottom+6});}}>
+        <MoreHorizontal size={16} aria-hidden="true"/>
+      </button>
     </div>
   </article>;
 }
@@ -269,6 +272,7 @@ export function V3RealWorkspace() {
   });
   const [reload,setReload]=useState(0);
   const [selectedId,setSelectedId]=useState<string|null>(null);
+  const [cardMenu,setCardMenu]=useState<{record:EventRecord;x:number;y:number}|null>(null);
   const [sharing,setSharing]=useState(false);
   const [shareRecord,setShareRecord]=useState<EventRecord|null>(null);
   const [shareGroup,setShareGroup]=useState<{scope:string;ids:string[];title:string}|null>(null);
@@ -327,10 +331,6 @@ export function V3RealWorkspace() {
         let readyForRescue=false;
         let needsReload=false;
         if(mode==="v3"){
-          // A freshly installed browser has no V2 IndexedDB. Recover the
-          // already-owned cloud archive automatically; do not require JSON
-          // export/import or a second manual "approve initial download" click.
-          // Never auto-merge when any local history or conflict exists.
           try{
             const local=await listRecords();
             if(!alive||currentStorageScope()!==scope)return;
@@ -367,7 +367,7 @@ export function V3RealWorkspace() {
               try{
                 const audit=await runtime.audit();
                 if(alive&&currentStorageScope()===scope)
-                  setSyncIssue(audit.requiresMigrationReview?`${audit.unresolved} 条档案需要核对版本。`:audit.actions["push-new"]||audit.actions["pull-new"]?"存在尚未同步的档案。":"档案已核对，部分历史原图仍待检查。");
+                  setSyncIssue(reviewMessage(audit));
               }catch{
                 if(alive&&currentStorageScope()===scope)setSyncIssue("暂时无法核对云端档案，请重试同步。");
               }
@@ -377,8 +377,6 @@ export function V3RealWorkspace() {
         if(alive&&currentStorageScope()===scope)
           setCloudMode({scope,mode,error:""});
         if(alive&&readyForRescue&&!needsReload&&!rescueStarted.current.has(scope)){
-          // This process is optional and runs after the archive is available.
-          // It cannot modify the user's original V2 browser history first.
           rescueStarted.current.add(scope);
           void import("../../infrastructure/supabase/rescueHistoricalCdnOriginals")
             .then(module=>module.rescueHistoricalCdnOriginals(
@@ -387,8 +385,6 @@ export function V3RealWorkspace() {
             .then(async result=>{
               if(!alive||currentStorageScope()!==scope)return;
               if(result.recovered>0){
-                // Reconcile cloud CAS versions into the local V3 ledger and
-                // cache the now-private originals before refreshing the views.
                 await runtime.synchronize({v2AutoSyncDisabled:true});
                 if(alive&&currentStorageScope()===scope){
                   setNotice(`已将 ${result.recovered} 项历史海报/座位图原图复制到账号私有存储；${result.remaining} 项仍待回收。`);
@@ -397,10 +393,7 @@ export function V3RealWorkspace() {
               }else if(result.failed>0){
                 setNotice(`已检查历史媒体：${result.failed} 项原图暂无法从原网站获取，原链接和档案保持不变。`);
               }
-            }).catch(()=>{
-              // Never block normal archive browsing because the CDN is down,
-              // or because local edits became concurrent with a cloud CAS.
-            });
+            }).catch(()=>{});
         }
       })().catch(()=>{
         if(alive&&currentStorageScope()===scope)
@@ -414,6 +407,7 @@ export function V3RealWorkspace() {
     let alive=true;
     const scope=currentStorageScope();
     setSelectedId(null);
+    setCardMenu(null);
     setEditing(null);
     setZoomMedia(null);
     setDeleteCandidate(null);
@@ -436,16 +430,13 @@ export function V3RealWorkspace() {
     });
     return ()=>{alive=false;};
   },[access.mode,access.user?.id,validScope,reload]);
-  // A manual refresh must not erase the save confirmation. Only switching
-  // accounts should clear the status notice from the previous identity.
-  useEffect(()=>{setNotice("");setSyncIssue("");setMapEditor(null);setRestorePreview(null);setSharing(false);},[access.mode,access.user?.id]);
+  useEffect(()=>{setNotice("");setSyncIssue("");setMapEditor(null);setRestorePreview(null);setSharing(false);setCardMenu(null);},[access.mode,access.user?.id]);
   const records=snapshot.scope===actualScope?snapshot.records:[];
   const catalogReplySent=useRef("");
   useEffect(()=>{
     const request=readConcertCatalogRequest(window.location.search);
     if(!request||!window.opener||access.mode!=="account"||!validScope||snapshot.busy||snapshot.error||
        snapshot.scope!==actualScope||actualScope!==currentStorageScope()||catalogReplySent.current===request.request)return;
-    // Reply only from a verified account-scoped archive, never device/guest data.
     const message=createConcertCatalogReply(snapshot.records,request.request);
     window.opener.postMessage(JSON.stringify(message),request.target);
     catalogReplySent.current=request.request;
@@ -506,17 +497,63 @@ export function V3RealWorkspace() {
     return ()=>{alive=false;};
   },[firstPosters,featuredOpen]);
   const selected=records.find(row=>row.id===selectedId);
-  // The only permitted V3 write before cloud cutover is to the explicit
-  // standalone local device archive. Authenticated V2 users remain read-only.
   const canEditLocal=validScope && access.mode==="device" && actualScope==="device-local";
   const canEditAccount=validScope && access.mode==="account" &&
     actualScope===cloudMode.scope && cloudMode.mode==="v3";
-  // V2 is still the sole account cloud writer. Its authenticated account may
-  // edit the same *local* scoped draft through the V3 UI. This is not a V3
-  // writer cutover and never initiates V3 cloud writes.
   const canEditLegacyAccount=validScope && access.mode==="account" &&
     actualScope===cloudMode.scope && cloudMode.mode==="v2" && !cloudMode.error;
   const canEdit=canEditLocal || canEditAccount || canEditLegacyAccount;
+
+  const openRecordMenu=(record:EventRecord,x:number,y:number)=>{
+    const width=220;
+    const height=canEdit?264:156;
+    const clampedX=Math.max(10,Math.min(x-width+28,window.innerWidth-width-10));
+    const clampedY=Math.max(10,Math.min(y,window.innerHeight-height-10));
+    setCardMenu({record,x:clampedX,y:clampedY});
+  };
+
+  useEffect(()=>{
+    const onContextMenu=(event:globalThis.MouseEvent)=>{
+      const target=event.target instanceof Element?event.target:null;
+      const host=target?.closest<HTMLElement>("[data-v3-record-id]");
+      if(!host?.closest(".v3-workspace-shell"))return;
+      const record=records.find(item=>item.id===host.dataset.v3RecordId);
+      if(!record)return;
+      event.preventDefault();
+      event.stopPropagation();
+      const width=220;
+      const height=canEdit?264:156;
+      setCardMenu({
+        record,
+        x:Math.max(10,Math.min(event.clientX,window.innerWidth-width-10)),
+        y:Math.max(10,Math.min(event.clientY,window.innerHeight-height-10)),
+      });
+    };
+    document.addEventListener("contextmenu",onContextMenu);
+    return ()=>document.removeEventListener("contextmenu",onContextMenu);
+  },[records,canEdit]);
+
+  useEffect(()=>{
+    if(!cardMenu)return;
+    const onPointerDown=(event:PointerEvent)=>{
+      const target=event.target instanceof Element?event.target:null;
+      if(target?.closest(".v3-record-context-menu,.v3-more-trigger"))return;
+      setCardMenu(null);
+    };
+    const close=()=>setCardMenu(null);
+    const onKeyDown=(event:KeyboardEvent)=>{if(event.key==="Escape")close();};
+    window.addEventListener("pointerdown",onPointerDown);
+    window.addEventListener("scroll",close,true);
+    window.addEventListener("resize",close);
+    window.addEventListener("keydown",onKeyDown);
+    return ()=>{
+      window.removeEventListener("pointerdown",onPointerDown);
+      window.removeEventListener("scroll",close,true);
+      window.removeEventListener("resize",close);
+      window.removeEventListener("keydown",onKeyDown);
+    };
+  },[cardMenu]);
+
   const requireAuthorizedWriter=async (scope:string)=>{
     if(currentStorageScope()!==scope)throw Error("V3_ACCOUNT_SESSION_CHANGED");
     if(canEditAccount || canEditLegacyAccount){
@@ -593,13 +630,10 @@ export function V3RealWorkspace() {
     setReload(n=>n+1);
   };
 
-
   const saveImportedRecord=async(record:EventRecord)=>{
     const scope=currentStorageScope();
     if(!canEdit || !importOpen || !scope || scope!==actualScope)
       throw Error("V3_IMPORT_WRITER_NOT_ACTIVE");
-    // The client-side UI permission alone is not a writer fence. A fresh
-    // authenticated server marker is mandatory for EACH account write.
     if(!canEditLocal && !canEditAccount && !canEditLegacyAccount)
       throw Error("V3_IMPORT_SCOPE_NOT_ALLOWED");
     await requireAuthorizedWriter(scope);
@@ -608,8 +642,6 @@ export function V3RealWorkspace() {
     if(result.status!=="saved")throw Error("V3_IMPORT_RECORD_ID_CONFLICT");
     if(currentStorageScope()!==scope)throw Error("V3_IMPORT_ACCOUNT_CHANGED");
     setTransferApproval(null);
-    // Imported media is local until the user explicitly triggers authorized
-    // CAS synchronization. No V2 upload, no silent account-cloud writer.
   };
 
   const exportVerifiedLocalBackup=async()=>{
@@ -620,53 +652,24 @@ export function V3RealWorkspace() {
     };
     setExportBusy(true);
     try{
-      const {createPortableBackup,verifyPortableBackupDocument}=
-        await import("../../core/application/portableMediaBackup");
-      const {readAsDataUrl,downloadBlob}=await import("../../media");
-      const {stableSerialize}=await import("../../core/sync/revision");
+      const {buildVerifiedPortableBackup}=await import("../../core/application/portableMediaBackup");
+      const {downloadBlob}=await import("../../media");
+      const bundle=await buildVerifiedPortableBackup(scope,assertScope);
       assertScope();
-      const original=await listRecords();
-      assertScope();
-      if(!original.length)throw Error("V3_BACKUP_EMPTY_LOCAL_ARCHIVE");
-      const archive=await createPortableBackup(original,{
-        assertScope,
-        async load(asset){
-          assertScope();
-          const src=await resolveMediaSource(asset,true);
-          assertScope();
-          if(!src)throw Error("V3_BACKUP_MEDIA_UNAVAILABLE");
-          const response=await fetch(src,{mode:"cors",credentials:"omit"});
-          assertScope();
-          if(!response.ok||response.type==="opaque")
-            throw Error("V3_BACKUP_MEDIA_UNAVAILABLE");
-          return response.blob();
-        },
-        encode:readAsDataUrl,
-      });
-      assertScope();
-      const proof=await verifyPortableBackupDocument(archive);
-      assertScope();
-      const live=await listRecords();
-      const baseline=new Map(original.map(row=>[row.id,stableSerialize(row)]));
-      if(live.length!==original.length||baseline.size!==original.length||
-        live.some(row=>baseline.get(row.id)!==stableSerialize(row)))
-        throw Error("V3_BACKUP_LOCAL_CHANGED");
-      assertScope();
-      downloadBlob(JSON.stringify(archive),
-        "live-memory-v3-local-"+new Date().toISOString().slice(0,10)+".json",
-        "application/json");
-      setNotice(`已请求下载本机可恢复备份：${proof.records} 条记录、${proof.assets} 个原图文件，原图总计 ${proof.totalBytes} 字节。请独立保存并用恢复入口验证；此文件不包含其他设备的云端独有记录。`);
+      downloadBlob(bundle.json,bundle.filename,"application/json");
+      setNotice(`已导出完整原图备份：${bundle.records} 条记录、${bundle.assets} 份已核验原图（${bundle.bytes} 字节）。`);
     }catch(error){
-      setNotice("未生成完整本机备份：原图字节缺失、文件超限或导出期间记录变化。未更改任何数据。"+
-        (error instanceof Error?error.message:""));
+      setNotice("完整原图备份未完成，未覆盖任何文件。"+
+        (error instanceof Error?" "+error.message:""));
     }finally{setExportBusy(false);}
   };
+
   const exportAndroidConcertReminders=async()=>{
-    if(!canEdit||snapshot.busy||syncBusy)return;
     const scope=currentStorageScope();
+    if(!canEdit||!scope||scope!==actualScope)return;
     try{
-      const {downloadBlob}=await import("../../media");
       const {stableSerialize}=await import("../../core/sync/revision");
+      const {downloadBlob}=await import("../../media");
       const originals=await listRecords();
       if(scope!==currentStorageScope())throw Error("REMINDER_EXPORT_ACCOUNT_CHANGED");
       if(!originals.length){setNotice("当前设备没有演出记录可供导出。");return;}
@@ -702,8 +705,6 @@ export function V3RealWorkspace() {
       const checked=await verifyPortableBackupDocument(parsed);
       if(currentStorageScope()!==scope)throw Error("V3_RESTORE_ACCOUNT_CHANGED");
       const rows=(parsed as {records:EventRecord[]}).records;
-      // A restore must not silently modify fields or discard media while
-      // normalizing an old archive. Request a fresh canonical export instead.
       if(rows.some(row=>stableSerialize(normalizeRecord(row))!==stableSerialize(row))){
         throw Error("V3_RESTORE_NONCANONICAL_BACKUP");
       }
@@ -798,8 +799,6 @@ export function V3RealWorkspace() {
           currentStorageScope()!==scoped.scope)return;
         const audit=await scoped.runtime.audit();
         if(!active||currentStorageScope()!==scoped.scope)return;
-        // No automatic first-time history transfer or unresolved conflicts.
-        // Those retain the manual two-click review in safeSync.
         if(audit.requiresMigrationReview||audit.actions["push-new"])return;
         const result=await scoped.runtime.synchronize({
           v2AutoSyncDisabled:true,initialTransferApproved:false,ongoingAutoSync:true,
@@ -810,7 +809,6 @@ export function V3RealWorkspace() {
           setNotice(`网络恢复后已自动同步：上传 ${result.uploadedIds.length} 条、下载 ${result.downloadedIds.length} 条；尚有 ${result.deferredIds.length} 条待处理。`);
         }
       }catch{
-        // Do not discard drafts or claim a cloud ACK on an unreliable WAN.
       }finally{running=false;}
     };
     const online=()=>{void check();};
@@ -829,7 +827,6 @@ export function V3RealWorkspace() {
     };
   },[autoSyncEnabled,canEditAccount,cloudMode.mode,cloudMode.scope,
       syncBusy,snapshot.busy,editing,restoreBusy,exportBusy]);
-  // One continuous scroll contains every filtered record; images load lazily.
   const yearGroups=useMemo(()=>{
     const groups=new Map<string,EventRecord[]>();
     for(const row of active){
@@ -1035,13 +1032,15 @@ export function V3RealWorkspace() {
           <V3ArchiveCollections mode={mode as CollectionMode} records={active} themeEvidence={records}
             onConfirmTheme={canEdit?confirmTourTheme:undefined}
             onOpen={setSelectedId}
+            onOpenMenu={(record,pos)=>openRecordMenu(record,pos.x,pos.y)}
             onEdit={canEdit?startEdit:undefined}
             onShare={record=>{setShareGroup(null);setShareRecord(record);setSelectedId(null);setSharing(true);}}
             onShareGroup={(rows,title)=>{setShareRecord(null);setShareGroup({scope:actualScope,ids:rows.map(r=>r.id),title});setSelectedId(null);setSharing(true);}}/>:
                 mode==="海报"?<section className="v3-real-panel v3-real-gallery-panel" aria-label="全部演出">
           <div className="v3-real-poster-grid" data-poster-size={posterSize}>
             {active.map(record=><PosterCard key={record.id} record={record}
-              onOpen={setSelectedId} onEdit={canEdit?startEdit:undefined}
+              onOpen={setSelectedId}
+              onOpenMenu={(rec,pos)=>openRecordMenu(rec,pos.x,pos.y)}
               frameRatio={frameRatio} onNaturalRatio={measurePoster}/>)}
           </div></section>:
         mode==="时间线"?<section className="v3-real-panel v3-real-chronicle">
@@ -1049,7 +1048,7 @@ export function V3RealWorkspace() {
           {yearGroups.map(([year,rows])=><div className="v3-real-year-group" key={year}>
             <h3>{year}<small> · {rows.length} 场</small></h3>
             <div className="v3-real-timeline">
-              {rows.map(row=><button type="button" key={row.id} onClick={()=>setSelectedId(row.id)}>
+              {rows.map(row=><button type="button" key={row.id} data-v3-record-id={row.id} onClick={()=>setSelectedId(row.id)}>
                 <time>{row.date.slice(5)||row.date}</time>
                 <TimelineArt record={row}/>
                 <span className="v3-timeline-copy"><strong>{row.title}</strong><small>{row.artists.join(" · ")}</small><small>{row.city} · {row.venue||"场馆待补"}</small></span>
@@ -1061,7 +1060,8 @@ export function V3RealWorkspace() {
         <section className="v3-real-panel v3-real-index-panel" aria-label="演出索引">
           <div className="v3-real-index-list">
             {active.map(record=><RecordIndexCard key={record.id} record={record}
-              onOpen={setSelectedId} onEdit={canEdit?startEdit:undefined}
+              onOpen={setSelectedId}
+              onOpenMenu={(rec,pos)=>openRecordMenu(rec,pos.x,pos.y)}
               frameRatio={frameRatio}/>)}
           </div>
         </section>}
@@ -1109,6 +1109,48 @@ export function V3RealWorkspace() {
           onOpenMapSettings={()=>setMapEditor({scope:actualScope,map:readSettings().map})}
           onOpen={record=>setSelectedId(record.id)}/>
       </section>}
+
+      {cardMenu && (
+        <div
+          className="v3-record-context-menu"
+          role="menu"
+          aria-label={`${cardMenu.record.title} 操作菜单`}
+          style={{ left: cardMenu.x, top: cardMenu.y }}
+          onContextMenu={event => event.preventDefault()}
+        >
+          <header>
+            <strong>{cardMenu.record.title}</strong>
+            <span>{cardMenu.record.date || "日期待补"} · {cardMenu.record.city || cardMenu.record.venue || "演出档案"}</span>
+          </header>
+          <button role="menuitem" type="button" onClick={() => { const r = cardMenu.record; setCardMenu(null); setSelectedId(r.id); }}>
+            <Eye size={16} aria-hidden="true" /> 查看详情
+          </button>
+          {canEdit && (
+            <button role="menuitem" type="button" onClick={() => { const r = cardMenu.record; setCardMenu(null); startEdit(r); }}>
+              <Pencil size={16} aria-hidden="true" /> 编辑档案
+            </button>
+          )}
+          <button role="menuitem" type="button" onClick={() => { const r = cardMenu.record; setCardMenu(null); setShareGroup(null); setShareRecord(r); setSelectedId(null); setSharing(true); }}>
+            <Share2 size={16} aria-hidden="true" /> 制作分享图
+          </button>
+          {canEdit && (
+            <button role="menuitem" type="button" onClick={() => { const r = cardMenu.record; setCardMenu(null); requestDuplicate(r); }}>
+              <Copy size={16} aria-hidden="true" /> 复制为下一场
+            </button>
+          )}
+          {canEdit && (
+            <button className="is-danger" role="menuitem" type="button" onClick={() => { const r = cardMenu.record; setCardMenu(null); setDeleteCandidate(r); }}>
+              <Trash2 size={16} aria-hidden="true" /> 移入回收站
+            </button>
+          )}
+        </div>
+      )}
     </>}
   </WorkspaceShell>;
+}
+
+function reviewMessage(audit: { requiresMigrationReview: boolean; unresolved: number; actions: { "push-new": number; "pull-new": number } }) {
+  if (audit.requiresMigrationReview) return `${audit.unresolved} 条档案需要核对版本。`;
+  if (audit.actions["push-new"] || audit.actions["pull-new"]) return "存在尚未同步的档案。";
+  return "档案已核对，部分历史原图仍待检查。";
 }
