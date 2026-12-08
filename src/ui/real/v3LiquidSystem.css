@@ -355,8 +355,7 @@
 .v3-workspace-shell[data-ui-system="v3"]:not([data-v3-surface="editorial"]) .v3-real-save-notice {
   border-radius: 14px;
   border: 1px solid var(--v3-border);
-  border-left: 4px solid var(--v3-accent);
-  background: var(--v3-strong-panel);
+  background: color-mix(in srgb, var(--v3-strong-panel) 80%, var(--v3-ink) 3%);
   color: var(--v3-ink);
   padding: 8px 14px;
   backdrop-filter: blur(20px);

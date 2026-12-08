@@ -298,6 +298,11 @@ export function V3RealWorkspace() {
   }|null>(null);
   const [editing,setEditing]=useState<{draft:EventRecord;baseline:EventRecord|null;scope:string}|null>(null);
   const [notice,setNotice]=useState("");
+  useEffect(()=>{
+    if(!notice)return;
+    const timer=window.setTimeout(()=>setNotice(""),Math.min(14000,Math.max(5000,notice.length*90)));
+    return ()=>window.clearTimeout(timer);
+  },[notice]);
   const [syncIssue,setSyncIssue]=useState("");
   const [mapEditor,setMapEditor]=useState<{scope:string;map:AppSettings["map"]}|null>(null);
   const [mapRevision,setMapRevision]=useState(0);
@@ -1091,9 +1096,11 @@ export function V3RealWorkspace() {
             onZoom={setZoomMedia}/>
         : undefined}
   >
-    {cloudMode.error && access.mode==="account" && <div role="alert" className="v3-real-save-notice">{cloudMode.error}</div>}
-    {notice && <div className="v3-real-save-notice" role="status">{notice}
-      <button type="button" onClick={()=>setNotice("")} aria-label="关闭提示">×</button></div>}
+    <div className="v3-feedback-stack">
+      {cloudMode.error && access.mode==="account" && <div role="alert" className="v3-real-save-notice">{cloudMode.error}</div>}
+      {notice && <div className="v3-real-save-notice" role="status">{notice}
+        <button type="button" onClick={()=>setNotice("")} aria-label="关闭提示">×</button></div>}
+    </div>
     {!validScope || snapshot.error ? <section className="v3-real-panel" role="alert">
       <h2>无法读取当前档案</h2><p>{snapshot.error||"当前未登录私有账号。"}</p>
       <button type="button" onClick={()=>setReload(n=>n+1)}>重新读取档案</button>

@@ -166,7 +166,9 @@
 }
 
 /* Device-only optimistic edit feedback; never interpreted as a cloud sync result. */
-.v3-real-save-notice { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:3px 9px; border-left:3px solid #82b7a6; background:#ecf5f2; border-radius:4px; color:#285a56; font-size:13px; line-height:1.45; flex:0 0 auto; }
+.v3-feedback-stack { position:fixed; right:16px; bottom:max(16px,env(safe-area-inset-bottom)); z-index:210; display:flex; flex-direction:column; align-items:flex-end; gap:8px; max-width:calc(100vw - 32px); pointer-events:none; }
+.v3-real-save-notice { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 12px; border:1px solid var(--v3-border,#82b7a6); background:var(--v3-strong-panel,#ecf5f2); border-radius:12px; color:var(--v3-ink,#285a56); font-size:13px; line-height:1.5; max-width:min(420px,calc(100vw - 32px)); overflow-wrap:anywhere; backdrop-filter:blur(24px) saturate(120%); box-shadow:0 8px 28px #18223224; pointer-events:auto; }
+@media(max-width:700px){.v3-feedback-stack{bottom:calc(76px + env(safe-area-inset-bottom));}}
 .v3-real-save-notice button { min-width:28px; min-height:28px; border:0; border-radius:8px; background:transparent; color:inherit; font-size:19px; cursor:pointer; }
 
 /* V3 real, authenticated and local-only verified portable restore. */

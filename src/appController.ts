@@ -90,6 +90,11 @@ export function useAppController() {
   const [syncing, setSyncing] = useState(false);
   const [syncConflicts, setSyncConflicts] = useState<SyncConflict[]>([]);
   const [cloudRecoveryNotice, setCloudRecoveryNotice] = useState("");
+  useEffect(()=>{
+    if(!cloudRecoveryNotice)return;
+    const timer=window.setTimeout(()=>setCloudRecoveryNotice(""),10000);
+    return ()=>window.clearTimeout(timer);
+  },[cloudRecoveryNotice]);
   const [personalCloudStatus, setPersonalCloudStatus] = useState<PersonalCloudRecoveryStatus>("not-configured");
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState("");
