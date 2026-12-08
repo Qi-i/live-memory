@@ -59,8 +59,10 @@ assert.match(workspace,/navigation: Array<Exclude<Page,"数据">> = \["档案", 
 assert.doesNotMatch(workspace,/navigation:.*"迁移"/,"Retired migration must not occupy a primary navigation slot");
 assert.match(workspace,/className="v3-real-more-tools"/);
 assert.match(workspace,/setPage\("数据"\)/);
-assert.match(workspace,/showLegacyDiagnostics&&<>/,
+assert.match(workspace,/showLegacyDiagnostics&&<div className="v3-advanced-body">/,
   "Legacy cloud reconciliation diagnostics only mount on explicit advanced action");
+assert.match(workspace,/\[showLegacyDiagnostics,setShowLegacyDiagnostics\]=useState\(false\)/);
+assert.match(workspace,/onClick=\{\(\)=>setShowLegacyDiagnostics\(open=>!open\)\}/);
 assert.match(workspace,/className="v3-real-poster-meta"/);
 assert.match(workspace,/className="v3-real-poster-edit v3-more-trigger"/);
 assert.match(workspace,/<MoreHorizontal size=\{16\}/);

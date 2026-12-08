@@ -30,7 +30,7 @@ for(const pattern of [
   /duplicateRecordForNextShow\(record\)/,
   /page==="数据" && <>/,
   /className="v3-real-more-tools"/,
-  /showLegacyDiagnostics&&<>/,
+  /showLegacyDiagnostics&&<div className="v3-advanced-body">/,
   /className="v3-real-poster-edit v3-more-trigger"/,
   /onOpenMenu\(record,\{x:r\.right,y:r\.bottom\+6\}\)/,
   /document\.addEventListener\("contextmenu",onContextMenu\)/,
