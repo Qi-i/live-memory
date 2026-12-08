@@ -1,30 +1,50 @@
-/* V3 presentation layer — QiDesign v2 Liquid Glass Story Studio.
+/* V3 presentation layer — QiDesign v2 Liquid Glass Story Studio (Light + Dark).
  * Exported PNG artwork stays isolated from editor chrome. */
 .share-studio-stage.is-v3 {
-  --share-ui-ink: var(--v3-ink, #111827);
+  --share-ui-ink: var(--v3-ink, #0f172a);
   --share-ui-muted: var(--v3-muted, #526074);
-  --share-ui-accent: var(--v3-accent, #c2650a);
-  --share-ui-border: var(--v3-card-border, rgba(15, 23, 42, 0.09));
-  --share-ui-control: var(--v3-control-bg, rgba(255, 255, 255, 0.88));
-  --share-ui-soft: var(--v3-accent-tint, rgba(217, 119, 6, 0.12));
+  --share-ui-accent: var(--v3-accent, #c2590a);
+  --share-ui-border: var(--v3-card-border, rgba(255, 255, 255, 0.72));
+  --share-ui-control: var(--v3-control-bg, rgba(255, 255, 255, 0.72));
+  --share-ui-soft: var(--v3-accent-tint, rgba(234, 88, 12, 0.12));
   grid-template-columns: clamp(390px, 29vw, 448px) minmax(0, 1fr);
   color: var(--share-ui-ink);
-  background-color: #eaedf4;
+  background-color: #e4eaf5;
   background-image:
-    radial-gradient(56rem 38rem at 82% 8%, rgba(245, 158, 11, 0.14), transparent 56%),
-    radial-gradient(48rem 36rem at 18% 92%, rgba(99, 102, 241, 0.10), transparent 58%);
+    radial-gradient(56rem 38rem at 82% 8%, rgba(251, 146, 60, 0.26), transparent 56%),
+    radial-gradient(48rem 36rem at 18% 92%, rgba(99, 102, 241, 0.22), transparent 58%);
   font-variant-numeric: tabular-nums;
+}
+
+:root[data-appearance="dark"] .share-studio-stage.is-v3 {
+  --share-ui-ink: #f1f5f9;
+  --share-ui-muted: #94a3b8;
+  --share-ui-accent: #f59e0b;
+  --share-ui-border: rgba(255, 255, 255, 0.13);
+  --share-ui-control: rgba(30, 40, 62, 0.76);
+  --share-ui-soft: rgba(245, 158, 11, 0.16);
+  background-color: #080c15;
+  background-image:
+    radial-gradient(54rem 36rem at 82% 8%, rgba(245, 158, 11, 0.18), transparent 56%),
+    radial-gradient(48rem 36rem at 18% 92%, rgba(99, 102, 241, 0.20), transparent 58%);
+}
+
+/* Remove crude wireframe aura rings inside V3 preview stage */
+.share-studio-stage.is-v3 .share-preview-aura {
+  border: 0;
+  box-shadow: none;
+  background: radial-gradient(circle, color-mix(in srgb, var(--share-accent-soft) 18%, transparent), transparent 68%);
 }
 
 .share-studio-stage.is-v3 .share-studio-panel {
   gap: 12px;
   padding: 16px 18px 20px;
   color: var(--share-ui-ink);
-  background: rgba(255, 255, 255, 0.78);
+  background: var(--v3-panel, rgba(255, 255, 255, 0.62));
   border-right: 1px solid var(--share-ui-border);
-  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.72), 18px 0 44px -18px rgba(15, 23, 42, 0.14);
-  backdrop-filter: blur(28px) saturate(1.75);
-  -webkit-backdrop-filter: blur(28px) saturate(1.75);
+  box-shadow: inset -1px 0 0 var(--v3-glass-rim, rgba(255, 255, 255, 0.75)), 18px 0 44px -18px rgba(15, 23, 42, 0.16);
+  backdrop-filter: blur(32px) saturate(1.85);
+  -webkit-backdrop-filter: blur(32px) saturate(1.85);
 }
 
 .share-studio-stage.is-v3 .share-studio-heading > button {
@@ -33,24 +53,18 @@
   border-color: var(--share-ui-border);
   border-radius: 999px;
   background: var(--share-ui-control);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+  color: var(--share-ui-ink);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
 }
 
-.share-studio-stage.is-v3 .share-intro-copy {
-  gap: 4px;
-}
-
-.share-studio-stage.is-v3 .share-intro-copy > span {
-  display: none;
-}
-
+.share-studio-stage.is-v3 .share-intro-copy { gap: 4px; }
+.share-studio-stage.is-v3 .share-intro-copy > span { display: none; }
 .share-studio-stage.is-v3 .share-intro-copy h2 {
   font-size: 21px;
   font-weight: 760;
   line-height: 1.25;
   letter-spacing: -0.025em;
 }
-
 .share-studio-stage.is-v3 .share-intro-copy p {
   display: block;
   color: var(--share-ui-muted);
@@ -66,32 +80,15 @@
   border: 1px solid var(--share-ui-border);
   border-radius: 16px;
   background:
-    radial-gradient(110% 80% at 0% 0%, rgba(245, 158, 11, 0.10), transparent 62%),
-    rgba(255, 255, 255, 0.72);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    radial-gradient(110% 80% at 0% 0%, var(--share-ui-soft), transparent 62%),
+    var(--share-ui-control);
+  box-shadow: inset 0 1px 0 var(--v3-glass-rim, rgba(255, 255, 255, 0.85));
 }
 
-.share-studio-stage.is-v3 .share-v3-preset-intro {
-  display: grid;
-  gap: 3px;
-}
-
-.share-studio-stage.is-v3 .share-v3-preset-intro strong {
-  font-size: 13.5px;
-  font-weight: 740;
-}
-
-.share-studio-stage.is-v3 .share-v3-preset-intro small {
-  color: var(--share-ui-muted);
-  font-size: 11.5px;
-  line-height: 1.45;
-}
-
-.share-studio-stage.is-v3 .share-v3-preset-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
-}
+.share-studio-stage.is-v3 .share-v3-preset-intro { display: grid; gap: 3px; }
+.share-studio-stage.is-v3 .share-v3-preset-intro strong { font-size: 13.5px; font-weight: 740; }
+.share-studio-stage.is-v3 .share-v3-preset-intro small { color: var(--share-ui-muted); font-size: 11.5px; line-height: 1.45; }
+.share-studio-stage.is-v3 .share-v3-preset-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
 
 .share-studio-stage.is-v3 .share-v3-preset-actions button {
   display: grid;
@@ -124,76 +121,45 @@
   grid-column: span 2;
   min-height: 48px;
   border-color: transparent;
-  background: linear-gradient(135deg, #d97706, #b45309);
+  background: linear-gradient(135deg, #ea580c, #c2410c);
   color: #ffffff;
-  box-shadow: 0 8px 18px -8px rgba(180, 83, 9, 0.55);
+  box-shadow: 0 8px 18px -8px rgba(194, 65, 12, 0.55);
 }
 
-.share-studio-stage.is-v3 .share-v3-preset-actions .share-v3-preset-featured small {
-  color: rgba(255, 255, 255, 0.86);
-}
-
-.share-studio-stage.is-v3 .share-v3-preset-actions button:disabled {
-  opacity: 0.48;
-  cursor: not-allowed;
-}
-
+.share-studio-stage.is-v3 .share-v3-preset-actions .share-v3-preset-featured small { color: rgba(255, 255, 255, 0.86); }
+.share-studio-stage.is-v3 .share-v3-preset-actions button:disabled { opacity: 0.48; cursor: not-allowed; }
 .share-studio-stage.is-v3 .share-v3-preset-actions button:hover:not(:disabled) {
   transform: translateY(-1px);
-  border-color: rgba(217, 119, 6, 0.45);
-  box-shadow: 0 6px 16px -8px rgba(15, 23, 42, 0.18);
+  border-color: color-mix(in srgb, var(--share-ui-accent) 45%, transparent);
 }
 
 .share-studio-stage.is-v3 .share-studio-summary {
   padding: 10px 13px;
-  border: 1px solid rgba(217, 119, 6, 0.22);
+  border: 1px solid color-mix(in srgb, var(--share-ui-accent) 26%, var(--share-ui-border));
   border-radius: 14px;
-  background: linear-gradient(125deg, rgba(245, 158, 11, 0.12), rgba(255, 255, 255, 0.84));
+  background: linear-gradient(125deg, var(--share-ui-soft), var(--share-ui-control));
 }
 
-.share-studio-stage.is-v3 .share-studio-summary strong {
-  color: var(--share-ui-accent);
-  font-variant-numeric: tabular-nums;
-}
+.share-studio-stage.is-v3 .share-studio-summary strong { color: var(--share-ui-accent); font-variant-numeric: tabular-nums; }
+.share-studio-stage.is-v3 .share-studio-summary small { color: var(--share-ui-muted); }
 
-/* Fix cramped 2-column compact grids so labels never break into awkward vertical wraps */
-.share-studio-stage.is-v3 .share-control-compact-grid {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-}
-
-.share-studio-stage.is-v3 .share-control-group {
-  gap: 6px;
-}
-
-.share-studio-stage.is-v3 .share-control-group > strong {
-  font-size: 12.5px;
-  font-weight: 700;
-}
+.share-studio-stage.is-v3 .share-control-compact-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.share-studio-stage.is-v3 .share-control-group { gap: 6px; }
+.share-studio-stage.is-v3 .share-control-group > strong { font-size: 12.5px; font-weight: 700; }
 
 .share-studio-stage.is-v3 .share-headline-input {
   min-height: 38px;
   border-radius: 11px;
   border-color: var(--share-ui-border);
   background: var(--share-ui-control);
+  color: var(--share-ui-ink);
   font-size: 13px;
 }
 
-.share-studio-stage.is-v3 .share-category-control {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.share-studio-stage.is-v3 .share-format-control {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.share-studio-stage.is-v3 .share-scope-control {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.share-studio-stage.is-v3 .share-count-control {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
+.share-studio-stage.is-v3 .share-category-control { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.share-studio-stage.is-v3 .share-format-control { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.share-studio-stage.is-v3 .share-scope-control { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.share-studio-stage.is-v3 .share-count-control { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
 .share-studio-stage.is-v3 .share-category-control,
 .share-studio-stage.is-v3 .share-format-control,
@@ -201,13 +167,14 @@
 .share-studio-stage.is-v3 .share-count-control {
   border-color: var(--share-ui-border);
   border-radius: 12px;
-  background: rgba(15, 23, 42, 0.045);
+  background: color-mix(in srgb, var(--share-ui-control) 52%, transparent);
 }
 
 .share-studio-stage.is-v3 :is(.share-category-control, .share-format-control, .share-scope-control, .share-count-control) button {
   min-height: 34px;
   padding: 0 6px;
   border-radius: 9px;
+  color: var(--share-ui-ink);
   font-size: 12px;
   font-weight: 620;
   white-space: nowrap;
@@ -217,101 +184,67 @@
 .share-studio-stage.is-v3 .share-format-control button.is-active,
 .share-studio-stage.is-v3 .share-scope-control button.is-active,
 .share-studio-stage.is-v3 .share-count-control button.is-active {
-  background: #ffffff;
+  background: var(--v3-card-hover, #ffffff);
   color: var(--share-ui-accent);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.10);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
 }
 
-.share-studio-stage.is-v3 .share-sort-button {
-  min-height: 40px;
-  border-radius: 11px;
+.share-studio-stage.is-v3 .share-sort-button,
+.share-studio-stage.is-v3 .share-layout-control button,
+.share-studio-stage.is-v3 .share-palette-control button,
+.share-studio-stage.is-v3 .share-switches label {
   border-color: var(--share-ui-border);
-  background: var(--share-ui-control);
-  text-align: left;
-}
-
-.share-studio-stage.is-v3 .share-sort-button > svg {
-  color: var(--share-ui-accent);
-}
-
-.share-studio-stage.is-v3 .share-sort-button b {
-  font-size: 12.5px;
-}
-
-.share-studio-stage.is-v3 .share-sort-button small {
-  font-size: 11px;
-}
-
-.share-studio-stage.is-v3 .share-layout-control {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.share-studio-stage.is-v3 .share-layout-control button {
-  min-height: 44px;
-  padding: 8px 10px;
   border-radius: 11px;
-  border-color: var(--share-ui-border);
   background: var(--share-ui-control);
+  color: var(--share-ui-ink);
 }
 
-.share-studio-stage.is-v3 .share-layout-control button.is-active {
-  border-color: rgba(217, 119, 6, 0.45);
+.share-studio-stage.is-v3 .share-sort-button { min-height: 40px; text-align: left; }
+.share-studio-stage.is-v3 .share-sort-button > svg { color: var(--share-ui-accent); }
+.share-studio-stage.is-v3 .share-sort-button b { font-size: 12.5px; }
+.share-studio-stage.is-v3 .share-sort-button small { font-size: 11px; color: var(--share-ui-muted); }
+
+.share-studio-stage.is-v3 .share-layout-control { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.share-studio-stage.is-v3 .share-layout-control button { min-height: 44px; padding: 8px 10px; }
+.share-studio-stage.is-v3 .share-layout-control button.is-active,
+.share-studio-stage.is-v3 .share-palette-control button.is-active {
+  border-color: color-mix(in srgb, var(--share-ui-accent) 50%, transparent);
   color: var(--share-ui-accent);
   background: var(--share-ui-soft);
-  box-shadow: inset 0 0 0 1px rgba(217, 119, 6, 0.35);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--share-ui-accent) 38%, transparent);
 }
-
-.share-studio-stage.is-v3 .share-layout-control button.is-active svg {
-  color: var(--share-ui-accent);
-}
+.share-studio-stage.is-v3 .share-layout-control button.is-active svg { color: var(--share-ui-accent); }
 
 .share-studio-stage.is-v3 .share-export-button {
   min-height: 44px;
   border-radius: 999px;
   border-color: transparent;
-  background: linear-gradient(135deg, #d97706, #b45309);
+  background: linear-gradient(135deg, #ea580c, #c2410c);
   color: #ffffff;
   font-size: 14px;
   font-weight: 700;
-  box-shadow: 0 10px 24px -8px rgba(180, 83, 9, 0.55);
+  box-shadow: 0 10px 24px -8px rgba(194, 65, 12, 0.55);
 }
 
-.share-studio-stage.is-v3 .share-preview-area {
-  min-width: 0;
-  background: transparent;
-}
+.share-studio-stage.is-v3 .share-preview-area { min-width: 0; background: transparent; }
 
 .share-studio-stage.is-v3 .share-preview-toolbar {
   border-color: var(--share-ui-border);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.80);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 10px 26px -10px rgba(15, 23, 42, 0.16);
+  background: var(--v3-panel, rgba(255, 255, 255, 0.78));
+  color: var(--share-ui-ink);
+  box-shadow: inset 0 1px 0 var(--v3-glass-rim, rgba(255, 255, 255, 0.92)), 0 10px 26px -10px rgba(15, 23, 42, 0.18);
   backdrop-filter: blur(22px) saturate(1.7);
   -webkit-backdrop-filter: blur(22px) saturate(1.7);
 }
 
-.share-studio-stage.is-v3 .share-preview-toolbar button {
-  min-height: 34px;
-  border-radius: 999px;
-  font-size: 12.5px;
-}
-
-.share-studio-stage.is-v3 .share-preview-toolbar button.is-active {
-  color: var(--share-ui-accent);
-  background: var(--share-ui-soft);
-}
-
-.share-studio-stage.is-v3 button:focus-visible {
-  outline: 3px solid rgba(217, 119, 6, 0.45);
-  outline-offset: 2px;
-}
+.share-studio-stage.is-v3 .share-preview-toolbar button { min-height: 34px; border-radius: 999px; font-size: 12.5px; color: var(--share-ui-ink); }
+.share-studio-stage.is-v3 .share-preview-toolbar strong { color: var(--share-ui-muted); }
+.share-studio-stage.is-v3 .share-preview-toolbar button.is-active { color: var(--share-ui-accent); background: var(--share-ui-soft); }
+.share-studio-stage.is-v3 button:focus-visible { outline: 3px solid rgba(234, 88, 12, 0.45); outline-offset: 2px; }
 
 @media (max-width: 860px) {
-  .share-studio-stage.is-v3 {
-    display: flex;
-    flex-direction: column;
-    overflow-y: auto;
-  }
+  .share-studio-stage.is-v3 { display: flex; flex-direction: column; overflow-y: auto; }
   .share-studio-stage.is-v3 .share-studio-panel {
     order: 1;
     position: static;
@@ -324,15 +257,8 @@
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
-  .share-studio-stage.is-v3 .share-preview-area {
-    order: 0;
-    flex: none;
-    min-height: 52dvh;
-    height: 62dvh;
-  }
-  .share-studio-stage.is-v3 .share-preview-area.is-fixed {
-    height: 62dvh;
-  }
+  .share-studio-stage.is-v3 .share-preview-area { order: 0; flex: none; min-height: 52dvh; height: 62dvh; }
+  .share-studio-stage.is-v3 .share-preview-area.is-fixed { height: 62dvh; }
   .share-studio-stage.is-v3 .share-studio-heading > button {
     position: fixed;
     top: 12px;
@@ -340,38 +266,23 @@
     z-index: 80;
     width: 42px;
     height: 42px;
-    background: #ffffff;
+    background: var(--v3-popover-bg, #ffffff);
     box-shadow: 0 4px 16px rgba(15, 23, 42, 0.16);
   }
-  .share-studio-stage.is-v3 .share-preview-toolbar {
-    margin-right: 45px;
-  }
+  .share-studio-stage.is-v3 .share-preview-toolbar { margin-right: 45px; }
 }
 
 @media (max-width: 500px) {
-  .share-studio-stage.is-v3 .share-v3-presets {
-    padding: 11px;
-  }
-  .share-studio-stage.is-v3 .share-v3-preset-actions button {
-    min-height: 48px;
-    padding: 8px 9px;
-    font-size: 12.5px;
-  }
-  .share-studio-stage.is-v3 .share-v3-preset-actions button small {
-    font-size: 11px;
-  }
-  .share-studio-stage.is-v3 .share-format-control {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+  .share-studio-stage.is-v3 .share-v3-presets { padding: 11px; }
+  .share-studio-stage.is-v3 .share-v3-preset-actions button { min-height: 48px; padding: 8px 9px; font-size: 12.5px; }
+  .share-studio-stage.is-v3 .share-v3-preset-actions button small { font-size: 11px; }
+  .share-studio-stage.is-v3 .share-format-control { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .share-studio-stage.is-v3 .share-v3-preset-actions button {
-    transition: none;
-  }
+  .share-studio-stage.is-v3 .share-v3-preset-actions button { transition: none; }
 }
 
-/* Explicit missing-original override stays subordinate to PNG export */
 .share-studio-stage.is-v3 .share-v3-allow-missing {
   grid-column: 1 / -1;
   display: grid;
@@ -380,29 +291,11 @@
   gap: 9px;
   padding: 10px 12px;
   border-radius: 12px;
-  border: 1px solid rgba(180, 83, 9, 0.24);
-  background: rgba(255, 250, 240, 0.9);
+  border: 1px solid color-mix(in srgb, var(--share-ui-accent) 28%, transparent);
+  background: var(--share-ui-soft);
 }
 
-.share-studio-stage.is-v3 .share-v3-allow-missing b {
-  font-size: 12px;
-  line-height: 1.35;
-}
-
-.share-studio-stage.is-v3 .share-v3-allow-missing small {
-  display: block;
-  font-size: 11px;
-  line-height: 1.5;
-  color: #7c6240;
-}
-
-.share-studio-stage.is-v3 .share-v3-allow-missing input {
-  width: 16px;
-  height: 16px;
-  margin-top: 2px;
-}
-
-.share-studio-stage.is-v3 .share-export-error {
-  font-size: 12px;
-  line-height: 1.55;
-}
+.share-studio-stage.is-v3 .share-v3-allow-missing b { font-size: 12px; line-height: 1.35; }
+.share-studio-stage.is-v3 .share-v3-allow-missing small { display: block; font-size: 11px; line-height: 1.5; color: var(--share-ui-muted); }
+.share-studio-stage.is-v3 .share-v3-allow-missing input { width: 16px; height: 16px; margin-top: 2px; }
+.share-studio-stage.is-v3 .share-export-error { font-size: 12px; line-height: 1.55; }
