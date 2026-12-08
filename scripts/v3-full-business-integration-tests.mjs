@@ -14,7 +14,7 @@ assert.equal((result.diagnostics||[]).filter(x=>x.category===ts.DiagnosticCatego
 assert.match(workspace,/type Page = "档案" \| "统计" \| "城市" \| "数据"/);
 assert.match(workspace,/navigation: Array<Exclude<Page,"数据">> = \["档案", "统计", "城市"\]/);
 assert.doesNotMatch(workspace,/page==="完整档案"|fullLayout/);
-assert.match(workspace,/<V3ArchiveCollections mode=/);
+assert.match(workspace,/<V3ArchiveCollections\b[^>]*\bmode=/);
 assert.doesNotMatch(workspace,/<ArchivePage records=/);
 assert.match(workspace,/canEditLegacyAccount/);
 assert.match(workspace,/await requireAuthorizedWriter\(editing.scope\)/);

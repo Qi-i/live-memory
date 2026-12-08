@@ -530,10 +530,47 @@
 /* --- A. WALLET: Vertical 4-5 Column Apple Wallet Pass Deck --- */
 .v3-workspace-shell[data-ui-system="v3"]:not([data-v3-surface="editorial"]) .v3-collection-wallet-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 228px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--v3-wallet-track-min, 228px)), 1fr));
   align-items: stretch;
   gap: 16px;
 }
+
+.v3-wallet-layout-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+.v3-wallet-layout-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--v3-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.v3-wallet-layout-controls select {
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--v3-card-border);
+  border-radius: 10px;
+  color: var(--v3-ink);
+  background: var(--v3-control-bg);
+  font: inherit;
+}
+.v3-common-settings .v3-common-fields {display:grid;gap:9px;min-width:0}
+.v3-common-fields label {display:grid;gap:4px;min-width:0;font-size:12px;color:var(--v3-muted)}
+.v3-common-fields :is(input:not([type="checkbox"]),select) {width:100%;min-width:0;min-height:34px;border:1px solid var(--v3-border);border-radius:10px;background:var(--v3-control-bg);color:var(--v3-ink);padding:5px 8px;font:inherit}
+.v3-common-fields .v3-common-toggle {display:flex;align-items:center;gap:6px}
+.v3-common-actions {display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+.v3-common-settings button {min-height:32px;padding:5px 10px;border:1px solid var(--v3-border);border-radius:10px;background:var(--v3-control-bg);color:var(--v3-ink);font:inherit;font-size:12px;cursor:pointer}
+.v3-common-settings button:disabled {opacity:.55;cursor:default}
+.v3-recycle-list {display:grid;gap:6px}
+.v3-recycle-list article {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--v3-border)}
+.v3-recycle-list article>div {display:grid;gap:3px;min-width:0}
+.v3-recycle-list article strong {overflow-wrap:anywhere}
+.v3-recycle-list article small {color:var(--v3-muted);font-size:12px}
+.v3-recycle-list article button {flex-shrink:0}
 
 .v3-workspace-shell[data-ui-system="v3"]:not([data-v3-surface="editorial"]) .v3-collection-wallet.v3-wallet-pass {
   position: relative;
@@ -558,13 +595,22 @@
   box-shadow: inset 0 1px 0 var(--v3-glass-rim), 0 24px 48px -18px color-mix(in srgb, var(--ticket-a, #0f172a) 52%, rgba(15, 23, 42, 0.28));
 }
 
-.v3-wallet-pass-art {
+.v3-workspace-shell[data-ui-system="v3"]:not([data-v3-surface="editorial"]) .v3-wallet-pass-art {
   position: relative;
   z-index: 1;
   width: 100%;
-  aspect-ratio: 4 / 5;
+  height: auto;
+  min-height: 0;
+  aspect-ratio: var(--v3-wallet-cover-ratio, 4 / 5);
   overflow: hidden;
   flex: 0 0 auto;
+}
+.v3-wallet-pass-art > .v3-adaptive-poster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
 }
 
 .v3-wallet-pass-art::after {
@@ -598,6 +644,7 @@
   display: flex;
   flex-direction: column;
   flex: 1;
+  height: auto;
   padding: 12px 13px 11px;
   gap: 5px;
 }

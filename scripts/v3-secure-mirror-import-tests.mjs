@@ -205,12 +205,13 @@ assert.doesNotMatch(infra,/echo_text_backups|echo_passkey_records|\.remove\(|\.d
 assert.match(ui,/runMirrorImport\("inspect"\)/);
 assert.match(ui,/runMirrorImport\("copy"\)/);
 assert.match(ui,/const serializedBackup=JSON\.stringify\(backup\)/);
-assert.match(ui,/if\(cloudRuntime\)\{[\s\S]*?setMirrorFile\(new File\(\[serializedBackup\]/);
+assert.match(ui,/if\(maintenance&&cloudRuntime\)\{[\s\S]*?setMirrorFile\(new File\(\[serializedBackup\]/);
 assert.match(ui,/setMirrorPreview\(null\)/);
-assert.match(ui,/已从完整备份自动载入私有镜像预演/);
+assert.match(ui,/已载入完整备份，可核对图片和云端档案差异后确认恢复/);
 assert.doesNotMatch(ui,/importSecureArchiveMirror\(backup\)/,
   "A verified export must never auto-upload without separate approval");
-assert.match(ui,/确认复制到账号私有镜像（不替换 V2）/);
+assert.match(ui,/确认恢复至账号云端/);
+assert.match(ui,/仅恢复缺失档案和原图，不覆盖现有内容/);
 assert.match(ui,/mirrorApprovalFingerprint\(fileSha256,review\)/);
 assert.match(ui,/mirrorApprovalFingerprint\(fileSha256,currentPlan\)/);
 assert.match(ui,/verifyMirrorApproval\(/);

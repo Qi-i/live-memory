@@ -17,6 +17,7 @@
 }
 .v3-real-poster-grid[data-poster-size="compact"] {grid-template-columns:repeat(auto-fill,minmax(min(100%,168px),1fr));gap:9px}
 .v3-real-poster-grid[data-poster-size="large"] {grid-template-columns:repeat(auto-fill,minmax(min(100%,255px),1fr));gap:16px}
+.v3-real-poster-grid[style*="--v3-poster-track-min"]{grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--v3-poster-track-min)),1fr));gap:16px}
 .v3-real-poster-card {
   position:relative;
   display:block;

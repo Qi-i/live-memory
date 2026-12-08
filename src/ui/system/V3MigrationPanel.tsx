@@ -23,6 +23,8 @@ interface Props {
   settings: AppSettings;
   records: EventRecord[];
   personalConnected: boolean;
+  secureAccount?: boolean;
+  maintenance?: boolean;
 }
 
 /**
@@ -31,7 +33,7 @@ interface Props {
  * mutations. Only user-invoked, identical-content baseline metadata adoption.
  * The V2 app remains authoritative until the complete cutover gate passes.
  */
-export function V3MigrationPanel({ settings, records, personalConnected }: Props) {
+export function V3MigrationPanel({ settings, records, personalConnected, secureAccount=false, maintenance=false }: Props) {
   const backupAudit = useMemo(() => auditBackupPortability(records), [records]);
   const [states, setStates] = useState<Partial<Record<Provider, ProviderState>>>({});
   const [pending, setPending] = useState<Provider | null>(null);
@@ -62,7 +64,7 @@ export function V3MigrationPanel({ settings, records, personalConnected }: Props
     setMirrorStatus("");
     setMirrorBusy(false);
     return () => { scopeGeneration.current += 1; };
-  }, [settings.supabase.url, settings.supabase.ownerKey]);
+  }, [settings.supabase.url, settings.supabase.ownerKey,secureAccount]);
 
   async function inspect(provider: Provider, bootstrap = false, details = false) {
     if (pending || backupInFlight.current !== null) return;
@@ -74,7 +76,7 @@ export function V3MigrationPanel({ settings, records, personalConnected }: Props
       // Dynamic import keeps the authenticated V3 runtime out of the demo-only
       // preview dependency graph. Auto-inspection is read-only and account-scoped.
       const { createV3SyncRuntime } = await import("../../infrastructure/createV3SyncRuntime");
-      const runtime = await createV3SyncRuntime(settings, provider);
+      const runtime = await createV3SyncRuntime(settings, provider==="account"&&secureAccount?"secure-account":provider);
       const baseline = bootstrap ? await runtime.bootstrapMatchingHistory() : undefined;
       const review = details ? await runtime.review() : undefined;
       const audit = await runtime.audit();
@@ -134,13 +136,14 @@ export function V3MigrationPanel({ settings, records, personalConnected }: Props
       // The historic backup exported ONLY IndexedDB rows, silently omitting
       // records on other devices. Read the entire personal cloud snapshot if
       // connected and reconcile the two inventories without choosing winners.
-      const cloudRuntime = personalConnected
+      const cloudRuntime = secureAccount || personalConnected
         ? await (await import("../../infrastructure/createV3SyncRuntime"))
-            .createV3SyncRuntime(settings, "personal")
+            .createV3SyncRuntime(settings, secureAccount?"secure-account":"personal")
         : null;
       assertScope();
+      const readCloud=()=>secureAccount?cloudRuntime!.readAccountCloudForPortableBackup():cloudRuntime!.readPersonalCloudForPortableBackup();
       const remoteBefore = cloudRuntime
-        ? await cloudRuntime.readPersonalCloudForPortableBackup()
+        ? await readCloud()
         : [];
       assertScope();
       if (!original.length && !remoteBefore.length) throw new Error("V3_BACKUP_EMPTY_ARCHIVE");
@@ -172,7 +175,7 @@ export function V3MigrationPanel({ settings, records, personalConnected }: Props
       // the same authenticated cloud scope; no changed revision or missing
       // record is allowed to receive a "complete" backup certificate.
       if (cloudRuntime) {
-        const remoteAfter = await cloudRuntime.readPersonalCloudForPortableBackup();
+        const remoteAfter = await readCloud();
         assertScope();
         verifyBackupCloudUnchanged(remoteBefore, remoteAfter);
       }
@@ -186,25 +189,25 @@ export function V3MigrationPanel({ settings, records, personalConnected }: Props
       }
       assertScope();
       const serializedBackup=JSON.stringify(backup);
-      const archiveName=`live-memory-v3-${cloudRuntime ? "complete" : "local-only"}-${new Date().toISOString().slice(0, 10)}.json`;
+      const archiveName=`live-memory-${cloudRuntime ? "complete" : "local-only"}-${new Date().toISOString().slice(0, 10)}.json`;
       downloadBlob(serializedBackup, archiveName, "application/json");
       // Only the FULL account-verified source can be queued for a private
       // mirror review. Local-only exports are not comprehensive.
       // Nothing is uploaded until the separate inspect + confirmation flow.
-      if(cloudRuntime){
+      if(maintenance&&cloudRuntime){
         assertScope();
         setMirrorFile(new File([serializedBackup],archiveName,{
           type:"application/json",
         }));
         setMirrorPreview(null);
-        setMirrorStatus("已从完整备份自动载入私有镜像预演。请先检查图片与云端差异，随后再手动确认复制；当前未向 V3 写入。");
+        setMirrorStatus("已载入完整备份，可核对图片和云端档案差异后确认恢复。");
       }
       setBackupStatus(cloudRuntime
         ? `已提交完整备份下载：${checked.records} 条记录、${checked.assets} 个媒体文件；
           本机独有 ${inventory.counts.localOnly} 条、云端独有 ${inventory.counts.remoteOnly} 条。
           请验证下载文件并独立保存；本次未修改任何云端或本机数据。`
         : `已提交仅本机备份下载：${checked.records} 条记录、${checked.assets} 个媒体文件。
-          未连接个人云，此文件不包含其他设备的云端独有档案，不能作为完整切换依据。`);
+          未连接个人云，此文件不包含云端独有档案。`);
     } catch (failure) {
       if (scopeGeneration.current === generation && currentStorageScope() === scope) {
         const reason = failure instanceof Error ? failure.message : "";
@@ -246,17 +249,17 @@ export function V3MigrationPanel({ settings, records, personalConnected }: Props
       // Rejected paths, missing bytes and concurrent changes prevent export.
       // No paths beginning with the old ownerKey enter this portable manifest.
       downloadBlob(JSON.stringify(result),
-        "live-memory-legacy-media-audit-"+new Date().toISOString().slice(0,10)+".json",
+        "live-memory-media-audit-"+new Date().toISOString().slice(0,10)+".json",
         "application/json");
       setBackupStatus("历史媒体审计已通过：校验 "+result.objects+
         " 个真实对象、"+result.references+" 条引用，原图共 "+
         (result.totalBytes/(1024*1024)).toFixed(1)+
-        " MiB。已下载不含原始鉴权密钥的哈希校验清单；尚未迁移或删除任何对象。");
+        " MiB。已下载哈希校验清单，未改动媒体文件。");
     }catch(error){
       if(scopeGeneration.current===generation&&currentStorageScope()===scope){
         const code=error instanceof Error?error.message:"";
         setBackupStatus(code.includes("V3_LEGACY_OWNER_NOT_BOUND_TO_ACCOUNT")
-          ? "无法证明此旧个人云与当前登录账号绑定。为防止泄露密钥被冒领，已拒绝自动迁移审计。"
+          ? "个人云归属验证失败，请检查账号与连接配置。"
           : code.includes("V3_LEGACY_MEDIA_INVENTORY_CHANGED") ||
             code.includes("V3_COMPLETE_BACKUP_CLOUD_CHANGED")
             ? "审计期间云端记录或图片发生变化；已取消验证，所有数据保持原状。"
@@ -272,7 +275,7 @@ export function V3MigrationPanel({ settings, records, personalConnected }: Props
 
   async function stageLegacyMedia(verifyOnly=false) {
     if(!personalConnected){
-      setBackupStatus("未开始：此设备尚未连接旧个人云。请先恢复原有个人云连接；没有修改任何图片。");
+      setBackupStatus("请先连接个人云端，再检查原图。");
       return;
     }
     if(backupInFlight.current!==null){
@@ -317,31 +320,31 @@ export function V3MigrationPanel({ settings, records, personalConnected }: Props
       });
       check();
       setBackupStatus((verifyOnly?"只读复核成功：":"复制并逐张回读核验成功：")+
-        result.objectsVerified+" 张旧原图、"+result.copiesVerified+
+        result.objectsVerified+" 张原图、"+result.copiesVerified+
         " 份独立私有副本，原文件共 "+
         (result.bytesVerified/(1024*1024)).toFixed(1)+
-        " MiB，SHA-256 与源图一致。旧 V2 原件及记录未删除；尚未切换 V3 writer。");
+        " MiB，SHA-256 与源图一致。源文件及档案已保留。");
     }catch(error){
       if(currentStorageScope()===scope&&scopeGeneration.current===generation){
         const reason=error instanceof Error?error.message:"";
         setBackupStatus(reason.includes("V3_STAGING_NO_ORIGINAL_MEDIA")
-          ? "未完成原图迁移：旧个人云当前检索到 0 张原始图片，不能作为复制成功的证据。请核对旧云连接与历史媒体记录。没有上传或删除图片。"
+          ? "未找到可复制的原图，不能作为复制成功的证据。请检查个人云连接与媒体记录。"
           : reason.includes("V3_LEGACY_OWNER_NOT_BOUND_TO_ACCOUNT")
-          ? "未复制：当前登录账户的个人云关联配置与旧媒体来源不符。请在现有账户内检查个人云连接。"
+          ? "未复制：个人云关联配置与媒体来源不符，请检查连接设置。"
           : reason.includes("V3_LEGACY_PROVENANCE_RECORD_COUNT_MISMATCH")||
             reason.includes("V3_LEGACY_PROVENANCE_CONTENT_MISMATCH")||
             reason.includes("V3_LEGACY_PROVENANCE_DELETION_MISMATCH")
-            ? "无法完成：同一账户的旧云档案与账号备份存在差异。不会覆盖任何原件。"
+            ? "个人云档案与账号备份存在差异，请先核对。"
             : reason.includes("V3_LEGACY_PROVENANCE_CHANGED")||
               reason.includes("V3_LEGACY_MEDIA_INVENTORY_CHANGED")||
               reason.includes("V3_COMPLETE_BACKUP_CLOUD_CHANGED")
               ? "复制过程中源档案发生变化；已暂存的私有副本不会删除，可再次执行核验。"
               : reason.includes("V3_STAGING_PRIVATE_BYTES_MISMATCH")||
                 reason.includes("V3_STAGING_PRIVATE_DOWNLOAD_FAILED")
-                ? "私有副本缺失或 SHA 回读不一致；未通过验收，旧原图仍完整保留。可以重新执行安全复制。"
+                ? "私有副本缺失或哈希不一致，源文件已保留，可以重试。"
                 : reason.includes("V3_STAGING_PRIVATE_UPLOAD_FAILED")
                   ? "私有副本上传被拒绝：当前登录会话或私有桶写入权限异常，请检查登录状态。原图仍完整保留。"
-                  : "操作未完成：媒体字节不可用、云端网络或权限校验失败；所有旧原图和账号记录保持不变。"
+                  : "操作未完成：请检查媒体文件、网络与权限；原图和记录保持不变。"
                 + (/^V3_[A-Z0-9_]+$/.test(reason) ? " 错误编号："+reason : ""));
       }
     }finally{
@@ -396,7 +399,7 @@ export function V3MigrationPanel({ settings, records, personalConnected }: Props
         setMirrorStatus("已核验原图字节与现有私有档案：总记录 "+
           review.records+" 条，其中新建 "+review.toCreate.length+
           " 条、已存在且完全一致 "+review.alreadyPresent+
-          " 条。再次点击确认后，仅复制到新的私有镜像，不会修改旧 V2 数据。");
+          " 条。确认后仅新增缺失档案，保留现有记录。");
       }else{
         // The selected file can change between preview and confirmation.
         // Also re-read the authenticated remote plan before ANY new object
@@ -415,7 +418,7 @@ export function V3MigrationPanel({ settings, records, personalConnected }: Props
         setMirrorStatus("私有档案镜像复制完成：新建 "+result.created+
           " 条，已存在且一致 "+result.alreadyPresent+
           " 条，经过源文件与云端回读核验的图片 "+result.mediaVerified+
-          " 个。V2 记录与旧图片仍保留，尚未切换写入。");
+          " 个。现有记录和原图保持不变。");
       }
     }catch(failure){
       if(currentStorageScope()===scope&&scopeGeneration.current===generation){
@@ -427,7 +430,7 @@ export function V3MigrationPanel({ settings, records, personalConnected }: Props
           reason.includes("CONCURRENT_CONFLICT")
           ? "镜像中有相同 ID 但内容不同的档案，已停止复制；绝不自动覆盖任何一侧。"
           : reason.includes("MIRROR_ACCOUNT")?"登录账号或本机作用域已变化，本次操作中止。"
-          : "未能完成私有档案镜像核验/复制：文件、原图、网络或云端版本可能不一致。已复制的正确副本可安全重试；V2 原件不变。");
+          : "未能完成云端档案恢复：请核对备份、原图、网络与云端版本后重试。");
       }
     }finally{
       if(backupInFlight.current===job){
@@ -439,19 +442,17 @@ export function V3MigrationPanel({ settings, records, personalConnected }: Props
   }
 
   return (
-    <section className="settings-module v3-migration-panel" aria-label="V3 数据迁移诊断">
+    <section className="settings-module v3-migration-panel" aria-label="档案完整性与备份">
       <header className="v3-migration-head">
         <div>
-          <span>当前登录账户 · 数据来源核对</span>
-          <h3>统一档案与原图</h3>
-          <p>只有一个账户，历史文字备份与个人云是同一账户的两种来源。原图复制与档案对账分开执行；不会删除原图、记录或改动同步权限。</p>
+          <h3>档案完整性与备份</h3>
+          <p>检查本机、账号云端和个人云端的档案差异、图片完整性及备份。</p>
         </div>
-        <strong>原图私有迁移</strong>
       </header>
-      <div className="v3-migration-primary" role="region" aria-label="原图私有复制">
+      {maintenance&&<div className="v3-migration-primary" role="region" aria-label="原图私有复制">
         <div className="v3-migration-primary-heading">
-          <strong>原图私有复制与SHA-256验收</strong>
-          <span>原图保留 · 中断可安全重试 · 不启动V3云端写入</span>
+          <strong>原图安全复制与校验</strong>
+          <span>保留源文件，支持中断重试</span>
         </div>
         <div className="v3-migration-primary-actions">
           <button type="button" className="button v3-migration-upload"
@@ -463,16 +464,17 @@ export function V3MigrationPanel({ settings, records, personalConnected }: Props
             只读复核已复制原图
           </button>
         </div>
-        {!personalConnected && <p role="note">此设备尚未连接原个人云；点击复制可查看具体缺少的配置，不会修改原图。</p>}
+        {!personalConnected && <p role="note">个人云端尚未连接。</p>}
         {pending && <p role="note">正在执行{pending==="account"?"账号文字备份":"个人云"}对账；请先完成该检查。</p>}
         {backupStatus && <p className="v3-migration-live-status" role="status"
           aria-live="polite">{backupStatus}</p>}
-      </div>
+      </div>}
+      {!maintenance&&backupStatus&&<p className="v3-migration-live-status" role="status" aria-live="polite">{backupStatus}</p>}
       <div className="v3-migration-grid">
         {(["account", "personal"] as Provider[]).map((provider) => {
           const enabled = provider === "account" || personalConnected;
           const state = states[provider];
-          const label = provider === "account" ? "文字备份来源" : "个人云原图来源";
+          const label = provider === "account" ? secureAccount?"账号云端":"账号文字备份" : "个人云端";
           return (
             <div className="v3-migration-provider" key={provider}>
               <div className="v3-migration-title">
@@ -487,11 +489,11 @@ export function V3MigrationPanel({ settings, records, personalConnected }: Props
                     <span>未解决 <b>{state.audit.unresolved}</b></span>
                   </div>
                   <p>{state.audit.requiresMigrationReview
-                    ? "存在历史差异或缺失，禁止直接切换同步；需要逐条审核。"
-                    : "当前对账未发现阻断项；正式切换仍需媒体、备份与双设备验收。"}</p>
+                    ? "存在档案差异或缺失，请核对后同步。"
+                    : "当前检查未发现档案冲突。"}</p>
 
                   {state.review && (
-                    <div className="v3-migration-review" role="region" aria-label={label + "迁移差异明细"}>
+                    <div className="v3-migration-review" role="region" aria-label={label + "差异明细"}>
                       <p><strong>待核对记录 {state.review.total} 条</strong>
                         {state.review.truncated ? "（仅展示前 " + state.review.displayed + " 条）" : ""}</p>
                       <div className="v3-migration-review-items">
@@ -516,7 +518,7 @@ export function V3MigrationPanel({ settings, records, personalConnected }: Props
                     </p>
                   )}
                 </>
-              ) : <p>正在核对同一账户的历史来源；可在此查看差异明细和原图暂存结果。</p>}
+              ) : <p>尚未检查，可核对记录与图片状态。</p>}
               <div className="v3-migration-actions">
                 <button type="button" className="button ghost"
                   disabled={!enabled || pending !== null}
@@ -546,27 +548,27 @@ export function V3MigrationPanel({ settings, records, personalConnected }: Props
             这些引用并不等于图片文件，现有 JSON 不能被认定为完整媒体备份。</p>
         )}
         {!backupAudit.requiresSeparateMediaBackup && (
-          <p>当前记录未发现仅有图片引用的资源，但仍须验证导出文件可读及图片字节完整后才能签发迁移备份证明。</p>
+          <p>当前记录未发现仅有图片引用的资源，仍须验证导出文件可读及图片字节完整。</p>
         )}
       </div>
       <div className="v3-migration-portable" role="region" aria-label="其他备份工具">
         <button className="button ghost" type="button"
-          disabled={backupBusy || pending !== null || (!personalConnected && backupAudit.records === 0)}
+          disabled={backupBusy || pending !== null || (!secureAccount&&!personalConnected && backupAudit.records === 0)}
           onClick={() => void exportVerifiedPortableBackup()}>
-          {backupBusy ? "对账云端、验证原图并生成备份…" : personalConnected
+          {backupBusy ? "对账云端、验证原图并生成备份…" : secureAccount?"导出本机＋账号云端完整备份":personalConnected
             ? "导出本机＋个人云全量可验证备份"
             : "导出仅本机备份（未连接个人云）"}
         </button>
-        {personalConnected && <button className="button ghost" type="button"
+        {maintenance&&personalConnected && <button className="button ghost" type="button"
           disabled={backupBusy||pending!==null}
           onClick={()=>void exportLegacyMediaAudit()}>
-          {backupBusy?"正在检查云端原图…":"生成旧公开媒体逐对象迁移校验清单"}
+          {backupBusy?"正在检查云端原图…":"导出云端图片校验清单"}
         </button>}
       </div>
-      <div className="v3-migration-portable" role="region" aria-label="账号私有完整档案镜像导入">
-        <strong>私有完整档案镜像 · 迁移预演</strong>
+      {maintenance&&<div className="v3-migration-portable" role="region" aria-label="账号云端备份恢复">
+        <strong>恢复至账号云端</strong>
         <p>选择之前导出的、包含全部原图的可验证备份。先检查图片哈希及账号云端冲突，再手动确认复制。
-        数据只写入新建的账号私有镜像表和私有图片空间，不修改旧版档案或启动新同步。</p>
+        仅恢复缺失档案和原图，不覆盖现有内容。</p>
         {mirrorFile && <p role="note">
           已准备待核对的完整备份：{mirrorFile.name}。
           先检查全部图片原始字节和镜像冲突，再由你单独确认写入。
@@ -589,17 +591,13 @@ export function V3MigrationPanel({ settings, records, personalConnected }: Props
               新建 {mirrorPreview.create} 条 · 已存在 {mirrorPreview.already} 条</p>
             <button className="button ghost" type="button" disabled={mirrorBusy||backupBusy||pending!==null}
               onClick={()=>void runMirrorImport("copy")}>
-              确认复制到账号私有镜像（不替换 V2）
+              确认恢复至账号云端
             </button>
           </div>
         )}
         {mirrorStatus && <p role="status">{mirrorStatus}</p>}
-      </div>
+      </div>}
       {error && <p className="v3-migration-error" role="alert">{error}</p>}
-      <p className="v3-migration-notice">
-        正式切换前仍须核验完整 JSON 与私有图片备份、解决历史分歧，并通过双设备并发测试。
-        本页面不切换 V3 写入模式、不修改现有 V2 档案；独立私有暂存区仅存放有校验的原图副本，原 V2 同步继续运行。
-      </p>
     </section>
   );
 }

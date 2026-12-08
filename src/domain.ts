@@ -125,6 +125,7 @@ export type StorageMode = "local" | "supabase";
 export interface AppSettings {
   defaultView: ArchiveView;
   posterColumns: number;
+  workspacePreferences?: WorkspacePreferences;
   storageMode: StorageMode;
   onboardingComplete: boolean;
   account: AccountProfile;
@@ -132,6 +133,22 @@ export interface AppSettings {
   map: MapConfig;
   supabase: SupabaseConfig;
   lastSyncAt?: string;
+}
+
+export interface WorkspacePreferences {
+  appearance?: "system" | "light" | "dark";
+  autoSync?: boolean;
+  wallet?: {ratio: "2/3" | "3/4" | "4/5" | "1/1" | "3/2"; columns: "auto" | "2" | "3" | "4" | "5" | "6"};
+}
+
+export function normalizeWorkspacePreferences(value: unknown): WorkspacePreferences {
+  const input=(value&&typeof value==="object"?value:{}) as WorkspacePreferences;
+  const wallet=input.wallet;
+  return {
+    ...(["system","light","dark"].includes(input.appearance||"")?{appearance:input.appearance}:{}),
+    ...(typeof input.autoSync==="boolean"?{autoSync:input.autoSync}:{}),
+    ...(wallet&&["2/3","3/4","4/5","1/1","3/2"].includes(wallet.ratio)&&["auto","2","3","4","5","6"].includes(wallet.columns)?{wallet:{ratio:wallet.ratio,columns:wallet.columns}}:{}),
+  };
 }
 
 export type ArchiveView =

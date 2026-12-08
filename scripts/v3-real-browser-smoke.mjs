@@ -476,7 +476,7 @@ try {
     // Portable restore is reachable only through the secondary data utility.
     await page.locator(".v3-real-more-tools > summary").click();
     await page.getByRole("button",{name:"数据与备份",exact:true}).click();
-    await page.locator('input[aria-label="选择 V3 原图完整备份"]').setInputFiles({
+    await page.locator('input[aria-label="选择原图完整备份"]').setInputFiles({
       name:"verified-restore.json",mimeType:"application/json",
       buffer:Buffer.from(JSON.stringify(document)),
     });

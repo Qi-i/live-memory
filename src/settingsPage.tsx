@@ -144,7 +144,7 @@ export function SettingsPage({
       try {
         await verifyPortableBackupDocument(parsed);
       } catch {
-        throw new Error("V3 迁移备份的图片内容或校验清单不完整，导入已取消；请使用原始备份重新导出。");
+        throw new Error("备份的图片或校验清单不完整，导入已取消；请重新导出完整备份。");
       }
     }
     const plan = parseBackupImport(parsed, records, file.name);

@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useState,type CSSProperties} from "react";
 import {CalendarDays,MapPin,Music2,Ticket,ArrowUpRight,MoreHorizontal} from "lucide-react";
-import type {EventRecord} from "../../domain";
+import type {EventRecord,WorkspacePreferences} from "../../domain";
 import {categoryLabels,primaryMedia,statusLabels,effectiveStatus} from "../../domain";
 import {useCachedMediaSrc} from "../../mediaCache";
 import {AdaptivePoster} from "./AdaptivePoster";
@@ -20,6 +20,8 @@ interface Props {
   onShareGroup?:(records:EventRecord[],title:string)=>void;
   themeEvidence?:EventRecord[];
   onConfirmTheme?:(rows:EventRecord[],artist:string,name:string)=>Promise<void>;
+  walletLayout?:WorkspacePreferences["wallet"];
+  onWalletLayout?:(layout:NonNullable<WorkspacePreferences["wallet"]>)=>void;
 }
 
 /** Native V3 experiences own their layout; the old V2 archive is not mounted. */
@@ -97,12 +99,42 @@ function Showcase({records,onOpen,onOpenMenu,onEdit,onShare}:Omit<Props,"mode">)
     </div>
   </section>;
 }
+const walletRatios=["2/3","3/4","4/5","1/1","3/2"] as const;
+type WalletRatio=typeof walletRatios[number];
+const walletColumns=["auto","2","3","4","5","6"] as const;
+type WalletColumns=typeof walletColumns[number];
+const walletLayoutKey="live-memory-v3-wallet-layout";
+function readWalletLayout():{ratio:WalletRatio;columns:WalletColumns}{
+  try{
+    const saved=JSON.parse(localStorage.getItem(walletLayoutKey)||"{}");
+    return {ratio:walletRatios.includes(saved?.ratio)?saved.ratio:"4/5",
+      columns:walletColumns.includes(saved?.columns)?saved.columns:"auto"};
+  }catch{return {ratio:"4/5",columns:"auto"};}
+}
 /** Vertical Digital Pass Deck (Apple Wallet metaphor — clearly distinct from horizontal Stubs). */
-function Wallet({records,onOpen,onOpenMenu,onEdit,onShare}:Omit<Props,"mode">){
+function Wallet({records,onOpen,onOpenMenu,onEdit,onShare,presentation=false,walletLayout,onWalletLayout}:Omit<Props,"mode">&{presentation?:boolean}){
+  const [localLayout,setLocalLayout]=useState(readWalletLayout);
+  const layout=walletLayout||localLayout;
+  const setLayout=(update:(current:typeof layout)=>typeof layout)=>{
+    const next=update(layout);setLocalLayout(next);
+    if(onWalletLayout)onWalletLayout(next);
+    else try{localStorage.setItem(walletLayoutKey,JSON.stringify(next));}catch{}
+  };
+  const columns=layout.columns==="auto"?0:Number(layout.columns);
+  const style={"--v3-wallet-cover-ratio":layout.ratio,
+    "--v3-wallet-track-min":columns?`max(168px, calc((100% - ${(columns-1)*16}px) / ${columns}))`:"228px"} as CSSProperties;
   return <section className="v3-collection v3-wallet-deck" aria-label="票夹视图">
     <header><span>DIGITAL PASS WALLET</span><h2>我的演出票夹</h2>
       <p>竖版电子票包 · 海报视觉置顶，票务与座位一目了然。</p></header>
-    <div className="v3-collection-wallet-grid">
+    {!presentation&&<div className="v3-wallet-layout-controls" aria-label="票夹布局">
+      <label>封面比例<select aria-label="票夹封面比例" value={layout.ratio} onChange={e=>setLayout(current=>({...current,ratio:e.target.value as WalletRatio}))}>
+        {walletRatios.map(ratio=><option key={ratio} value={ratio}>{ratio.replace("/",":")}</option>)}
+      </select></label>
+      <label>每行数量<select aria-label="票夹每行数量" value={layout.columns} onChange={e=>setLayout(current=>({...current,columns:e.target.value as WalletColumns}))}>
+        {walletColumns.map(count=><option key={count} value={count}>{count==="auto"?"自动":count+" 张"}</option>)}
+      </select></label>
+    </div>}
+    <div className="v3-collection-wallet-grid" style={style}>
       {records.map(record=><article className="v3-collection-wallet v3-wallet-pass v3-interactive-card" key={record.id}
         data-v3-record-id={record.id}
         onClick={()=>onOpen(record.id)}
@@ -110,7 +142,7 @@ function Wallet({records,onOpen,onOpenMenu,onEdit,onShare}:Omit<Props,"mode">){
         <StubBackdrop record={record}/>
         <Actions record={record} onOpen={onOpen} onOpenMenu={onOpenMenu} onEdit={onEdit} onShare={onShare} records={records} mode="票夹"/>
         <div className="v3-collection-wallet-cover v3-wallet-pass-art">
-          <FullBleedCover record={record}/>
+          <Artwork record={record} frameRatio={Number(layout.ratio.split("/")[0])/Number(layout.ratio.split("/")[1])}/>
           <span className="v3-wallet-pass-pill">{categoryLabels[record.category]} · {statusLabels[effectiveStatus(record)]}</span>
         </div>
         <div className="v3-collection-wallet-info v3-wallet-pass-body">
@@ -374,7 +406,7 @@ function TourThemes({records,onOpen,onEdit,onShareGroup,themeEvidence,onConfirmT
     </section>)}
   </section>;
 }
-export function V3ArchiveCollections({mode,records,onOpen,onOpenMenu,onEdit,onShare,onShareGroup,themeEvidence,onConfirmTheme}:Props){
+export function V3ArchiveCollections({mode,records,onOpen,onOpenMenu,onEdit,onShare,onShareGroup,themeEvidence,onConfirmTheme,walletLayout,onWalletLayout}:Props){
   const [presentation,setPresentation]=useState(false);
   useEffect(()=>{
     if(!presentation)return;
@@ -386,7 +418,7 @@ export function V3ArchiveCollections({mode,records,onOpen,onOpenMenu,onEdit,onSh
   },[presentation]);
   const props={records,onOpen,onOpenMenu,onEdit,onShare};
   const content=mode==="画报"?<Showcase {...props}/>:
-    mode==="票夹"?<Wallet {...props}/>:
+    mode==="票夹"?<Wallet {...props} presentation={presentation} walletLayout={walletLayout} onWalletLayout={onWalletLayout}/>:
     mode==="票根"?<Stubs {...props}/>:
     mode==="日历"?<Calendar records={records} onOpen={onOpen}/>:
     mode==="城市/场馆"?<Places records={records} onOpen={onOpen}/>:

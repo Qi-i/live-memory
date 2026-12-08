@@ -51,7 +51,7 @@ assert.match(ui,/groupByArtist\(records\)/);
 assert.match(ui,/summarizeRecordedPrices\(records\)/);
 assert.match(ui,/groupCalendarDays\(records,selectedMonth\)/);
 assert.doesNotMatch(workspace,/<ArchivePage|advancedLayouts|pageIndex|PAGE_SIZE/);
-assert.match(workspace,/<V3ArchiveCollections mode=/);
+assert.match(workspace,/<V3ArchiveCollections\b[^>]*\bmode=/);
 assert.match(workspace,/filterStatus/);
 assert.match(workspace,/filterCity/);
 assert.match(workspace,/filterYear/);

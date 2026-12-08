@@ -127,7 +127,7 @@ assert.doesNotMatch(refineCss,/\.v3-real-card-actions/);
 assert.match(css,/\.v3-real-more-tools/);
 assert.match(workspace,/canEditLegacyAccount/);
 assert.match(workspace,/await requireAuthorizedWriter\(editing\.scope\)/);
-assert.match(workspace,/<V3ArchiveCollections mode=/);
+assert.match(workspace,/<V3ArchiveCollections\b[^>]*\bmode=/);
 assert.doesNotMatch(workspace,/<ArchivePage records=/);
 assert.match(workspace,/facets\.cities\.map/);
 assert.match(workspace,/facets\.years\.map/);

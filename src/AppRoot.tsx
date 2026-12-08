@@ -33,8 +33,29 @@ import { hasPersonalCloudConnection, isAdmin } from "./supabase";
 import { replaceAllRecords } from "./storage";
 import { KeepsakeStudio, type KeepsakeSubject } from "./keepsakeStudio";
 import { readConcertCatalogRequest,createConcertCatalogReply } from "./core/application/concertCatalogHandoff";
+import { useAccess } from "./access";
+import { readSettings, currentStorageScope } from "./storage";
 
 export default function AppRoot() {
+  const access=useAccess();
+  const guarded=import.meta.env.VITE_V3_PRODUCTION === "1" && new URLSearchParams(location.search).has("v2-classic") && access.mode==="account";
+  const [allowed,setAllowed]=useState("");
+  useEffect(()=>{
+    if(!guarded)return;
+    let active=true;
+    const scope=currentStorageScope();
+    void import("./infrastructure/createV3SyncRuntime").then(async({createV3SyncRuntime})=>{
+      const runtime=await createV3SyncRuntime(readSettings(),"secure-account");
+      if(await runtime.writerMode()!=="v2")throw Error("WORKSPACE_WRITER_MISMATCH");
+      if(active&&currentStorageScope()===scope)setAllowed(scope);
+    }).catch(()=>{if(active&&currentStorageScope()===scope){const url=new URL(location.href);url.searchParams.delete("v2-classic");location.replace(url.href);}});
+    return ()=>{active=false;};
+  },[guarded,access.user?.id]);
+  if(guarded&&(!allowed||allowed!==currentStorageScope()))return <p role="status">正在读取档案…</p>;
+  return <ArchiveWorkspace/>;
+}
+
+function ArchiveWorkspace() {
   const controller = useAppController();
   const {
     access,
@@ -143,12 +164,12 @@ export default function AppRoot() {
   const utilityActions = (
     <>
       {import.meta.env.VITE_V3_PRODUCTION === "1" && (
-        <button className="sync-pill" type="button" title="返回新版 V3 主界面"
+        <button className="sync-pill" type="button" title="切换收藏工作台"
           onClick={() => {
             const url = new URL(window.location.href);
             url.searchParams.delete("v2-classic");
             window.location.assign(url.href);
-          }}>返回 V3</button>
+          }}>收藏工作台</button>
       )}
       {isDeviceOnly ? (
         <button className="sync-pill" type="button" onClick={() => setRoute("settings")} title="数据保存在本机浏览器。点击打开备份与设置"><HardDrive /><span>本机独立档案</span></button>

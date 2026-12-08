@@ -4,7 +4,7 @@ const source=readFileSync(new URL("../src/ui/real/V3RealWorkspace.tsx",import.me
 assert.match(source,/live-memory-v3-auto-sync/);
 assert.match(source,/window\.addEventListener\("online",online\)/);
 assert.match(source,/document\.addEventListener\("visibilitychange",visible\)/);
-assert.match(source,/audit\.requiresMigrationReview\|\|audit\.actions\["push-new"\]/);
+assert.match(source,/if\(audit\.requiresMigrationReview\)\{[^\n]*?return;\}\s*if\(audit\.actions\["push-new"\]\)\{[^\n]*?return;\}/);
 assert.match(source,/audit\.actions\["pull-new"\]/);
 assert.match(source,/initialTransferApproved:false/);
 assert.match(source,/result\.deferredIds\.length/);

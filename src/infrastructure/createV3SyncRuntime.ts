@@ -62,6 +62,13 @@ export class V3SyncRuntime {
     return this.remote.list();
   }
 
+  async readAccountCloudForPortableBackup(): Promise<CloudRecordEnvelope[]> {
+    if (this.remote.provider !== "secure-account" || !this.remote.includeMedia || await this.remote.writerMode() !== "v3") {
+      throw new Error("账号云端尚未完成写入身份核验");
+    }
+    return this.remote.list();
+  }
+
   /** QiHub Android metadata-only read of the exact authenticated V3 account.
    * Preserves server CAS revisions and private Storage *references* without
    * copying any media bytes or revealing the Supabase session credential. */

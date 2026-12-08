@@ -94,6 +94,8 @@ const runtime=await readFile(new URL("../src/infrastructure/createV3SyncRuntime.
 assert.match(panel,/completeBackupInventory\(original, remoteBefore\)/);
 assert.match(panel,/verifyBackupCloudUnchanged\(remoteBefore, remoteAfter\)/);
 assert.match(panel,/readPersonalCloudForPortableBackup\(\)/);
+assert.match(panel,/readAccountCloudForPortableBackup\(\)/);
+assert.match(runtime,/async readAccountCloudForPortableBackup\(\)/);
 assert.match(panel,/V3_COMPLETE_BACKUP_DIVERGENT_RECORDS/);
 assert.match(panel,/local-only/);
 assert.match(runtime,/provider !== "personal" \|\| !this\.remote\.includeMedia/,

@@ -19,9 +19,10 @@ import {
   validatePassword,
   validateRecoveryEmail,
   validateUsername,
+  normalizeWorkspacePreferences,
 } from "./domain";
 import { dataUrlToBlob, nowIso } from "./media";
-import { normalizeRecord } from "./storage";
+import { currentStorageScope, normalizeRecord } from "./storage";
 import { mergeTextBackup, withoutLocalMedia } from "./syncModel";
 
 function mediaBucket(settings: AppSettings) {
@@ -57,6 +58,7 @@ export interface AccountProfilePreferences {
   schemaVersion: 1;
   defaultView?: AppSettings["defaultView"];
   posterColumns?: number;
+  workspacePreferences?: AppSettings["workspacePreferences"];
   storageMode?: AppSettings["storageMode"];
   accountBackup?: Partial<Pick<AppSettings["accountBackup"], "intervalHours">>;
   supabase?: Partial<Pick<AppSettings["supabase"], "syncMedia">>;
@@ -484,9 +486,12 @@ export async function recordPageView(path: string, referrer?: string): Promise<v
   });
 }
 
-export async function saveUserProfileBinding(settings: AppSettings): Promise<UserProfileBinding> {
+export async function saveUserProfileBinding(settings: AppSettings, expectedScope?: string): Promise<UserProfileBinding> {
   const client = makeAccountClient(settings);
   const user = await requireUser(client);
+  if (expectedScope && (user.id.toLowerCase() !== expectedScope || currentStorageScope() !== expectedScope)) {
+    throw new Error("账号已切换，设置未上传");
+  }
   const username = validateUsername(settings.account.username);
   const recoveryEmail = validateRecoveryEmail(settings.account.recoveryEmail);
   const github = githubIdentity(user);
@@ -1440,7 +1445,7 @@ function profileFromRow(row: Record<string, unknown>): UserProfileBinding {
   };
 }
 
-function settingsFromProfileBinding(settings: AppSettings, profile: UserProfileBinding): AppSettings {
+export function settingsFromProfileBinding(settings: AppSettings, profile: UserProfileBinding): AppSettings {
   const preferences = profile.preferences;
   const accountBackup = preferences.accountBackup || {};
   const supabasePreferences = preferences.supabase || {};
@@ -1450,6 +1455,7 @@ function settingsFromProfileBinding(settings: AppSettings, profile: UserProfileB
     ...settings,
     defaultView: preferences.defaultView || settings.defaultView,
     posterColumns: Math.min(6, Math.max(2, Number(preferences.posterColumns || settings.posterColumns || 4))),
+    workspacePreferences: {...settings.workspacePreferences,...preferences.workspacePreferences},
     storageMode: preferences.storageMode || (hasLinkedSupabase ? "supabase" : settings.storageMode),
     account: {
       ...settings.account,
@@ -1485,6 +1491,7 @@ function profilePreferencesFromSettings(settings: AppSettings): AccountProfilePr
     schemaVersion: 1,
     defaultView: settings.defaultView,
     posterColumns: Math.min(6, Math.max(2, Number(settings.posterColumns || 4))),
+    workspacePreferences: normalizeWorkspacePreferences(settings.workspacePreferences),
     storageMode: settings.storageMode,
     accountBackup: {
       intervalHours: Math.max(1, Number(settings.accountBackup.intervalHours || 24)),
@@ -1514,6 +1521,7 @@ function normalizeProfilePreferences(value: unknown): AccountProfilePreferences 
     schemaVersion: 1,
     ...(defaultView ? { defaultView } : {}),
     ...(Number.isFinite(posterColumns) ? { posterColumns: Math.min(6, Math.max(2, posterColumns)) } : {}),
+    workspacePreferences: normalizeWorkspacePreferences(raw.workspacePreferences),
     ...(storageMode ? { storageMode } : {}),
     accountBackup: {
       ...(Number.isFinite(Number(accountBackup.intervalHours)) ? { intervalHours: Math.max(1, Number(accountBackup.intervalHours)) } : {}),

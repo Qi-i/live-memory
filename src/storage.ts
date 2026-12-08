@@ -10,6 +10,7 @@ import {
   normalizeRecordState,
   normalizeSource,
   normalizeStatus,
+  normalizeWorkspacePreferences,
   splitTextList,
 } from "./domain";
 import { makeMedia, nowIso } from "./media";
@@ -491,6 +492,7 @@ function normalizeSettings(value: Partial<AppSettings>): AppSettings {
     ...value,
     defaultView,
     posterColumns,
+    workspacePreferences: normalizeWorkspacePreferences(value.workspacePreferences),
     storageMode,
     onboardingComplete: Boolean(value.onboardingComplete),
     account,

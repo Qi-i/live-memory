@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Pencil, MapPin, CloudAlert, Images, Sparkles, Ticket, Wallet, CalendarDays, List, Clock3, ChartBar, CircleDollarSign, BookOpen, CalendarCheck, MoreHorizontal, Eye, Share2, Copy, Trash2, Sun, Moon, Map as MapIcon, Upload, ShieldCheck, ExternalLink, Settings } from "lucide-react";
 import { BrandMark } from "../../brand";
 import { useAccess } from "../../access";
 import { useExperienceTheme, type AppearanceMode } from "../../experience";
-import type { AppSettings, EventRecord, MediaAsset } from "../../domain";
+import type { AppSettings, EventRecord, MediaAsset, WorkspacePreferences } from "../../domain";
 import { primaryMedia, mediaKindLabels, sourceLabels, statusLabels, categoryLabels, effectiveStatus } from "../../domain";
-import { currentStorageScope, listRecords, normalizeRecord, readSettings, writeSettings } from "../../storage";
+import { currentStorageScope, listRecords, normalizeRecord, readSettings, writeSettings, storageScopeKey } from "../../storage";
 import { VenueView } from "../../archive";
 import type { V3SyncRuntime } from "../../infrastructure/createV3SyncRuntime";
 import { resolveMediaSource, useCachedMediaSrc } from "../../mediaCache";
@@ -19,9 +19,10 @@ import { ShareStudio, type ShareFormat } from "../../shareStudio";
 import { duplicateRecordForNextShow } from "../../recordActions";
 import { createConcertReminderHandoff } from "../../core/application/concertReminderHandoff";
 import { readConcertCatalogRequest, createConcertCatalogReply } from "../../core/application/concertCatalogHandoff";
-import { hasPersonalCloudConnection } from "../../supabase";
+import { hasPersonalCloudConnection,loadUserProfileBinding,settingsFromProfileBinding,saveUserProfileBinding,signInStorageWithAccount,hasSupabaseConfig } from "../../supabase";
 import { ConfirmDialog, ImageZoom, ImportDrawer } from "../../overlays";
 import { V3MigrationPanel } from "../system/V3MigrationPanel";
+import { AccountSettingsCard } from "./AccountSettingsCard";
 import { ActionToolbar, WorkspaceShell } from "../system/WorkspaceShell";
 import { useDialogBehavior } from "../useDialogBehavior";
 import { curateFeaturedRecords } from "./curateFeaturedRecords";
@@ -43,16 +44,21 @@ const navigation: Array<Exclude<Page,"数据">> = ["档案", "统计", "城市"]
 const archiveModes:Mode[]=["海报","时间线","列表"];
 const viewGroups=[{label:"收藏",items:[["海报",Images],["画报",Sparkles],["票夹",Wallet],["票根",Ticket],["回忆",BookOpen],["巡演主题",Ticket]]},{label:"浏览",items:[["时间线",Clock3],["日历",CalendarDays],["城市/场馆",MapPin],["行程",CalendarCheck],["列表",List]]},{label:"分析",items:[["票价",CircleDollarSign],["汇总",ChartBar]]}] as const;
 const viewPreferenceKey="live-memory-v3-archive-view";
+const sharedViewMarkerKey="live-memory-shared-default-view";
 const autoSyncPreferenceKey="live-memory-v3-auto-sync";
+const sharedViews:Record<AppSettings["defaultView"],Mode>={poster:"海报",wallet:"票夹",ticket:"票根",timeline:"时间线",price:"票价",summary:"汇总",calendar:"日历",venue:"城市/场馆",list:"列表"};
 function readAutoSyncPreference(){
-  try{return window.localStorage.getItem(autoSyncPreferenceKey)!=="off";}
+  try{return readSettings().workspacePreferences?.autoSync??(window.localStorage.getItem(autoSyncPreferenceKey)!=="off");}
   catch{return true;}
 }
 function savedArchiveMode():Mode{
   try{
+    const shared=readSettings().defaultView;
+    const previous=window.localStorage.getItem(sharedViewMarkerKey);
+    if(previous&&previous!==shared)return sharedViews[shared]||"海报";
     const stored=window.localStorage.getItem(viewPreferenceKey) as Mode|null;
-    return stored && [...archiveModes,...collectionModes].includes(stored) ? stored : "海报";
-  }catch{return "海报";}
+    return stored && [...archiveModes,...collectionModes].includes(stored) ? stored : sharedViews[readSettings().defaultView]||"海报";
+  }catch{return sharedViews[readSettings().defaultView]||"海报";}
 }
 
 function backToV2() {
@@ -249,18 +255,18 @@ function RealStatistics({ records }: { records: EventRecord[] }) {
 }
 export function V3RealWorkspace() {
   const access=useAccess();
-  const { appearance, setAppearance, cycleAppearance } = useExperienceTheme();
+  const { appearance, setAppearance } = useExperienceTheme();
   const [page,setPage]=useState<Page>("档案");
   const [showLegacyDiagnostics,setShowLegacyDiagnostics]=useState(false);
+  const [sharedSettings,setSharedSettings]=useState(readSettings);
+  const [profilePending,setProfilePending]=useState(access.mode==="account");
+  const profileQueue=useRef<Promise<unknown>>(Promise.resolve());
+  const [profileUnsynced,setProfileUnsynced]=useState(false);
   const [mode,setMode]=useState<Mode>(savedArchiveMode);
   const [featuredOpen,setFeaturedOpen]=useState(false);
-  const [posterSize,setPosterSize]=useState<"compact"|"balanced"|"large">(()=>{
-    try{const v=localStorage.getItem("live-memory-poster-size");return v==="compact"||v==="large"?v:"balanced";}catch{return "balanced";}
-  });
-  useEffect(()=>{try{localStorage.setItem("live-memory-poster-size",posterSize);}catch{}},[posterSize]);
   useEffect(()=>{
-    try{window.localStorage.setItem(viewPreferenceKey,mode);}catch{ /* private browsing */ }
-  },[mode]);
+    try{window.localStorage.setItem(viewPreferenceKey,mode);window.localStorage.setItem(sharedViewMarkerKey,sharedSettings.defaultView);}catch{ /* private browsing */ }
+  },[mode,sharedSettings.defaultView]);
   const [search,setSearch]=useState("");
   const [filterStatus,setFilterStatus]=useState<"all"|"watched"|"planned"|"wish">("all");
   const [filterCity,setFilterCity]=useState("");
@@ -309,6 +315,66 @@ export function V3RealWorkspace() {
   const [posterRatios,setPosterRatios]=useState<Record<string,number>>({});
   const actualScope=currentStorageScope();
   useEffect(()=>{
+    const scope=currentStorageScope();
+    let alive=true;
+    const local=readSettings();
+    setSharedSettings(local);
+    setAutoSyncEnabled(readAutoSyncPreference());
+    if(access.mode==="account"&&local.workspacePreferences?.appearance)setAppearance(local.workspacePreferences.appearance);
+    const pendingKey=storageScopeKey("live-memory-settings-pending",scope);
+    const hasPending=access.mode==="account"&&Boolean(localStorage.getItem(pendingKey));
+    setProfileUnsynced(hasPending);
+    setProfilePending(access.mode==="account");
+    if(access.mode==="account")void (async()=>{
+      try{
+        const profile=await loadUserProfileBinding(local);
+        if(!alive||currentStorageScope()!==scope)return;
+        let next=profile&&!hasPending?settingsFromProfileBinding(local,profile):local;
+        if(next.storageMode==="supabase"&&hasSupabaseConfig(next)){
+          try{next=(await signInStorageWithAccount(next)).settings;}catch{/* keep the saved connection configuration */}
+        }
+        if(!alive||currentStorageScope()!==scope)return;
+        setSharedSettings(writeSettings(next));
+        if(next.workspacePreferences?.appearance)setAppearance(next.workspacePreferences.appearance);
+        if(typeof next.workspacePreferences?.autoSync==="boolean")setAutoSyncEnabled(next.workspacePreferences.autoSync);
+        setMapRevision(n=>n+1);
+        if(next.defaultView!==local.defaultView)setMode(sharedViews[next.defaultView]||"海报");
+      }catch{if(alive&&currentStorageScope()===scope)setNotice("账号设置暂未同步，继续使用本机设置。");}
+      finally{if(alive&&currentStorageScope()===scope)setProfilePending(false);}
+    })();
+    return ()=>{alive=false;};
+  },[actualScope,access.mode]);
+  const saveSharedSettings=async(next:AppSettings)=>{
+    const scope=currentStorageScope();
+    if(!scope||scope!==actualScope||profilePending)throw Error("当前账号设置尚未准备就绪");
+    if(access.mode==="account"&&scope!==access.user?.id.toLowerCase())throw Error("账号已切换");
+    const previous=readSettings();
+    const saved=writeSettings(next);
+    setSharedSettings(saved);
+    if(saved.defaultView!==previous.defaultView)setMode(sharedViews[saved.defaultView]||"海报");
+    if(JSON.stringify(previous.map)!==JSON.stringify(saved.map))setMapRevision(n=>n+1);
+    if(access.mode==="account"){
+      const key=storageScopeKey("live-memory-settings-pending",scope);
+      const token=crypto.randomUUID();
+      localStorage.setItem(key,token);setProfileUnsynced(true);
+      const operation=profileQueue.current.catch(()=>{}).then(async()=>{
+        if(currentStorageScope()!==scope)throw Error("账号已切换");
+        if(localStorage.getItem(key)!==token)return;
+        await saveUserProfileBinding(saved,scope);
+        if(currentStorageScope()===scope&&localStorage.getItem(key)===token){localStorage.removeItem(key);setProfileUnsynced(false);}
+      });
+      profileQueue.current=operation;
+      try{await operation;}
+      catch{throw Error("已保存到本机，账号设置同步未完成，请重新保存。");}
+    }
+  };
+  const savePreferences=(patch:WorkspacePreferences)=>{
+    const latest=readSettings();
+    void saveSharedSettings({...latest,workspacePreferences:{...latest.workspacePreferences,...patch}}).catch(error=>setNotice(error.message));
+  };
+  const changeAppearance=(value:AppearanceMode)=>{if(profilePending)return;setAppearance(value);savePreferences({appearance:value});};
+  const toggleAutoSync=()=>{if(profilePending)return;const value=!autoSyncEnabled;setAutoSyncEnabled(value);savePreferences({autoSync:value});};
+  useEffect(()=>{
     const update=()=>setReload(value=>value+1);
     window.addEventListener("qihub-native-memory-accepted",update);
     return ()=>window.removeEventListener("qihub-native-memory-accepted",update);
@@ -347,7 +413,7 @@ export function V3RealWorkspace() {
                 if(alive&&currentStorageScope()===scope){
                   needsReload=true;
                   setReload(n=>n+1);
-                  setNotice("已从当前账号的 V3 云端自动恢复档案及原图引用。");
+                  setNotice("已从账号云端恢复档案与原图引用。");
                 }
               }
             }else{
@@ -355,7 +421,7 @@ export function V3RealWorkspace() {
               if(alive&&currentStorageScope()===scope&&changed>0){
                 needsReload=true;
                 setReload(n=>n+1);
-                setNotice(`已核对并自动接管 ${changed} 条旧版档案的媒体路径；原始数据仍完整保留。`);
+                setNotice(`已更新 ${changed} 条档案的媒体链接。`);
               }
               const review=await runtime.audit();
               if(!alive||currentStorageScope()!==scope)return;
@@ -594,7 +660,7 @@ export function V3RealWorkspace() {
   };
 
   const requestDuplicate=(record:EventRecord)=>{
-    if(!canEdit){setNotice("当前账号保持 V2 写入模式，V3 不会创建重复记录。");return;}
+    if(!canEdit){setNotice("当前档案暂不可编辑，请检查账号连接。");return;}
     setEditing({draft:duplicateRecordForNextShow(record),baseline:null,scope:actualScope});
     setSelectedId(null);
   };
@@ -607,8 +673,22 @@ export function V3RealWorkspace() {
     if(result.status!=="saved")throw Error("V3_RECORD_EDITED_ELSEWHERE");
     if(currentStorageScope()!==actualScope)throw Error("V3_ACCOUNT_SESSION_CHANGED");
     setSelectedId(null);
-    setNotice("已按记录版本原子移入本机回收站；原图没有删除。云端变更仍须另行安全同步。");
+    setNotice("已移入回收站，原图已保留。");
     setReload(n=>n+1);
+  };
+  const restoreTrashedRecord=async(record:EventRecord)=>{
+    const scope=actualScope;
+    try{
+      if(!canEdit||!record.deletedAt||scope!==currentStorageScope())return;
+      await requireAuthorizedWriter(scope);
+      const {deletedAt: _deletedAt,...restored}=record;
+      const result=await saveRecordDraft(new IndexedDbRecordRepository(scope),{...restored,updatedAt:new Date().toISOString()},record);
+      if(result.status!=="saved")throw Error("记录已在其他设备或标签页修改，请刷新后重试。");
+      if(currentStorageScope()!==scope)return;
+      setTransferApproval(null);
+      setNotice("档案已从回收站恢复。");
+      setReload(n=>n+1);
+    }catch(error){if(currentStorageScope()===scope)setNotice(error instanceof Error?error.message:"恢复未完成");}
   };
 
   const saveLocalDraft=async (draft:EventRecord)=>{
@@ -624,9 +704,9 @@ export function V3RealWorkspace() {
     setEditing(null);
     setTransferApproval(null);
     setNotice(canEditAccount
-      ? "本机已原子保存；点击“安全同步”才会传输至已切换的账号云端。"
+      ? "档案已保存。"
       : canEditLegacyAccount
-        ? "已安全保存到当前账号的本机 V2 档案；云端 V2 尚未同步，原图未删除。"
+        ? "档案已保存到本机，云端同步待处理。"
         : "已安全保存至此设备；尚未启用云同步");
     setReload(n=>n+1);
   };
@@ -646,7 +726,7 @@ export function V3RealWorkspace() {
   };
 
   const exportVerifiedLocalBackup=async()=>{
-    if(!canEditLocal||exportBusy)return;
+    if(!canEdit||exportBusy)return;
     const scope=currentStorageScope();
     const assertScope=()=>{
       if(currentStorageScope()!==scope)throw Error("V3_BACKUP_ACCOUNT_CHANGED");
@@ -686,7 +766,7 @@ export function V3RealWorkspace() {
         throw Error("V3_BACKUP_LOCAL_CHANGED");
       assertScope();
       downloadBlob(JSON.stringify(archive),
-        "live-memory-v3-local-"+new Date().toISOString().slice(0,10)+".json",
+        "live-memory-local-"+new Date().toISOString().slice(0,10)+".json",
         "application/json");
       setNotice(`已请求下载本机可恢复备份：${proof.records} 条记录、${proof.assets} 个原图文件，原图总计 ${proof.totalBytes} 字节。请独立保存并用恢复入口验证；此文件不包含其他设备的云端独有记录。`);
     }catch(error){
@@ -752,11 +832,7 @@ export function V3RealWorkspace() {
     if(!preview||restoreBusy||!canEdit||preview.scope!==currentStorageScope())return;
     setRestoreBusy(true);
     try{
-      if(canEditAccount){
-        const active=accountRuntime.current;
-        if(!active||active.scope!==preview.scope||await active.runtime.writerMode()!=="v3")
-          throw Error("V3_ACCOUNT_WRITER_NOT_ACTIVE");
-      }
+      await requireAuthorizedWriter(preview.scope);
       const {restoreVerifiedPortableArchive}=await import("../../core/application/restoreVerifiedPortableArchive");
       const result=await restoreVerifiedPortableArchive(preview.document,
         new IndexedDbRecordRepository(preview.scope),
@@ -830,16 +906,19 @@ export function V3RealWorkspace() {
           currentStorageScope()!==scoped.scope)return;
         const audit=await scoped.runtime.audit();
         if(!active||currentStorageScope()!==scoped.scope)return;
-        if(audit.requiresMigrationReview||audit.actions["push-new"])return;
+        if(audit.requiresMigrationReview){setSyncIssue(`${audit.unresolved} 条档案需要核对版本。`);return;}
+        if(audit.actions["push-new"]){setSyncIssue(`${audit.actions["push-new"]} 条新增档案待上传，请确认同步。`);return;}
         const result=await scoped.runtime.synchronize({
           v2AutoSyncDisabled:true,initialTransferApproved:false,ongoingAutoSync:true,
         });
+        if(active&&currentStorageScope()===scoped.scope)setSyncIssue(result.deferredIds.length?"部分档案待重试。":"");
         if(active&&currentStorageScope()===scoped.scope&&
           (result.uploadedIds.length||result.downloadedIds.length)){
           setReload(n=>n+1);
           setNotice(`网络恢复后已自动同步：上传 ${result.uploadedIds.length} 条、下载 ${result.downloadedIds.length} 条；尚有 ${result.deferredIds.length} 条待处理。`);
         }
       }catch{
+        if(active&&currentStorageScope()===scoped.scope)setSyncIssue("同步暂未完成，请检查网络或重试。");
       }finally{running=false;}
     };
     const online=()=>{void check();};
@@ -906,13 +985,13 @@ export function V3RealWorkspace() {
           disabled={!records.length}>制作分享图</button>
         {canEdit && <button type="button" onClick={()=>setImportOpen(true)}
           disabled={snapshot.busy||syncBusy||restoreBusy}>批量导入</button>}
-        {canEditLocal && <button type="button" onClick={()=>void exportVerifiedLocalBackup()}
+        {canEdit && <button type="button" onClick={()=>void exportVerifiedLocalBackup()}
           disabled={exportBusy||restoreBusy||snapshot.busy}>
           {exportBusy?"备份中…":"导出可恢复本机备份"}</button>}
         <button type="button" className="v3-theme-cycle-btn"
           title={`当前外观：${appearance==="system"?"跟随系统":appearance==="dark"?"深色":"浅色"}（点击切换）`}
           aria-label="切换浅色或深色主题"
-          onClick={cycleAppearance}>
+          disabled={profilePending} onClick={()=>changeAppearance(appearance==="system"?"light":appearance==="light"?"dark":"system")}>
           {appearance==="dark"?<Moon size={15}/>:appearance==="light"?<Sun size={15}/>:<span className="v3-theme-auto-dot">A</span>}
         </button>
         <button type="button" onClick={()=>setReload(n=>n+1)}
@@ -928,20 +1007,12 @@ export function V3RealWorkspace() {
               event.currentTarget.closest("details")?.removeAttribute("open");
               setPage("数据");
             }}><Settings size={15}/> 数据与设置</button>
-            <button type="button" onClick={()=>{
-              setAutoSyncEnabled(value=>{
-                const next=!value;
-                try{window.localStorage.setItem(autoSyncPreferenceKey,
-                  next?"on":"off");}catch{}
-                return next;
-              });
-            }}><ShieldCheck size={15}/> {autoSyncEnabled?"关闭联网自动同步":"开启联网自动同步"}</button>
+            {canEditAccount&&<button type="button" disabled={profilePending} onClick={toggleAutoSync}><ShieldCheck size={15}/> {autoSyncEnabled?"关闭联网自动同步":"开启联网自动同步"}</button>}
             <button type="button" disabled={!canEdit||snapshot.busy||syncBusy}
               onClick={event=>{
                 event.currentTarget.closest("details")?.removeAttribute("open");
                 void exportAndroidConcertReminders();
               }}>导出安卓演出／座位提醒 JSON</button>
-            <button type="button" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");backToV2();}}>经典版 V2</button>
             <a href="https://qiledger.pages.dev/" target="_blank" rel="noopener noreferrer" title="在 Qi-Ledger 中关联场次并记录实际消费">演出消费 · Qi-Ledger <ExternalLink size={13}/></a>
             <a href="https://qihub.pages.dev/" target="_blank" rel="noopener noreferrer">QiHub 工作台 <ExternalLink size={13}/></a>
           </div>
@@ -976,10 +1047,9 @@ export function V3RealWorkspace() {
             </div>
             <footer>
               <button type="button" onClick={()=>setMapEditor(null)}>取消</button>
-              <button type="button" className="v3-btn-primary" onClick={()=>{
+              <button type="button" className="v3-btn-primary" disabled={profilePending} onClick={()=>{
                 if(currentStorageScope()!==mapEditor.scope)return;
-                writeSettings({...readSettings(),map:mapEditor.map});setMapRevision(n=>n+1);setMapEditor(null);
-                setNotice("地图设置已保存。");
+                void saveSharedSettings({...readSettings(),map:mapEditor.map}).then(()=>{setMapEditor(null);setNotice("地图设置已保存。");}).catch(error=>{setMapEditor(null);setNotice(error instanceof Error?error.message:"地图设置保存失败");});
               }}>保存地图设置</button>
             </footer>
           </section>
@@ -1020,18 +1090,12 @@ export function V3RealWorkspace() {
             onZoom={setZoomMedia}/>
         : undefined}
   >
-    {import.meta.env.VITE_V3_BETA==="1" && <aside role="note" className="v3-real-save-notice">
-      {import.meta.env.VITE_V3_BETA_BASE==="pages"
-        ? "此试用页与正式 V2 共用域名和本机存储；本机模式编辑可能同步体现在 V2。请先导出可恢复备份。"
-        : "此试用站使用独立域名，旧 V2 本机数据不会自动跨域出现；可从 V2 导出后在此导入。"}
-      账号模式仍以 V2 为写入端时，此处只读；试用页不代表正式切换。
-    </aside>}
     {cloudMode.error && access.mode==="account" && <div role="alert" className="v3-real-save-notice">{cloudMode.error}</div>}
     {notice && <div className="v3-real-save-notice" role="status">{notice}
       <button type="button" onClick={()=>setNotice("")} aria-label="关闭提示">×</button></div>}
     {!validScope || snapshot.error ? <section className="v3-real-panel" role="alert">
       <h2>无法读取当前档案</h2><p>{snapshot.error||"当前未登录私有账号。"}</p>
-      <button type="button" onClick={backToV2}>切换至经典版 V2（编辑与同步）</button>
+      <button type="button" onClick={()=>setReload(n=>n+1)}>重新读取档案</button>
     </section> : snapshot.busy ? <section className="v3-real-panel" role="status">正在读取当前设备的档案快照…</section> :
     <>
       {page==="档案" && <>
@@ -1082,8 +1146,8 @@ export function V3RealWorkspace() {
             onClick={()=>setFeaturedOpen(value=>!value)}>精选现场 {featuredOpen?"收起":"展开"}</button>}
           {filterApplied&&<button type="button" className="v3-real-refine-clear"
             onClick={clearArchiveFilters}>清除筛选</button>}
-          {mode==="海报"&&<label className="v3-poster-size">海报大小<select aria-label="海报大小" value={posterSize} onChange={e=>setPosterSize(e.target.value as typeof posterSize)}>
-            <option value="balanced">标准</option><option value="compact">紧凑</option><option value="large">大图</option>
+          {mode==="海报"&&<label className="v3-poster-size">海报每行数量<select aria-label="海报每行数量" disabled={profilePending} value={sharedSettings.posterColumns} onChange={e=>void saveSharedSettings({...readSettings(),posterColumns:Number(e.target.value)}).catch(error=>setNotice(error.message))}>
+            {[2,3,4,5,6].map(count=><option key={count} value={count}>{count} 张</option>)}
           </select></label>}
           <span className="v3-real-results" aria-live="polite">{filterApplied?"筛选结果":"全部演出"} <b>{active.length}</b> / {visibleModel.records.length} 场</span>
         </div>
@@ -1098,7 +1162,7 @@ export function V3RealWorkspace() {
         {!active.length?<div className="v3-real-panel"><h2>{filterApplied?"没有符合条件的记录":"尚无演出档案"}</h2>
           <p>{filterApplied?"当前筛选下没有演出。":"添加演出后，即可在所有收藏、浏览与分析视图中查看。"}</p>{filterApplied?<button type="button" onClick={clearArchiveFilters}>显示全部档案</button>:canEdit&&<button type="button" onClick={()=>startEdit(null)}>添加演出</button>}</div>:
         collectionModes.includes(mode as CollectionMode)?
-          <V3ArchiveCollections mode={mode as CollectionMode} records={active} themeEvidence={records}
+          <V3ArchiveCollections key={actualScope} mode={mode as CollectionMode} records={active} themeEvidence={records} walletLayout={sharedSettings.workspacePreferences?.wallet} onWalletLayout={layout=>savePreferences({wallet:layout})}
             onConfirmTheme={canEdit?confirmTourTheme:undefined}
             onOpen={setSelectedId}
             onOpenMenu={(record,pos)=>openRecordMenu(record,pos.x,pos.y)}
@@ -1106,7 +1170,7 @@ export function V3RealWorkspace() {
             onShare={record=>{setShareGroup(null);setShareRecord(record);setSelectedId(null);setSharing(true);}}
             onShareGroup={(rows,title)=>{setShareRecord(null);setShareGroup({scope:actualScope,ids:rows.map(r=>r.id),title});setSelectedId(null);setSharing(true);}}/>:
                 mode==="海报"?<section className="v3-real-panel v3-real-gallery-panel" aria-label="全部演出">
-          <div className="v3-real-poster-grid" data-poster-size={posterSize}>
+          <div className="v3-real-poster-grid" style={{"--v3-poster-track-min":`max(140px, calc((100% - ${(sharedSettings.posterColumns-1)*16}px) / ${sharedSettings.posterColumns}))`} as CSSProperties}>
             {active.map(record=><PosterCard key={record.id} record={record}
               onOpen={setSelectedId}
               onOpenMenu={(rec,pos)=>openRecordMenu(rec,pos.x,pos.y)}
@@ -1153,16 +1217,16 @@ export function V3RealWorkspace() {
 
         <div className="v3-settings-grid">
           <div className="v3-settings-primary">
-            {(canEditLocal||canEditAccount) && <section className="v3-real-restore" aria-label="V3 完整备份恢复">
+            {canEdit && <section className="v3-real-restore" aria-label="完整备份恢复">
               <div className="v3-settings-card-head">
                 <strong>完整档案备份恢复</strong>
                 <span>SHA-256 原图核验</span>
               </div>
-              <p>仅接受已验证原图 SHA-256 的 V3 全量备份。先审查，再在一个本机事务中只新增、绝不覆盖或清空旧档案；云端同步需另行授权。</p>
+              <p>支持包含原图校验清单的完整备份。校验后仅新增记录，不覆盖已有档案。</p>
               <label className="v3-glass-file-picker">
                 <Upload size={16} aria-hidden="true"/>
-                <span>{restoreBusy?"正在校验备份文件…":restorePreview?`已载入：${restorePreview.name}`:"选择 V3 原图完整备份 (.json)"}</span>
-                <input type="file" accept=".json,application/json" aria-label="选择 V3 原图完整备份"
+                <span>{restoreBusy?"正在校验备份文件…":restorePreview?`已载入：${restorePreview.name}`:"选择原图完整备份 (.json)"}</span>
+                <input type="file" accept=".json,application/json" aria-label="选择原图完整备份"
                   disabled={restoreBusy} onChange={event=>void inspectRestore(event.currentTarget.files?.[0])}/>
               </label>
               {restorePreview&&restorePreview.scope===actualScope&&
@@ -1175,36 +1239,41 @@ export function V3RealWorkspace() {
                 </div>}
             </section>}
 
-            <section className="v3-real-advanced-data">
+            <section className="v3-settings-card v3-recycle-card" aria-label="回收站">
+              <div className="v3-settings-card-head"><strong>回收站</strong><span>{records.filter(row=>row.deletedAt).length} 条</span></div>
+              {records.some(row=>row.deletedAt)?<div className="v3-recycle-list">{records.filter(row=>row.deletedAt).map(row=><article key={row.id}>
+                <div><strong>{row.title}</strong><small>{row.date} · {row.city||"城市待补"}</small></div>
+                <button type="button" disabled={!canEdit||syncBusy} onClick={()=>void restoreTrashedRecord(row)}>恢复档案</button>
+              </article>)}</div>:<p>回收站为空。</p>}
+            </section>
+
+            {access.mode==="account"&&validScope&&<section className="v3-real-advanced-data">
               <button type="button" className="v3-advanced-toggle" aria-expanded={showLegacyDiagnostics}
                 onClick={()=>setShowLegacyDiagnostics(open=>!open)}>
-                <span>旧版兼容与同步诊断（高级）</span>
+                <span>数据完整性与同步诊断</span>
                 <small>{showLegacyDiagnostics?"收起":"展开"}</small>
               </button>
               {showLegacyDiagnostics&&<div className="v3-advanced-body">
-                <div className="v3-advanced-v2-row">
-                  <p>仅在需要核查旧版数据或同步问题时使用；不会自动迁移或改写记录。</p>
-                  <button type="button" className="v3-real-classic-fallback" onClick={backToV2}>
-                    打开经典版 V2
-                  </button>
-                </div>
                 {access.mode==="account" && validScope &&
                   <V3MigrationPanel settings={readSettings()} records={records}
-                    personalConnected={hasPersonalCloudConnection(readSettings())}/>}
+                    personalConnected={hasPersonalCloudConnection(readSettings())} secureAccount={canEditAccount}/>}
               </div>}
-            </section>
+            </section>}
           </div>
 
           <aside className="v3-settings-sidebar">
+            {profileUnsynced&&<section className="v3-settings-card"><div className="v3-settings-card-head"><strong>账号设置待同步</strong></div><p>本机设置已保留，确认后重新上传。</p><button type="button" disabled={profilePending} onClick={()=>void saveSharedSettings(readSettings()).catch(error=>setNotice(error.message))}>重试设置同步</button></section>}
+            {profilePending?<p role="status">正在同步账号设置…</p>:<AccountSettingsCard key={actualScope} settings={sharedSettings} deviceOnly={access.mode==="device"} onSave={saveSharedSettings} onExit={access.signOutAndReturn}/>}
+            {access.mode==="device"&&<section className="v3-settings-card"><div className="v3-settings-card-head"><strong>界面布局</strong></div><button type="button" onClick={backToV2}>切换紧凑工作台</button></section>}
             <section className="v3-settings-card">
               <div className="v3-settings-card-head">
                 <strong>外观与明暗模式</strong>
-                <span>QiDesign v2</span>
+                <span>Liquid Glass</span>
               </div>
-              <p>统一切换整个 V3 工作区与分享编辑器的浅色/深色液态玻璃风格。</p>
+              <p>应用于整个工作区及分享编辑器。</p>
               <div className="v3-appearance-segment" role="group" aria-label="外观模式">
                 {(["system","light","dark"] as AppearanceMode[]).map(opt=>(
-                  <button key={opt} type="button" aria-pressed={appearance===opt} onClick={()=>setAppearance(opt)}>
+                  <button key={opt} type="button" aria-pressed={appearance===opt} disabled={profilePending} onClick={()=>changeAppearance(opt)}>
                     {opt==="system"?"跟随系统":opt==="light"?"浅色":"深色"}
                   </button>
                 ))}
@@ -1230,13 +1299,7 @@ export function V3RealWorkspace() {
                 <span>{autoSyncEnabled?"自动同步开":"手动同步"}</span>
               </div>
               <div className="v3-settings-link-list">
-                <button type="button" onClick={()=>{
-                  setAutoSyncEnabled(value=>{
-                    const next=!value;
-                    try{window.localStorage.setItem(autoSyncPreferenceKey,next?"on":"off");}catch{}
-                    return next;
-                  });
-                }}>{autoSyncEnabled?"关闭联网自动同步":"开启联网自动同步"}</button>
+                {canEditAccount&&<button type="button" disabled={profilePending} onClick={toggleAutoSync}>{autoSyncEnabled?"关闭联网自动同步":"开启联网自动同步"}</button>}
                 <button type="button" disabled={!canEdit||snapshot.busy||syncBusy} onClick={()=>void exportAndroidConcertReminders()}>
                   导出安卓演出／座位提醒 JSON
                 </button>

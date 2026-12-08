@@ -18,6 +18,8 @@
 .v3-collection-showcase-grid>article.is-featured{grid-column:span 2;grid-row:span 2;background:var(--v3-card-bg)}
 .v3-collection-showcase-image{display:block;min-width:0;border:0;padding:0;background:transparent;cursor:pointer}
 .v3-collection-showcase-image .v3-adaptive-poster{width:100%;border-radius:12px}
+.v3-collection-showcase-image{width:100%;max-width:100%;min-height:0}
+.v3-collection-showcase-image .v3-adaptive-poster{display:grid;width:100%;height:auto;aspect-ratio:var(--v3-adaptive-frame-ratio,.6666667)}
 .v3-collection-showcase-caption{display:grid;align-content:start;gap:6px;padding:1px 4px 5px;min-width:0}
 .v3-collection-showcase-caption>strong{font-size:13px;line-height:1.42;overflow-wrap:anywhere}
 .v3-collection-showcase-grid>.is-featured .v3-collection-showcase-caption>strong{font-size:18px}
