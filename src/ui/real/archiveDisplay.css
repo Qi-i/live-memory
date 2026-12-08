@@ -1,0 +1,33 @@
+/* Display choices are device-local. Original ticket stubs retain their own design. */
+.v3-workspace-shell[data-ui-system="v3"] .v3-display-options{position:relative;flex:0 0 auto;font-size:12px}
+.v3-display-options>summary{cursor:pointer;list-style:none;padding:8px 10px;border-radius:8px;background:var(--v3-control-bg);border:1px solid var(--v3-card-border)}
+.v3-display-options-body{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px;min-width:0}
+.v3-display-options-body label{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.v3-workspace-shell[data-ui-system="v3"] .v3-real-poster-grid[data-display-tint]{grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--v3-poster-track-min)),1fr));gap:8px;align-items:stretch}
+.v3-workspace-shell[data-ui-system="v3"] .v3-real-poster-grid .v3-real-poster-card{display:flex;flex-direction:column;min-width:0;box-shadow:0 2px 5px #17233412;backdrop-filter:none;-webkit-backdrop-filter:none;}
+.v3-workspace-shell[data-ui-system="v3"] .v3-real-poster-card .v3-real-poster-open{display:flex;flex:1;flex-direction:column;min-width:0;align-items:stretch}
+.v3-workspace-shell[data-ui-system="v3"] .v3-real-poster-card .v3-real-poster-meta{flex:1;min-height:0;min-width:0;padding:6px 7px;gap:2px;display:grid;align-content:start}
+.v3-workspace-shell[data-ui-system="v3"] .v3-real-poster-card .v3-real-poster-meta strong{display:block;overflow:visible;overflow-wrap:anywhere;line-height:1.25;font-size:calc(13px * var(--caption-scale,1));font-weight:650}
+.v3-workspace-shell[data-ui-system="v3"] .v3-real-poster-card .v3-real-poster-meta small{white-space:normal;overflow-wrap:anywhere;line-height:1.24;font-size:calc(11px * var(--caption-scale,1))}
+.v3-poster-ticket-line{display:flex!important;justify-content:space-between;gap:3px;flex-wrap:wrap}
+.v3-workspace-shell[data-ui-system="v3"] [data-display-inset="true"] .v3-real-poster-image{width:calc(100% - 10px);margin:5px 5px 0;border-radius:7px;overflow:hidden}
+.v3-workspace-shell[data-ui-system="v3"] [data-display-tint="true"] .v3-real-poster-meta,
+.v3-workspace-shell[data-ui-system="v3"] [data-display-tint="true"] .v3-real-index-row{background:linear-gradient(135deg,color-mix(in srgb,var(--v3-cover-tint,var(--poster-a,var(--v3-accent))) 24%,var(--v3-card-bg)),color-mix(in srgb,var(--poster-b,var(--v3-accent)) 12%,var(--v3-card-bg)))}
+.v3-workspace-shell[data-ui-system="v3"] [data-display-tint="false"] .v3-real-poster-meta{background:var(--v3-card-bg)}
+.v3-workspace-shell[data-ui-system="v3"] .v3-real-index-list[data-display-tint]{grid-template-columns:repeat(var(--list-columns,1),minmax(0,1fr));align-items:stretch;gap:6px}
+.v3-workspace-shell[data-ui-system="v3"] .v3-real-index-list .v3-real-index-heading strong{font-size:calc(13px * var(--caption-scale,1));white-space:normal;overflow-wrap:anywhere}
+.v3-workspace-shell[data-ui-system="v3"] .v3-real-index-list .v3-real-index-heading small{font-size:calc(11px * var(--caption-scale,1));white-space:normal;overflow-wrap:anywhere}
+.v3-workspace-shell[data-ui-system="v3"] .v3-real-index-row{backdrop-filter:none;-webkit-backdrop-filter:none}
+.v3-workspace-shell[data-ui-system="v3"] .v3-wallet-compact-list{display:grid;gap:4px}
+.v3-workspace-shell[data-ui-system="v3"] .v3-wallet-compact-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:10px 12px;text-align:left;color:var(--v3-ink);background:linear-gradient(135deg,color-mix(in srgb,var(--ticket-a,var(--v3-accent)) 25%,var(--v3-card-bg)),var(--v3-card-bg));border:1px solid var(--v3-card-border);border-radius:12px;cursor:pointer}
+.v3-wallet-compact-row strong{overflow-wrap:anywhere;font-size:13px}
+.v3-wallet-compact-row small{color:var(--v3-muted);font-size:11px;display:block}
+.v3-workspace-shell[data-ui-system="v3"] .v3-collection>header:empty{display:none}
+@media(max-width:610px){
+  .v3-workspace-shell[data-ui-system="v3"] .v3-real-poster-grid .v3-real-poster-meta{padding:5px;gap:2px}
+  .v3-workspace-shell[data-ui-system="v3"] .v3-real-poster-grid .v3-real-poster-meta strong{font-size:calc(12px * var(--caption-scale,1))}
+  .v3-workspace-shell[data-ui-system="v3"] .v3-real-index-list[data-display-tint]{grid-template-columns:repeat(var(--list-columns,1),minmax(0,1fr))}
+  .v3-workspace-shell[data-ui-system="v3"] .v3-real-index-list .v3-real-index-row{grid-template-columns:32px minmax(0,1fr) auto;gap:5px;padding:5px;min-height:0}
+  .v3-workspace-shell[data-ui-system="v3"] .v3-real-index-list .v3-real-index-thumb{width:32px}
+  .v3-wallet-compact-row{grid-template-columns:minmax(0,1fr) auto}
+}

@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {resolve,extname,sep} from 'node:path';
+import {chromium} from 'playwright';
+
+// Exercise the compiled application against a disposable, offline origin.
+// No development server, real accounts, or external network are needed.
+const origin='http://localhost';
+const root=resolve('dist');
+const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2'};
+const browser=await chromium.launch({headless:true,...(process.env.V3_BROWSER_EXECUTABLE?{executablePath:process.env.V3_BROWSER_EXECUTABLE}:{})});
+try{
+  for(const width of [390,1440]){
+    const context=await browser.newContext({viewport:{width,height:900},serviceWorkers:'block'});
+    await context.route('**/*',async route=>{
+      const url=new URL(route.request().url());
+      if(url.origin!==origin)return route.abort();
+      const path=url.pathname.replace(/^\/live-memory\/?/,'').replace(/^\//,'');
+      const file=resolve(root,path||'index.html');
+      if(file!==root&&!file.startsWith(root+sep))return route.abort();
+      try{await route.fulfill({body:await readFile(file),contentType:mime[extname(file)]||'application/octet-stream'});}catch{await route.fulfill({status:404,body:''});}
+    });
+    await context.addInitScript(()=>localStorage.setItem('live-memory-device-only-v1','1'));
+    const page=await context.newPage();
+    const errors=[];page.on('pageerror',error=>errors.push(error.message));
+    await page.goto(origin+'/live-memory/?v3-real-workspace=1');
+    try{await page.locator('[data-ui-system="v3"]').waitFor({timeout:12000});}catch(error){console.error('Application boot',errors,await page.locator('body').innerText());throw error;}
+    await page.evaluate(async()=>{
+      const canvas=document.createElement('canvas');canvas.width=240;canvas.height=360;const ctx=canvas.getContext('2d');ctx.fillStyle='#5548b3';ctx.fillRect(0,0,240,360);
+      const src=canvas.toDataURL(),date='2026-09-27T00:00:00.000Z';
+      const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('echo-archive-v2:device-local',1);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});
+      await new Promise((resolve,reject)=>{const tx=db.transaction('records','readwrite');for(let i=0;i<6;i++){const id=`display-${i}`;tx.objectStore('records').put({schemaVersion:2,id,title:i===0?'一个相对较长的演唱会测试标题':'演出 '+i,city:'北京',venue:'测试场馆',date:'2026-09-27',time:'19:30',status:'watched',recordState:'normal',category:'concert',artists:['测试艺人'],lineup:[],companions:[],tags:[],setlist:[],seat:'A区',price:380,media:[{id:'poster-'+i,recordId:id,kind:'poster',src,width:240,height:360,source:'local',createdAt:date,updatedAt:date}],sourceChannel:'',favorite:false,colors:['#6554AE','#94A3B8'],createdAt:date,updatedAt:date});}tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});db.close();
+    });
+    await page.reload();await page.locator('.v3-real-poster-card').first().waitFor();
+    await page.locator('.v3-display-options summary').click();
+    await page.getByLabel('内嵌海报',{exact:true}).check();
+    await page.getByLabel('海报配色',{exact:true}).uncheck();
+    await page.getByLabel('票务信息',{exact:true}).uncheck();
+    assert.equal(await page.locator('.v3-real-poster-grid').getAttribute('data-display-inset'),'true');
+    assert.equal(await page.locator('.v3-poster-ticket-line').count(),0);
+    const boxes=await page.locator('.v3-real-poster-card').evaluateAll(cards=>cards.map(c=>({top:c.offsetTop,height:c.offsetHeight})));
+    for(const box of boxes)assert.ok(boxes.filter(b=>Math.abs(b.top-box.top)<2).every(b=>Math.abs(b.height-box.height)<2));
+    await page.reload();await page.locator('.v3-real-poster-card').first().waitFor();
+    assert.equal(await page.locator('.v3-real-poster-grid').getAttribute('data-display-inset'),'true');
+    if(await page.locator('.v3-view-library').isVisible())await page.locator('.v3-view-library').getByRole('button',{name:'票夹',exact:true}).click();else await page.getByLabel('更多档案视图').selectOption('票夹');
+    await page.getByRole('button',{name:'紧凑票夹',exact:true}).click();
+    assert.equal(await page.locator('.v3-wallet-compact-row').count(),6);
+    await page.getByRole('button',{name:'海报票夹',exact:true}).click();
+    assert.equal(await page.locator('.v3-collection-wallet').count(),6);
+    if(await page.locator('.v3-view-library').isVisible())await page.locator('.v3-view-library').getByRole('button',{name:'票根',exact:true}).click();else await page.getByLabel('更多档案视图').selectOption('票根');
+    assert.equal(await page.locator('.v3-collection-stub').count(),6);
+    assert.deepEqual(errors,[]);
+    console.log(`${width}px: optional styles, row alignment, persisted display preferences and unchanged ticket stubs verified.`);
+    await context.close();
+  }
+}finally{await browser.close()}

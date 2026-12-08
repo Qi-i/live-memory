@@ -37,6 +37,7 @@ import "./adaptivePoster.css";
 import "./v3ArchiveRefinements.css";
 import "./v3Collections.css";
 import "./v3LiquidSystem.css";
+import "./archiveDisplay.css";
 
 type Page = "档案" | "统计" | "城市" | "数据";
 type Mode = "海报"|"时间线"|"列表"|CollectionMode;
@@ -46,6 +47,11 @@ const viewGroups=[{label:"收藏",items:[["海报",Images],["画报",Sparkles],[
 const viewPreferenceKey="live-memory-v3-archive-view";
 const sharedViewMarkerKey="live-memory-shared-default-view";
 const autoSyncPreferenceKey="live-memory-v3-auto-sync";
+type ArchiveDisplay = {tint:boolean;inset:boolean;details:boolean;listColumns:1|2;captionSize:number;ratio:number};
+const displayKey="live-memory-v3-display-layout";
+function readArchiveDisplay():ArchiveDisplay {
+  try{const v=JSON.parse(localStorage.getItem(displayKey)||"{}");return {tint:v.tint!==false,inset:v.inset===true,details:v.details!==false,listColumns:v.listColumns===2?2:1,captionSize:[.85,1,1.15].includes(v.captionSize)?v.captionSize:1,ratio:[0,.5,2/3,.75,.8,1].includes(v.ratio)?v.ratio:0};}catch{return {tint:true,inset:false,details:true,listColumns:1,captionSize:1,ratio:0};}
+}
 const sharedViews:Record<AppSettings["defaultView"],Mode>={poster:"海报",wallet:"票夹",ticket:"票根",timeline:"时间线",price:"票价",summary:"汇总",calendar:"日历",venue:"城市/场馆",list:"列表"};
 function readAutoSyncPreference(){
   try{return readSettings().workspacePreferences?.autoSync??(window.localStorage.getItem(autoSyncPreferenceKey)!=="off");}
@@ -74,12 +80,13 @@ function backToV2() {
   }
   window.location.assign(url.href);
 }
-function PosterCard({record,onOpen,onOpenMenu,frameRatio,onNaturalRatio}:{
+function PosterCard({record,onOpen,onOpenMenu,frameRatio,onNaturalRatio,details}:{
   record:EventRecord;
   onOpen:(id:string)=>void;
   onOpenMenu:(record:EventRecord,pos:{x:number;y:number})=>void;
   frameRatio:number;
   onNaturalRatio:(id:string,ratio:number)=>void;
+  details:boolean;
 }){
   const src=useCachedMediaSrc(primaryMedia(record));
   return <article className="v3-real-poster-card v3-interactive-card"
@@ -92,7 +99,9 @@ function PosterCard({record,onOpen,onOpenMenu,frameRatio,onNaturalRatio}:{
         onNaturalRatio={ratio=>onNaturalRatio(record.id,ratio)}/>
       <span className="v3-real-poster-meta">
         <strong title={record.title}>{record.title}</strong>
-        <small>{record.date} · {record.city||"城市待补"}</small>
+        <small>{[record.date,record.time].filter(Boolean).join(" ")}</small>
+        <small>{[record.city,details&&record.venue].filter(Boolean).join(" · ")}</small>
+        {details&&(record.seat||record.price!=null)&&<small className="v3-poster-ticket-line"><span>{record.seat}</span>{record.price!=null&&<b>¥{record.price}</b>}</small>}
       </span>
     </button>
     <button className="v3-real-poster-edit v3-more-trigger" type="button"
@@ -182,20 +191,22 @@ function TimelineArt({record}:{record:EventRecord}){
   const src=useCachedMediaSrc(primaryMedia(record,["poster"]));
   return <AdaptivePoster className="v3-timeline-art" src={src} alt="" frameRatio={2/3}/>;
 }
-function RecordIndexCard({record,onOpen,onOpenMenu,frameRatio}:{
+function RecordIndexCard({record,onOpen,onOpenMenu,frameRatio,details}:{
   record:EventRecord;
   onOpen:(id:string)=>void;
   onOpenMenu:(record:EventRecord,pos:{x:number;y:number})=>void;
   frameRatio:number;
+  details:boolean;
 }){
   const src=useCachedMediaSrc(primaryMedia(record));
-  return <article className="v3-real-index-row" data-record-id={record.id} data-v3-record-id={record.id}>
+  return <article className="v3-real-index-row" data-record-id={record.id} data-v3-record-id={record.id} style={{"--poster-a":record.colors[0],"--poster-b":record.colors[1]} as CSSProperties}>
     <AdaptivePoster className="v3-real-index-thumb" src={src} alt="" frameRatio={frameRatio}/>
     <button type="button" className="v3-real-index-heading" onClick={()=>onOpen(record.id)}>
       <strong>{record.title}</strong>
-      <small>{record.artists.join(" · ")||"艺人待补"} · {record.venue||"场馆待补"}</small>
+      <small>{[record.artists.join(" · "),record.venue].filter(Boolean).join(" · ")}</small>
+      {details&&(record.seat||record.price!=null)&&<small>{[record.seat,record.price!=null?`¥${record.price}`:null].filter(Boolean).join(" · ")}</small>}
     </button>
-    <time>{record.date||"日期待补"}</time>
+    <time>{[record.date,record.time].filter(Boolean).join(" ")}</time>
     <span className="v3-real-index-place">{record.city||"城市待补"}</span>
     <div className="v3-real-index-actions">
       <button type="button" className="v3-more-trigger" aria-label={"更多操作 "+record.title} title="更多操作（或右键行）"
@@ -263,6 +274,8 @@ export function V3RealWorkspace() {
   const profileQueue=useRef<Promise<unknown>>(Promise.resolve());
   const [profileUnsynced,setProfileUnsynced]=useState(false);
   const [mode,setMode]=useState<Mode>(savedArchiveMode);
+  const [display,setDisplay]=useState(readArchiveDisplay);
+  const updateDisplay=(patch:Partial<ArchiveDisplay>)=>setDisplay(current=>{const next={...current,...patch};try{localStorage.setItem(displayKey,JSON.stringify(next));}catch{}return next;});
   const [featuredOpen,setFeaturedOpen]=useState(false);
   useEffect(()=>{
     try{window.localStorage.setItem(viewPreferenceKey,mode);window.localStorage.setItem(sharedViewMarkerKey,sharedSettings.defaultView);}catch{ /* private browsing */ }
@@ -1157,6 +1170,12 @@ export function V3RealWorkspace() {
           {mode==="海报"&&<label className="v3-poster-size">海报每行数量<select aria-label="海报每行数量" disabled={profilePending} value={sharedSettings.posterColumns} onChange={e=>void saveSharedSettings({...readSettings(),posterColumns:Number(e.target.value)}).catch(error=>setNotice(error.message))}>
             {[2,3,4,5,6].map(count=><option key={count} value={count}>{count} 张</option>)}
           </select></label>}
+          {(mode==="海报"||mode==="列表")&&<details className="v3-display-options"><summary>布局</summary><div className="v3-display-options-body">
+            <label><input type="checkbox" checked={display.tint} onChange={e=>updateDisplay({tint:e.target.checked})}/>海报配色</label>
+            <label><input type="checkbox" checked={display.details} onChange={e=>updateDisplay({details:e.target.checked})}/>票务信息</label>
+            {mode==="海报"?<><label><input type="checkbox" checked={display.inset} onChange={e=>updateDisplay({inset:e.target.checked})}/>内嵌海报</label><label>比例<select value={display.ratio} onChange={e=>updateDisplay({ratio:Number(e.target.value)})}>{[[0,"自动"],[.5,"1:2"],[2/3,"2:3"],[.75,"3:4"],[.8,"4:5"],[1,"1:1"]].map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label></>:<label>列数<select value={display.listColumns} onChange={e=>updateDisplay({listColumns:e.target.value==="2"?2:1})}><option value="1">1列</option><option value="2">2列</option></select></label>}
+            <label>字号<select value={display.captionSize} onChange={e=>updateDisplay({captionSize:Number(e.target.value)})}><option value={.85}>小</option><option value={1}>标准</option><option value={1.15}>大</option></select></label>
+          </div></details>}
           <span className="v3-real-results" aria-live="polite">{filterApplied?"筛选结果":"全部演出"} <b>{active.length}</b> / {visibleModel.records.length} 场</span>
         </div>
         {advancedFilters&&<div className="v3-real-refine-bar v3-advanced-facets">
@@ -1178,11 +1197,11 @@ export function V3RealWorkspace() {
             onShare={record=>{setShareGroup(null);setShareRecord(record);setSelectedId(null);setSharing(true);}}
             onShareGroup={(rows,title)=>{setShareRecord(null);setShareGroup({scope:actualScope,ids:rows.map(r=>r.id),title});setSelectedId(null);setSharing(true);}}/>:
                 mode==="海报"?<section key={mode} className="v3-real-panel v3-real-gallery-panel v3-view-enter" aria-label="全部演出">
-          <div className="v3-real-poster-grid" style={{"--v3-poster-track-min":`max(140px, calc((100% - ${(sharedSettings.posterColumns-1)*16}px) / ${sharedSettings.posterColumns}))`} as CSSProperties}>
+          <div className="v3-real-poster-grid" data-display-tint={display.tint} data-display-inset={display.inset} style={{"--v3-poster-track-min":`max(72px, calc((100% - ${(sharedSettings.posterColumns-1)*8}px) / ${sharedSettings.posterColumns}))`,"--archive-columns":sharedSettings.posterColumns,"--caption-scale":display.captionSize} as CSSProperties}>
             {active.map(record=><PosterCard key={record.id} record={record}
               onOpen={setSelectedId}
               onOpenMenu={(rec,pos)=>openRecordMenu(rec,pos.x,pos.y)}
-              frameRatio={frameRatio} onNaturalRatio={measurePoster}/>)}
+              frameRatio={display.ratio||frameRatio} onNaturalRatio={measurePoster} details={display.details}/>)}
           </div></section>:
         mode==="时间线"?<section className="v3-real-panel v3-real-chronicle">
           <header><h2>演出时间线</h2></header>
@@ -1199,11 +1218,11 @@ export function V3RealWorkspace() {
           </div>)}
         </section>:
         <section className="v3-real-panel v3-real-index-panel" aria-label="演出索引">
-          <div className="v3-real-index-list">
+          <div className="v3-real-index-list" data-display-tint={display.tint} style={{"--list-columns":display.listColumns,"--caption-scale":display.captionSize} as CSSProperties}>
             {active.map(record=><RecordIndexCard key={record.id} record={record}
               onOpen={setSelectedId}
               onOpenMenu={(rec,pos)=>openRecordMenu(rec,pos.x,pos.y)}
-              frameRatio={frameRatio}/>)}
+              frameRatio={display.ratio||frameRatio} details={display.details}/>)}
           </div>
         </section>}
       </>}

@@ -77,8 +77,6 @@ function Actions({record,onOpen,onOpenMenu,onEdit,onShare}:Props&{record:EventRe
 }
 function Showcase({records,onOpen,onOpenMenu,onEdit,onShare}:Omit<Props,"mode">){
   return <section className="v3-collection v3-collection-showcase" aria-label="画报视图">
-    <header><span>THE LIVE EDITION</span><h2>现场画报</h2>
-      <p>自然比例海报画册 · 点击查看详情，右键管理。</p></header>
     <div className="v3-collection-showcase-grid">
       {records.map(record=><article key={record.id} className="v3-interactive-card"
         data-v3-record-id={record.id}
@@ -114,6 +112,7 @@ function readWalletLayout():{ratio:WalletRatio;columns:WalletColumns}{
 /** Vertical Digital Pass Deck (Apple Wallet metaphor — clearly distinct from horizontal Stubs). */
 function Wallet({records,onOpen,onOpenMenu,onEdit,onShare,presentation=false,walletLayout,onWalletLayout}:Omit<Props,"mode">&{presentation?:boolean}){
   const [localLayout,setLocalLayout]=useState(readWalletLayout);
+  const [compact,setCompact]=useState(()=>{try{return localStorage.getItem("live-memory-wallet-compact")==="1"}catch{return false}});
   const layout=walletLayout||localLayout;
   const setLayout=(update:(current:typeof layout)=>typeof layout)=>{
     const next=update(layout);setLocalLayout(next);
@@ -124,17 +123,16 @@ function Wallet({records,onOpen,onOpenMenu,onEdit,onShare,presentation=false,wal
   const style={"--v3-wallet-cover-ratio":layout.ratio,
     "--v3-wallet-track-min":columns?`max(168px, calc((100% - ${(columns-1)*16}px) / ${columns}))`:"228px"} as CSSProperties;
   return <section className="v3-collection v3-wallet-deck" aria-label="票夹视图">
-    <header><span>DIGITAL PASS WALLET</span><h2>我的演出票夹</h2>
-      <p>竖版电子票包 · 海报视觉置顶，票务与座位一目了然。</p></header>
     {!presentation&&<div className="v3-wallet-layout-controls" aria-label="票夹布局">
-      <label>封面比例<select aria-label="票夹封面比例" value={layout.ratio} onChange={e=>setLayout(current=>({...current,ratio:e.target.value as WalletRatio}))}>
+      <button type="button" aria-pressed={compact} onClick={()=>{setCompact(v=>{try{localStorage.setItem("live-memory-wallet-compact",v?"0":"1")}catch{}return !v;})}}>{compact?"海报票夹":"紧凑票夹"}</button>
+      <label>封面比例<select disabled={compact} aria-label="票夹封面比例" value={layout.ratio} onChange={e=>setLayout(current=>({...current,ratio:e.target.value as WalletRatio}))}>
         {walletRatios.map(ratio=><option key={ratio} value={ratio}>{ratio.replace("/",":")}</option>)}
       </select></label>
-      <label>每行数量<select aria-label="票夹每行数量" value={layout.columns} onChange={e=>setLayout(current=>({...current,columns:e.target.value as WalletColumns}))}>
+      <label>每行数量<select disabled={compact} aria-label="票夹每行数量" value={layout.columns} onChange={e=>setLayout(current=>({...current,columns:e.target.value as WalletColumns}))}>
         {walletColumns.map(count=><option key={count} value={count}>{count==="auto"?"自动":count+" 张"}</option>)}
       </select></label>
     </div>}
-    <div className="v3-collection-wallet-grid" style={style}>
+    {compact&&!presentation?<div className="v3-wallet-compact-list">{records.map(record=><button type="button" key={record.id} data-v3-record-id={record.id} className="v3-wallet-compact-row" style={{"--ticket-a":record.colors[0]} as CSSProperties} onClick={()=>onOpen(record.id)}><span><strong>{record.title}</strong><small>{[record.date,record.time,record.city,record.seat].filter(Boolean).join(" · ")}</small></span><span>{record.price!=null?`¥${record.price}`:""} ›</span></button>)}</div>:<div className="v3-collection-wallet-grid" style={style}>
       {records.map(record=><article className="v3-collection-wallet v3-wallet-pass v3-interactive-card" key={record.id}
         data-v3-record-id={record.id}
         onClick={()=>onOpen(record.id)}
@@ -161,14 +159,12 @@ function Wallet({records,onOpen,onOpenMenu,onEdit,onShare,presentation=false,wal
           </div>
         </div>
       </article>)}
-    </div>
+    </div>}
   </section>;
 }
 /** Horizontal Collector's Ticket Stub (Perforated physical ticket + barcode stub). */
 function Stubs({records,onOpen,onOpenMenu,onEdit,onShare}:Omit<Props,"mode">){
   return <section className="v3-collection v3-stubs-deck" aria-label="票根视图">
-    <header><span>COLLECTOR TICKET STUBS</span><h2>纪念票根</h2>
-      <p>横版实体票根 · 海报背光玻璃、打孔撕口与独立副券条码。</p></header>
     <div className="v3-collection-stubs">
       {records.map(record=><article key={record.id} className="v3-collection-stub v3-interactive-card"
         data-v3-record-id={record.id}
@@ -376,7 +372,6 @@ function TourThemes({records,onOpen,onEdit,onShareGroup,themeEvidence,onConfirmT
   const shown=selected?[selected]:groups;
   return <section className="v3-collection v3-tour-collection" aria-label="巡演主题视图">
     <div className="v3-tour-topbar">
-      <header><h2>巡演主题收藏</h2><p>同艺人档案相互辅助识别 · 筛选不会改变主题判定 · 人工确认优先</p></header>
       <div className="v3-tour-filters">
         <label className="v3-collection-local-filter">艺人<select aria-label="巡演艺人" value={selected?.artist||""} onChange={e=>setArtist(e.target.value)}><option value="">全部艺人</option>{groups.map(g=><option key={g.artist}>{g.artist}</option>)}</select></label>
         <label className="v3-collection-local-filter"><input type="checkbox" checked={pendingOnly} onChange={e=>setPendingOnly(e.target.checked)}/> 仅显示待确认主题</label>
@@ -393,7 +388,7 @@ function TourThemes({records,onOpen,onEdit,onShareGroup,themeEvidence,onConfirmT
           {onShareGroup&&<button type="button" onClick={()=>onShareGroup(theme.records,group.artist+" · "+theme.name)}>分享主题</button>}</div>
         <div className="v3-tour-poster-strip">{theme.records.map(r=><button type="button" key={r.id} data-v3-record-id={r.id} onClick={()=>onOpen(r.id)} aria-label={"查看 "+r.title}><Artwork record={r}/><span>{r.city||"城市待补"}</span><small>{r.date||"日期待补"}</small></button>)}</div>
         {(onEdit||(onConfirmTheme&&theme.key!=="unknown"&&theme.records.every(r=>r.artists.length===1)))&&<div className="v3-tour-footer-tools">
-          {onEdit&&<details className="v3-tour-corrections"><summary>核对主题</summary><p>在编辑器的「巡演主题（人工确认）」填写名称；留空则恢复自动识别。</p>{theme.records.map(r=><button type="button" key={r.id} onClick={()=>onEdit(r)}>{r.city} · {r.date} · 编辑</button>)}</details>}
+          {onEdit&&<details className="v3-tour-corrections"><summary>编辑场次</summary>{theme.records.map(r=><button type="button" key={r.id} onClick={()=>onEdit(r)}>{r.city} · {r.date} · 编辑</button>)}</details>}
           {onConfirmTheme&&theme.key!=="unknown"&&theme.records.every(r=>r.artists.length===1)&&<div className="v3-tour-corrections">
             {correction?.key===JSON.stringify([group.artist,theme.key])?<form onSubmit={async e=>{e.preventDefault();if(saving)return;setSaving(true);setError("");try{await onConfirmTheme(correction.rows,correction.artist,correction.name);setCorrection(null)}catch(e){setError(e instanceof Error?e.message:"批量确认未完成")}finally{setSaving(false)}}}>
               <label>确认当前筛选内 {correction.rows.length} 场<input aria-label="批量确认主题" value={correction.name} maxLength={48} required disabled={saving} onChange={e=>setCorrection({...correction,name:e.target.value})}/></label>
