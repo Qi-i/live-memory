@@ -62,8 +62,9 @@ assert.match(workspace,/setPage\("数据"\)/);
 assert.match(workspace,/showLegacyDiagnostics&&<>/,
   "Legacy cloud reconciliation diagnostics only mount on explicit advanced action");
 assert.match(workspace,/className="v3-real-poster-meta"/);
-assert.match(workspace,/className="v3-real-poster-edit"/);
-assert.match(workspace,/<Pencil size=\{16\}/);
+assert.match(workspace,/className="v3-real-poster-edit v3-more-trigger"/);
+assert.match(workspace,/<MoreHorizontal size=\{16\}/);
+assert.match(workspace,/\{canEdit && \([\s\S]*?startEdit\(r\);[\s\S]*?<Pencil size=\{16\}/);
 assert.doesNotMatch(workspace,/<div className="v3-real-card-actions">/,
   "Do not waste a full row on redundant edit/detail buttons");
 assert.doesNotMatch(workspace,/aria-label=\{"更多详情 "\+record.title\}/);
