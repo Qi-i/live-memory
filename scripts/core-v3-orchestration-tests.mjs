@@ -134,6 +134,15 @@ const legacy = await sync.synchronizeRecords(legacyLocal, legacyCloud, new Memor
 assert.equal(legacy.reviews[0].action, "unbased-divergence");
 assert.equal(legacy.downloadedIds.length + legacy.uploadedIds.length, 0);
 
+const isolatedLocal=new MemoryRepo([edit(first,"本机旧记录"),{...first,id:"new-concert",title:"新增演出",date:"2027-01-01"}]);
+const isolatedCloud=new MemoryCloud([edit(first,"云端旧记录"),{...first,id:"phone-concert"}]);
+const isolated=await sync.synchronizeRecords(isolatedLocal,isolatedCloud,new MemoryBaselines(),{newRecordPolicy:"both"});
+assert.deepEqual(isolated.uploadedIds,["new-concert"]);
+assert.deepEqual(isolated.downloadedIds,["phone-concert"]);
+assert.equal(isolated.reviews.length,1);
+assert.equal(isolatedCloud.byId.get("one").record.title,"云端旧记录");
+assert.equal((await isolatedLocal.list()).find(row=>row.id==="one").title,"本机旧记录");
+
 // Local editing while the remote query is pending must make its upload defer.
 const racingLocal = new MemoryRepo([first]);
 const racingCloud = new MemoryCloud([first]);
@@ -241,8 +250,9 @@ offlineCloud.updateFromOtherDevice(edit(first,"新手机上传的离线海报"))
 offlineCloud.prepareIncoming = async () => {
   throw new Error("V3_OFFLINE_MEDIA_DOWNLOAD_FAILED");
 };
-await assert.rejects(sync.synchronizeRecords(offlineLocal, offlineCloud, offlineBase),
-  /V3_OFFLINE_MEDIA_DOWNLOAD_FAILED/);
+const blockedMedia=await sync.synchronizeRecords(offlineLocal,offlineCloud,offlineBase);
+assert.equal(blockedMedia.downloadedIds.length,0);
+assert.deepEqual(blockedMedia.deferredIds,["one"]);
 assert.equal((await offlineLocal.list())[0].title, first.title,
   "Local archive must remain unchanged when remote image materialization fails");
 assert.equal(offlineBase.read("one"),offlineAck,

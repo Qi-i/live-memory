@@ -11,9 +11,10 @@ type Provider = "account" | "personal";
 const REVIEW_LABELS: Record<MigrationReviewItem["action"], string> = {
   "push-new": "仅本机", "pull-new": "仅云端",
   "push": "本机单端更新", "pull": "云端单端更新",
-  "conflict": "双端并发修改", "unbased-divergence": "历史基线未知",
-  "defer-absence": "缺失待核实",
+  "conflict": "本机和云端均有修改", "unbased-divergence": "两端内容不同",
+  "defer-absence": "曾同步的档案缺失",
 };
+const FIELD_LABELS:Record<string,string>={title:"演出名称",date:"演出日期",time:"时间",city:"城市",venue:"场馆",address:"地址",coordinates:"坐标",artists:"艺人",lineup:"阵容",price:"票价",publicPriceRange:"票价范围",seat:"座位",companions:"同行人",tags:"标签",note:"备注",setlist:"歌单",sourceChannel:"购票渠道",sourceUrl:"来源链接",media:"图片",mediaTombstones:"图片删除记录",status:"观看状态",recordState:"场次状态",deletedAt:"回收站状态",favorite:"收藏",category:"演出类型",colors:"配色",importConfidence:"导入识别信息"};
 interface ProviderState {
   audit: ReadOnlySyncAudit;
   bootstrap?: BaselineBootstrapReport;
@@ -25,6 +26,7 @@ interface Props {
   personalConnected: boolean;
   secureAccount?: boolean;
   maintenance?: boolean;
+  onRecordsChanged?:()=>void;
 }
 
 /**
@@ -33,11 +35,13 @@ interface Props {
  * mutations. Only user-invoked, identical-content baseline metadata adoption.
  * The V2 app remains authoritative until the complete cutover gate passes.
  */
-export function V3MigrationPanel({ settings, records, personalConnected, secureAccount=false, maintenance=false }: Props) {
+export function V3MigrationPanel({ settings, records, personalConnected, secureAccount=false, maintenance=false,onRecordsChanged }: Props) {
   const backupAudit = useMemo(() => auditBackupPortability(records), [records]);
   const [states, setStates] = useState<Partial<Record<Provider, ProviderState>>>({});
   const [pending, setPending] = useState<Provider | null>(null);
   const [error, setError] = useState("");
+  const [choice,setChoice]=useState<{item:MigrationReviewItem;side:"local"|"cloud"}|null>(null);
+  const [resolving,setResolving]=useState(false);
   const scopeGeneration = useRef(0);
   const backupInFlight = useRef<number | null>(null);
   const backupJobCounter = useRef(0);
@@ -58,6 +62,7 @@ export function V3MigrationPanel({ settings, records, personalConnected, secureA
     setStates({});
     setPending(null);
     setError("");
+    setChoice(null);
     setBackupStatus("");
     setMirrorFile(null);
     setMirrorPreview(null);
@@ -95,6 +100,21 @@ export function V3MigrationPanel({ settings, records, personalConnected, secureA
     } finally {
       if (scopeGeneration.current === requestGeneration && currentStorageScope() === requestScope) setPending(null);
     }
+  }
+
+  async function resolveChoice(){
+    if(!choice||resolving||!secureAccount||!choice.item.localRevision||!choice.item.remoteRevision)return;
+    const scope=currentStorageScope(),generation=scopeGeneration.current;
+    setResolving(true);setError("");
+    try{
+      const {createV3SyncRuntime}=await import("../../infrastructure/createV3SyncRuntime");
+      const runtime=await createV3SyncRuntime(settings,"secure-account");
+      if(currentStorageScope()!==scope||scopeGeneration.current!==generation)return;
+      await runtime.resolveRecordConflict(choice.item.id,choice.side,choice.item.localRevision,choice.item.remoteRevision);
+      if(currentStorageScope()!==scope||scopeGeneration.current!==generation)return;
+      setChoice(null);onRecordsChanged?.();await inspect("account",false,true);
+    }catch(e){if(currentStorageScope()===scope&&scopeGeneration.current===generation)setError(e instanceof Error&&/[\u4e00-\u9fff]/.test(e.message)?e.message:"保存未完成，请重新读取差异后重试。");}
+    finally{setResolving(false);}
   }
 
   // Read-only record reconciliation is user-initiated. It must never silently
@@ -474,22 +494,25 @@ export function V3MigrationPanel({ settings, records, personalConnected, secureA
         {(["account", "personal"] as Provider[]).map((provider) => {
           const enabled = provider === "account" || personalConnected;
           const state = states[provider];
-          const label = provider === "account" ? secureAccount?"账号云端":"账号文字备份" : "个人云端";
+          if(secureAccount&&provider!=="account")return null;
+          const label = provider === "account" ? secureAccount?"账号云端":"账号备份" : "个人云端";
           return (
             <div className="v3-migration-provider" key={provider}>
               <div className="v3-migration-title">
                 <strong>{label}</strong>
-                <span>{enabled ? state ? "已检查" : "待对账" : "尚未连接"}</span>
+                <span>{enabled ? state ? "已检查" : "尚未读取" : "尚未连接"}</span>
               </div>
               {state ? (
                 <>
                   <div className="v3-migration-counts">
                     <span>本机 <b>{state.audit.localRecords}</b></span>
                     <span>云端 <b>{state.audit.remoteRecords}</b></span>
-                    <span>未解决 <b>{state.audit.unresolved}</b></span>
+                    <span>待上传 <b>{state.audit.actions.push+state.audit.actions["push-new"]}</b></span>
+                    <span>待下载 <b>{state.audit.actions.pull+state.audit.actions["pull-new"]}</b></span>
+                    <span>待处理 <b>{state.audit.unresolved}</b></span>
                   </div>
                   <p>{state.audit.requiresMigrationReview
-                    ? "存在档案差异或缺失，请核对后同步。"
+                    ? "有内容不同的档案。其他新增或单端修改可以继续同步。"
                     : "当前检查未发现档案冲突。"}</p>
 
                   {state.review && (
@@ -501,13 +524,13 @@ export function V3MigrationPanel({ settings, records, personalConnected, secureA
                           <div key={item.id} className="v3-migration-review-item">
                             <strong title={item.title}>{item.title}</strong>
                             <span>{REVIEW_LABELS[item.action]}</span>
-                            <small>差异字段：{item.differingFields.length
-                              ? item.differingFields.join("、")
-                              : item.localPresent && item.remotePresent ? "待进一步核验" : "仅单侧存在"}</small>
+                            <small>{item.differingFields.length?item.differingFields.map(field=>FIELD_LABELS[field]||field).join("、"):item.localPresent?"本机有记录":"云端有记录"}</small>
+                            {item.differences?.length? <div className="v3-sync-field-comparison">{item.differences.map(diff=><div key={diff.field}><b>{FIELD_LABELS[diff.field]||diff.field}</b><div><small>本机</small><span>{diff.local}</span></div><div><small>云端</small><span>{diff.cloud}</span></div></div>)}</div>:null}
+                            {secureAccount&&["conflict","unbased-divergence"].includes(item.action)&&<div className="v3-migration-actions"><button type="button" disabled={resolving} onClick={()=>setChoice({item,side:"local"})}>使用本机内容</button><button type="button" disabled={resolving} onClick={()=>setChoice({item,side:"cloud"})}>使用云端内容</button></div>}
+                            {choice?.item.id===item.id&&<div role="alert" className="v3-sync-confirm"><p>将「{item.title}」统一为{choice.side==="local"?"本机":"云端"}内容，另一端的差异将被替换。</p><button type="button" disabled={resolving} onClick={()=>void resolveChoice()}>{resolving?"正在保存…":"确认使用"}</button><button type="button" disabled={resolving} onClick={()=>setChoice(null)}>取消</button></div>}
                           </div>
                         ))}
                       </div>
-                      <p>仅展示字段名称，不自动选择本机或云端版本，也不上传、删除记录。</p>
                     </div>
                   )}
                   {state.bootstrap && (
@@ -518,17 +541,17 @@ export function V3MigrationPanel({ settings, records, personalConnected, secureA
                     </p>
                   )}
                 </>
-              ) : <p>尚未检查，可核对记录与图片状态。</p>}
+              ) : <p>点击读取差异，查看尚未上传、下载或需要处理的具体档案。</p>}
               <div className="v3-migration-actions">
                 <button type="button" className="button ghost"
                   disabled={!enabled || pending !== null}
-                  onClick={() => void inspect(provider)}>
-                  {pending === provider ? "检查中…" : "只读对账"}
+                  onClick={() => void inspect(provider, false, true)}>
+                  {pending === provider ? "读取中…" : "读取同步差异"}
                 </button>
-                <button type="button" className="button ghost"
+                {!secureAccount&&<button type="button" className="button ghost"
                   disabled={!enabled || pending !== null || !state}
                   title="只为内容一致、二次核验仍未变化的记录建立本机版本摘要；不会上传或覆盖"
-                  onClick={() => void inspect(provider, true)}>建立一致记录基线</button>
+                  onClick={() => void inspect(provider, true)}>刷新同步记录</button>}
                 <button type="button" className="button ghost"
                   disabled={!enabled || pending !== null || !state}
                   onClick={() => void inspect(provider, false, true)}>查看差异明细</button>

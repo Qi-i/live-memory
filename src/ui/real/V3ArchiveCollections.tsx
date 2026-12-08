@@ -78,7 +78,7 @@ function Actions({record,onOpen,onOpenMenu,onEdit,onShare}:Props&{record:EventRe
 function Showcase({records,onOpen,onOpenMenu,onEdit,onShare}:Omit<Props,"mode">){
   return <section className="v3-collection v3-collection-showcase" aria-label="画报视图">
     <header><span>THE LIVE EDITION</span><h2>现场画报</h2>
-      <p>自然比例海报画册 · 点击查看详情，悬停右上角或右键管理。</p></header>
+      <p>自然比例海报画册 · 点击查看详情，右键管理。</p></header>
     <div className="v3-collection-showcase-grid">
       {records.map(record=><article key={record.id} className="v3-interactive-card"
         data-v3-record-id={record.id}

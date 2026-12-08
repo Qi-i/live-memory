@@ -79,7 +79,8 @@ const ui=await readFile(new URL("../src/ui/system/V3MigrationPanel.tsx",import.m
 const runtime=await readFile(new URL("../src/infrastructure/createV3SyncRuntime.ts",import.meta.url),"utf8");
 assert.match(runtime,/async review\(\): Promise<MigrationReview>/);
 assert.match(ui,/await runtime\.review\(\)/);
-assert.match(ui,/item\.differingFields\.join\("、"\)/);
-assert.match(ui,/仅展示字段名称，不自动选择本机或云端版本/);
+assert.match(ui,/item\.differingFields\.map\(field=>FIELD_LABELS\[field\]\|\|field\)\.join\("、"\)/);
+assert.match(ui,/resolveRecordConflict\(choice.item.id,choice.side,choice.item.localRevision,choice.item.remoteRevision\)/);
+assert.match(ui,/确认使用/);
 assert.doesNotMatch(ui,/console\.(log|debug|info)\(/);
 console.log("V3 real-data migration review passed: no baseline, true conflicts, one-sided, 100-item safety cap, metadata-only output and RLS-scope gate.");

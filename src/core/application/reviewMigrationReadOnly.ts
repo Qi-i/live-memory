@@ -14,6 +14,9 @@ export interface MigrationReviewItem {
   remotePresent: boolean;
   /** Field NAMES only: never serialized field contents or media bytes. */
   differingFields: string[];
+  differences?: {field:string;local:string;cloud:string}[];
+  localRevision?: string;
+  remoteRevision?: string;
 }
 export interface MigrationReview {
   total: number;
@@ -43,6 +46,20 @@ function differenceNames(local: EventRecord, remote: EventRecord, media: boolean
     .slice(0, 16);
 }
 
+// Only display human-readable field values in the authenticated browser.
+// Never display signed URLs, storage paths, raw media bytes or credentials.
+function displayValue(record:EventRecord,field:string):string{
+  if(field==="media")return record.media.map(asset=>`${asset.title||asset.kind} · ${asset.width&&asset.height?`${asset.width}×${asset.height}`:"图片"}${asset.size?` · ${Math.round(asset.size/1024)} KB`:""}`).join("；")||"无图片";
+  if(field==="mediaTombstones")return `${record.mediaTombstones?.length||0} 项已移除图片`;
+  if(field==="sourceUrl")return record.sourceUrl?"已填写来源链接":"未填写";
+  const value=(record as unknown as Record<string,unknown>)[field];
+  if(value===undefined||value===null||value==="")return "未填写";
+  if(field==="status")return ({watched:"已看",planned:"计划",wish:"想看"} as Record<string,string>)[String(value)]||String(value);
+  if(field==="deletedAt")return value?"已移入回收站":"正常";
+  const content=typeof value==="object"?JSON.stringify(value):String(value);
+  return content.slice(0,500);
+}
+
 /** Read only: display which old records require review, without selecting a winner. */
 export async function reviewMigrationReadOnly(
   local: Pick<RecordRepository, "scope" | "list">,
@@ -61,22 +78,27 @@ export async function reviewMigrationReadOnly(
   for (const id of allIds) {
     const here = device.get(id);
     const there = remote.get(id)?.record;
+    const localRevision=here?await recordRevision(here,cloud.includeMedia):undefined;
+    const remoteRevision=there?await recordRevision(there,cloud.includeMedia):undefined;
     const decision = decideRecordSync({
-      localRevision: here ? await recordRevision(here, cloud.includeMedia) : undefined,
-      remoteRevision: there ? await recordRevision(there, cloud.includeMedia) : undefined,
+      localRevision,
+      remoteRevision,
       acknowledgedRevision: baseline.read(id),
     });
     if (decision.action === "unchanged") continue;
     total += 1;
     if (items.length >= MAX_ITEMS) continue;
     const title = (here?.title || there?.title || "未命名记录").trim().slice(0, 160) || "未命名记录";
+    const differingFields=here&&there?differenceNames(here,there,cloud.includeMedia):[];
     items.push({
       id,
       title,
       action: decision.action,
       localPresent: Boolean(here),
       remotePresent: Boolean(there),
-      differingFields: here && there ? differenceNames(here, there, cloud.includeMedia) : [],
+      differingFields,
+      localRevision,remoteRevision,
+      ...(here&&there?{differences:differingFields.map(field=>({field,local:displayValue(here,field),cloud:displayValue(there,field)}))}:{}),
     });
   }
   return { total, displayed: items.length, truncated: total > items.length, items };

@@ -894,6 +894,37 @@
 }
 
 /* Memories Journal — remove legacy #fcfaf4 yellow & #29382e green */
+.v3-workspace-shell[data-ui-system="v3"]:not([data-v3-surface="editorial"]) :is(.v3-real-poster-meta,.v3-collection-showcase-caption) {
+  background: linear-gradient(140deg, color-mix(in srgb, var(--v3-cover-tint,var(--poster-a,var(--ticket-a,#82909d))) 33%, var(--v3-card-bg)),color-mix(in srgb,var(--v3-cover-tint,var(--poster-b,var(--ticket-b,#82909d))) 17%,var(--v3-card-bg))) !important;
+  color:var(--v3-ink);
+  width:100%;
+  box-sizing:border-box;
+}
+@media (hover:hover) and (pointer:fine) {
+  .v3-workspace-shell .v3-real-poster-card .v3-real-poster-edit,
+  .v3-workspace-shell .v3-collection-showcase-grid .v3-floating-actions {
+    opacity:0 !important;pointer-events:none !important;
+  }
+  .v3-workspace-shell .v3-real-poster-card .v3-real-poster-edit:focus-visible,
+  .v3-workspace-shell .v3-collection-showcase-grid .v3-floating-actions:focus-within {
+    opacity:1 !important;pointer-events:auto !important;
+  }
+}
+@media (hover:none),(pointer:coarse) {
+  .v3-workspace-shell .v3-more-trigger,.v3-workspace-shell .v3-floating-actions{opacity:0 !important;pointer-events:none !important;}
+  .v3-workspace-shell .v3-more-trigger:focus-visible,.v3-workspace-shell .v3-floating-actions:focus-within{opacity:1 !important;pointer-events:auto !important;}
+  .v3-workspace-shell [data-v3-record-id]{-webkit-touch-callout:none;user-select:none;touch-action:pan-y;transition:transform 150ms ease,filter 150ms ease;}
+  .v3-workspace-shell [data-v3-record-id].is-long-pressing{transform:scale(.975);filter:brightness(.96);}
+}
+@keyframes v3-menu-in{from{opacity:0;transform:translateY(5px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes v3-view-in{from{opacity:.55;transform:translateY(5px)}to{opacity:1;transform:none}}
+.v3-record-context-menu{animation:v3-menu-in 150ms cubic-bezier(.2,.8,.2,1);transform-origin:top left}
+.v3-view-enter,.v3-collection-presentation>.v3-collection{animation:v3-view-in 170ms ease-out}
+@media(prefers-reduced-motion:reduce){.v3-record-context-menu,.v3-view-enter,.v3-collection-presentation>.v3-collection{animation:none}.v3-workspace-shell [data-v3-record-id]{transition:none}}
+.v3-sync-field-comparison {display:grid;gap:6px;margin:6px 0}
+.v3-sync-field-comparison>div {display:grid;grid-template-columns:minmax(64px,.6fr) minmax(0,1fr) minmax(0,1fr);gap:8px;padding:6px;border-bottom:1px solid var(--v3-border);font-size:12px}
+.v3-sync-field-comparison>div>div {display:grid;gap:3px;overflow-wrap:anywhere;min-width:0}
+.v3-sync-confirm {padding:8px;border:1px solid var(--v3-border);border-radius:8px}
 .v3-workspace-shell[data-ui-system="v3"]:not([data-v3-surface="editorial"]) .v3-memory-journal-grid > article {
   color: var(--v3-ink);
 }

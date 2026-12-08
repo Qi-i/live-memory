@@ -11,14 +11,15 @@ assert.match(ui, /await import\("\.\.\/\.\.\/infrastructure\/createV3SyncRuntime
   "The real-data adapter must be imported only on user action, never in demo preview");
 assert.match(ui, /await runtime\.audit\(\)/);
 assert.match(ui, /await runtime\.bootstrapMatchingHistory\(\)/);
-assert.match(ui, /onClick=\{\(\) => void inspect\(provider\)\}/);
+assert.match(ui, /onClick=\{\(\) => void inspect\(provider, false, true\)\}/);
 assert.match(ui, /onClick=\{\(\) => void inspect\(provider, true\)\}/);
 assert.match(ui, /state\.audit\.unresolved/);
 assert.match(ui, /state\.bootstrap\.deferred/);
 assert.doesNotMatch(ui, /\.synchronize\(|\.compareAndSwap\(|\.upsert\(|\.delete\(|replaceAllRecords|localStorage\.clear|\.upload\(/,
   "Migration diagnostics may not invoke V3 record writes or modify V2 archives");
 assert.match(runtime, /async bootstrapMatchingHistory\(\)/);
-assert.match(runtime, /if \(oneSided > 0 && !options\.initialTransferApproved\)/);
+assert.match(runtime, /if \(oneSided > 0 && !options\.initialTransferApproved && this\.remote\.provider !== "secure-account"\)/);
+assert.match(runtime,/this\.remote\.provider!=="secure-account"\|\|await this\.remote\.writerMode\(\)!=="v3"/);
 assert.doesNotMatch(ui, /console\.(log|info|debug)\s*\(/,
   "No record IDs, private data or connection settings may be logged");
 console.log("V3 real-data workbench contract passed: click-only audited access, safe metadata baseline and no V2 write takeover.");

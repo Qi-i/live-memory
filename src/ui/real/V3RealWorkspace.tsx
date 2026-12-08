@@ -281,6 +281,7 @@ export function V3RealWorkspace() {
     scope:"",records:[],error:"",busy:true,
   });
   const [reload,setReload]=useState(0);
+  const [connectionReload,setConnectionReload]=useState(0);
   const [selectedId,setSelectedId]=useState<string|null>(null);
   const [cardMenu,setCardMenu]=useState<{record:EventRecord;x:number;y:number}|null>(null);
   const [sharing,setSharing]=useState(false);
@@ -306,6 +307,7 @@ export function V3RealWorkspace() {
   const accountRuntime=useRef<{scope:string;runtime:V3SyncRuntime}|null>(null);
   const rescueStarted=useRef<Set<string>>(new Set());
   const [syncBusy,setSyncBusy]=useState(false);
+  const syncInFlight=useRef(false);
   const [autoSyncEnabled,setAutoSyncEnabled]=useState(readAutoSyncPreference);
   const lastAutoSyncAt=useRef(0);
   const [transferApproval,setTransferApproval]=useState<{
@@ -425,8 +427,7 @@ export function V3RealWorkspace() {
               }
               const review=await runtime.audit();
               if(!alive||currentStorageScope()!==scope)return;
-              setSyncIssue(review.requiresMigrationReview?`${review.unresolved} 条档案需要核对版本。`:
-                review.actions["push-new"]||review.actions["pull-new"]?"存在尚未同步的新增档案。":"");
+              setSyncIssue(reviewMessage(review));
             }
             readyForRescue=true;
           }catch{
@@ -468,7 +469,7 @@ export function V3RealWorkspace() {
       });
     }
     return ()=>{alive=false;accountRuntime.current=null;};
-  },[access.mode,access.user?.id,validScope,actualScope,reload]);
+  },[access.mode,access.user?.id,validScope,actualScope,connectionReload]);
 
   useEffect(()=>{
     let alive=true;
@@ -597,7 +598,19 @@ export function V3RealWorkspace() {
       });
     };
     document.addEventListener("contextmenu",onContextMenu);
-    return ()=>document.removeEventListener("contextmenu",onContextMenu);
+    let timer:number|undefined,origin:{x:number;y:number;id:number;host:HTMLElement}|null=null,suppressUntil=0;
+    const cancel=()=>{window.clearTimeout(timer);origin?.host.classList.toggle("is-long-pressing",false);origin=null;};
+    const down=(event:PointerEvent)=>{
+      if(event.pointerType!=="touch"&&event.pointerType!=="pen")return;
+      cancel();const host=(event.target as Element)?.closest<HTMLElement>("[data-v3-record-id]");
+      if(!host?.closest(".v3-workspace-shell")||host.closest(".v3-record-context-menu"))return;
+      origin={x:event.clientX,y:event.clientY,id:event.pointerId,host};host.classList.add("is-long-pressing");
+      timer=window.setTimeout(()=>{if(!origin)return;const at=origin;suppressUntil=Date.now()+900;cancel();at.host.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,clientX:at.x,clientY:at.y}));},460);
+    };
+    const move=(event:PointerEvent)=>{if(origin&&event.pointerId===origin.id&&Math.hypot(event.clientX-origin.x,event.clientY-origin.y)>9)cancel();};
+    const click=(event:MouseEvent)=>{if(Date.now()<suppressUntil&&(event.target as Element)?.closest("[data-v3-record-id]")&&!(event.target as Element)?.closest(".v3-record-context-menu")){event.preventDefault();event.stopImmediatePropagation();suppressUntil=0;}};
+    document.addEventListener("pointerdown",down,{passive:true});document.addEventListener("pointermove",move,{passive:true});document.addEventListener("pointerup",cancel);document.addEventListener("pointercancel",cancel);document.addEventListener("scroll",cancel,true);document.addEventListener("click",click,true);
+    return ()=>{cancel();document.removeEventListener("contextmenu",onContextMenu);document.removeEventListener("pointerdown",down);document.removeEventListener("pointermove",move);document.removeEventListener("pointerup",cancel);document.removeEventListener("pointercancel",cancel);document.removeEventListener("scroll",cancel,true);document.removeEventListener("click",click,true);};
   },[records,canEdit]);
 
   useEffect(()=>{
@@ -848,37 +861,25 @@ export function V3RealWorkspace() {
   };
 
   const safeSync=async()=>{
-    if(!canEditAccount||syncBusy)return;
+    if(!canEditAccount||syncBusy||syncInFlight.current)return;
     const scoped=accountRuntime.current;
     if(!scoped||scoped.scope!==currentStorageScope())return;
+    syncInFlight.current=true;
     setSyncBusy(true);
     try{
       if(await scoped.runtime.writerMode()!=="v3"||currentStorageScope()!==scoped.scope)
         throw Error("V3_ACCOUNT_WRITER_NOT_ACTIVE");
       const audit=await scoped.runtime.audit();
-      if(audit.requiresMigrationReview){
-        setTransferApproval(null);
-        setSyncIssue("存在需要确认的历史版本差异。");
-        setNotice("请在数据与备份中核对历史版本差异。");
-        return;
-      }
+      if(audit.requiresMigrationReview)setSyncIssue(`${audit.unresolved} 条档案存在版本差异，其余档案可正常同步。`);
       const push=audit.actions["push-new"],pull=audit.actions["pull-new"];
-      if((push||pull)&&(!transferApproval||
-          transferApproval.scope!==scoped.scope||
-          transferApproval.push!==push||transferApproval.pull!==pull)){
-        setTransferApproval({scope:scoped.scope,push,pull});
-        setNotice(`首次同步预计本机新增上传 ${push} 条、云端新增下载 ${pull} 条。
-          请检查数量，再点击一次“安全同步”以确认；不会覆盖不同内容的历史记录。`);
-        return;
-      }
       const result=await scoped.runtime.synchronize({
         v2AutoSyncDisabled:true, initialTransferApproved:push+pull>0,
       });
       if(currentStorageScope()!==scoped.scope)throw Error("V3_ACCOUNT_SESSION_CHANGED");
       setTransferApproval(null);
-      setSyncIssue(result.deferredIds.length?"部分档案待重试。":"");
-      setNotice(`同步完成：上传 ${result.uploadedIds.length} 条、
-        下载 ${result.downloadedIds.length} 条，待重试 ${result.deferredIds.length} 条。`);
+      const pending=result.reviews.length+result.deferredIds.length;
+      setSyncIssue(pending?`${result.reviews.length} 条版本冲突，${result.deferredIds.length} 条待重试。`:"");
+      setNotice(`${pending?"部分同步完成":"同步完成"}：上传 ${result.uploadedIds.length} 条、下载 ${result.downloadedIds.length} 条，冲突 ${result.reviews.length} 条，待重试 ${result.deferredIds.length} 条。`);
       setReload(n=>n+1);
     }catch(error){
       const reason=error instanceof Error?error.message:"";
@@ -886,7 +887,7 @@ export function V3RealWorkspace() {
       setNotice(reason.includes("V3_SYNC_MIGRATION_REVIEW_REQUIRED")
         ? "云端或本机存在需要审查的历史差异；没有进行覆盖式同步。"
         : "同步未完成：身份变化、网络故障或云端版本冲突。已保留本机记录，请重新检查。");
-    }finally{setSyncBusy(false);}
+    }finally{syncInFlight.current=false;setSyncBusy(false);}
   };
   useEffect(()=>{
     if(!autoSyncEnabled||!canEditAccount||cloudMode.mode!=="v3"||
@@ -894,24 +895,24 @@ export function V3RealWorkspace() {
     let active=true;
     let running=false;
     const check=async()=>{
-      if(!active||running||!navigator.onLine||document.hidden||
+      if(!active||running||syncInFlight.current||!navigator.onLine||document.hidden||
         syncBusy||snapshot.busy||editing||restoreBusy||exportBusy)return;
       if(Date.now()-lastAutoSyncAt.current<60_000)return;
       const scoped=accountRuntime.current;
       if(!scoped||scoped.scope!==currentStorageScope())return;
       running=true;
+      syncInFlight.current=true;
       lastAutoSyncAt.current=Date.now();
       try{
         if(await scoped.runtime.writerMode()!=="v3"||
           currentStorageScope()!==scoped.scope)return;
         const audit=await scoped.runtime.audit();
         if(!active||currentStorageScope()!==scoped.scope)return;
-        if(audit.requiresMigrationReview){setSyncIssue(`${audit.unresolved} 条档案需要核对版本。`);return;}
-        if(audit.actions["push-new"]){setSyncIssue(`${audit.actions["push-new"]} 条新增档案待上传，请确认同步。`);return;}
+        if(audit.requiresMigrationReview)setSyncIssue(`${audit.unresolved} 条档案存在版本差异。`);
         const result=await scoped.runtime.synchronize({
           v2AutoSyncDisabled:true,initialTransferApproved:false,ongoingAutoSync:true,
         });
-        if(active&&currentStorageScope()===scoped.scope)setSyncIssue(result.deferredIds.length?"部分档案待重试。":"");
+        if(active&&currentStorageScope()===scoped.scope)setSyncIssue(result.reviews.length||result.deferredIds.length?`${result.reviews.length} 条版本冲突，${result.deferredIds.length} 条待处理。`:"");
         if(active&&currentStorageScope()===scoped.scope&&
           (result.uploadedIds.length||result.downloadedIds.length)){
           setReload(n=>n+1);
@@ -919,7 +920,7 @@ export function V3RealWorkspace() {
         }
       }catch{
         if(active&&currentStorageScope()===scoped.scope)setSyncIssue("同步暂未完成，请检查网络或重试。");
-      }finally{running=false;}
+      }finally{running=false;syncInFlight.current=false;}
     };
     const online=()=>{void check();};
     window.addEventListener("online",online);
@@ -969,7 +970,7 @@ export function V3RealWorkspace() {
           : "正在连接"}</small></div>
       {syncIssue&&<details className="v3-sync-status"><summary><CloudAlert size={15}/> 同步待处理</summary>
         <div className="v3-glass-popover"><p>{syncIssue}</p><div className="v3-popover-actions">
-          <button type="button" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setPage("数据");setShowLegacyDiagnostics(true);}}>查看同步诊断</button>
+          <button type="button" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setPage("数据");setShowLegacyDiagnostics(true);}}>查看待同步档案</button>
           {canEditAccount&&<button type="button" className="is-accent" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");void safeSync();}} disabled={syncBusy}>重试同步</button>}
         </div></div>
       </details>}
@@ -980,7 +981,7 @@ export function V3RealWorkspace() {
         {canEdit && <button className="v3-real-action-primary" type="button" onClick={()=>startEdit(null)}>
           {canEditLocal?"新增本机演出":"新增演出"}</button>}
         {canEditAccount && <button className="v3-real-sync-trigger" type="button" onClick={()=>void safeSync()} disabled={syncBusy||snapshot.busy}>
-          {syncBusy?"同步中…":"安全同步"}</button>}
+          {syncBusy?"同步中…":transferApproval?"确认同步":"同步"}</button>}
         <button type="button" onClick={()=>{setShareRecord(null);setShareGroup(null);setSharing(true);}}
           disabled={!records.length}>制作分享图</button>
         {canEdit && <button type="button" onClick={()=>setImportOpen(true)}
@@ -994,7 +995,7 @@ export function V3RealWorkspace() {
           disabled={profilePending} onClick={()=>changeAppearance(appearance==="system"?"light":appearance==="light"?"dark":"system")}>
           {appearance==="dark"?<Moon size={15}/>:appearance==="light"?<Sun size={15}/>:<span className="v3-theme-auto-dot">A</span>}
         </button>
-        <button type="button" onClick={()=>setReload(n=>n+1)}
+        <button type="button" onClick={()=>{setReload(n=>n+1);if(access.mode==="account"&&cloudMode.mode!=="v3")setConnectionReload(n=>n+1);}}
           disabled={snapshot.busy||syncBusy}>刷新</button>
         <details className="v3-real-more-tools">
           <summary aria-label="更多工具">更多</summary>
@@ -1169,7 +1170,7 @@ export function V3RealWorkspace() {
             onEdit={canEdit?startEdit:undefined}
             onShare={record=>{setShareGroup(null);setShareRecord(record);setSelectedId(null);setSharing(true);}}
             onShareGroup={(rows,title)=>{setShareRecord(null);setShareGroup({scope:actualScope,ids:rows.map(r=>r.id),title});setSelectedId(null);setSharing(true);}}/>:
-                mode==="海报"?<section className="v3-real-panel v3-real-gallery-panel" aria-label="全部演出">
+                mode==="海报"?<section key={mode} className="v3-real-panel v3-real-gallery-panel v3-view-enter" aria-label="全部演出">
           <div className="v3-real-poster-grid" style={{"--v3-poster-track-min":`max(140px, calc((100% - ${(sharedSettings.posterColumns-1)*16}px) / ${sharedSettings.posterColumns}))`} as CSSProperties}>
             {active.map(record=><PosterCard key={record.id} record={record}
               onOpen={setSelectedId}
@@ -1250,13 +1251,13 @@ export function V3RealWorkspace() {
             {access.mode==="account"&&validScope&&<section className="v3-real-advanced-data">
               <button type="button" className="v3-advanced-toggle" aria-expanded={showLegacyDiagnostics}
                 onClick={()=>setShowLegacyDiagnostics(open=>!open)}>
-                <span>数据完整性与同步诊断</span>
+                <span>同步记录与冲突处理</span>
                 <small>{showLegacyDiagnostics?"收起":"展开"}</small>
               </button>
               {showLegacyDiagnostics&&<div className="v3-advanced-body">
                 {access.mode==="account" && validScope &&
                   <V3MigrationPanel settings={readSettings()} records={records}
-                    personalConnected={hasPersonalCloudConnection(readSettings())} secureAccount={canEditAccount}/>}
+                    personalConnected={hasPersonalCloudConnection(readSettings())} secureAccount={canEditAccount} onRecordsChanged={()=>{setReload(n=>n+1);void accountRuntime.current?.runtime.audit().then(audit=>setSyncIssue(reviewMessage(audit))).catch(()=>{});}}/>}
               </div>}
             </section>}
           </div>
@@ -1362,7 +1363,7 @@ export function V3RealWorkspace() {
 }
 
 function reviewMessage(audit: { requiresMigrationReview: boolean; unresolved: number; actions: { "push-new": number; "pull-new": number } }) {
-  if (audit.requiresMigrationReview) return `${audit.unresolved} 条档案需要核对版本。`;
-  if (audit.actions["push-new"] || audit.actions["pull-new"]) return "存在尚未同步的档案。";
-  return "档案已核对，部分历史原图仍待检查。";
+  if (audit.requiresMigrationReview) return `${audit.unresolved} 条档案存在版本冲突，点击查看具体差异。`;
+  if (audit.actions["push-new"] || audit.actions["pull-new"]) return `${audit.actions["push-new"]} 条待上传，${audit.actions["pull-new"]} 条待下载。`;
+  return "";
 }

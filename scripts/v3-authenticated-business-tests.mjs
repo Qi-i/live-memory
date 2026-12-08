@@ -103,11 +103,10 @@ assert.match(component,/await scoped\.runtime\.writerMode\(\)!=="v3"/,
 assert.match(component,/v2AutoSyncDisabled:true/);
 assert.match(component,/initialTransferApproved:push\+pull>0/);
 assert.match(component,/V3_SYNC_MIGRATION_REVIEW_REQUIRED/);
-assert.match(component,/setTransferApproval\(\{scope:scoped\.scope,push,pull\}\)/);
 assert.equal((component.match(/\.synchronize\(/g)||[]).length,4,
   "Only four gated V3 paths may synchronize: initial pull, manual, CDN recovery and reviewed reconnection");
-assert.match(component,/if\(audit\.requiresMigrationReview\)\{[^\n]*?return;\}\s*if\(audit\.actions\["push-new"\]\)\{[^\n]*?return;\}/,
-  "WAN reconnection must never silently bypass migration conflict review");
+assert.match(component,/if\(audit\.requiresMigrationReview\)setSyncIssue\([^\n]+\);\s*const result=await scoped\.runtime\.synchronize/,
+  "WAN reconnection reports conflicts and still transfers independent records");
 assert.match(component,/if\(local\.length===0\)/,
   "Automatic first-device restore must never overwrite pre-existing local history");
 assert.match(component,/review\.actions\["push-new"\]===0/,

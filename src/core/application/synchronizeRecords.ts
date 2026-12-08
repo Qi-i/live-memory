@@ -122,7 +122,7 @@ export async function synchronizeRecords(
         : { ...candidate.record, media: [], mediaTombstones: undefined };
       acknowledged = await cloud.compareAndSwap(upload, candidate.expected);
     } catch (error) {
-      if (error instanceof RemoteRevisionChanged) {
+      if (error instanceof RemoteRevisionChanged || (error instanceof Error && /^V3_(?:ACCOUNT_MEDIA|OFFLINE_MEDIA|MEDIA_UPLOAD_REQUIRED)/.test(error.message))) {
         // Re-check instead of inventing a conflict from one failed CAS.
         deferred.add(candidate.record.id);
         continue;
@@ -145,9 +145,10 @@ export async function synchronizeRecords(
     // BEFORE any new local record is committed or its baseline acknowledged.
     const durableCandidates: EventRecord[] = [];
     for (const candidate of downloadCandidates) {
-      durableCandidates.push(cloud.prepareIncoming
+      try{durableCandidates.push(cloud.prepareIncoming
         ? await cloud.prepareIncoming(candidate)
-        : candidate);
+        : candidate);}
+      catch(error){if(error instanceof Error&&/^V3_(?:ACCOUNT_MEDIA|OFFLINE_MEDIA)/.test(error.message)){deferred.add(candidate.id);continue;}throw error;}
     }
     const accepted = await local.applyRemoteIfUnchanged(snapshot, durableCandidates, { includeMedia: cloud.includeMedia });
     downloadedIds.push(...accepted.acceptedIds);

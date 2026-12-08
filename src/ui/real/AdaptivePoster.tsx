@@ -1,6 +1,31 @@
 import {useEffect,useState,type CSSProperties} from "react";
 import {posterDisplayMode} from "./posterFraming";
 
+// Sample decoded pixels only, without a second image request or a record edit.
+// Cross-origin images that prohibit canvas reads retain the saved palette.
+function tintCard(image:HTMLImageElement){
+  const card=image.closest<HTMLElement>(".v3-real-poster-card,.v3-collection-showcase-grid>article");
+  if(!card)return;
+  try{
+    const canvas=document.createElement("canvas");canvas.width=24;canvas.height=24;
+    const ctx=canvas.getContext("2d",{willReadFrequently:true});if(!ctx)return;
+    ctx.drawImage(image,0,0,24,24);
+    const pixels=ctx.getImageData(0,0,24,24).data;
+    const bins=new Map<string,{r:number;g:number;b:number;weight:number}>();
+    for(let i=0;i<pixels.length;i+=4){
+      const [r,g,b,a]=[pixels[i],pixels[i+1],pixels[i+2],pixels[i+3]];
+      if(a<200)continue;
+      const spread=Math.max(r,g,b)-Math.min(r,g,b);
+      const weight=1+spread/80;
+      const key=[r,g,b].map(v=>Math.floor(v/48)).join(":");
+      const bin=bins.get(key)||{r:0,g:0,b:0,weight:0};
+      bin.r+=r*weight;bin.g+=g*weight;bin.b+=b*weight;bin.weight+=weight;bins.set(key,bin);
+    }
+    const best=[...bins.values()].sort((a,b)=>b.weight-a.weight)[0];if(!best)return;
+    card.style.setProperty("--v3-cover-tint",`rgb(${Math.round(best.r/best.weight)} ${Math.round(best.g/best.weight)} ${Math.round(best.b/best.weight)})`);
+  }catch{/* image origin may prohibit reading pixels */}
+}
+
 /** Fit common posters edge-to-edge. A very unusual aspect ratio retains its
  * complete primary image over a blurred extension: no empty strips, no huge cut.
  */
@@ -26,6 +51,7 @@ export function AdaptivePoster({src,alt,frameRatio=2/3,className="",priority=fal
         onLoad={event=>{
           const image=event.currentTarget;
           if(image.naturalWidth>0&&image.naturalHeight>0){
+            tintCard(image);
             const ratio=image.naturalWidth/image.naturalHeight;
             setNaturalRatio(ratio);
             onNaturalRatio?.(ratio);

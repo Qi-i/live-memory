@@ -1,4 +1,4 @@
-import type { AppSettings } from "../domain";
+import type { AppSettings, EventRecord } from "../domain";
 import { inspectLegacyV3Adoption } from "../core/application/inspectLegacyV3Adoption";
 import { recordRevision, recordContentEqual } from "../core/sync/revision";
 import { blankRecord } from "../seeds";
@@ -50,6 +50,31 @@ export class V3SyncRuntime {
     return reviewMigrationReadOnly(this.local, this.remote, {
       read: (id) => baseline.get(id),
     });
+  }
+
+  /** A deliberate per-record choice, fenced by the exact content the user saw. */
+  async resolveRecordConflict(id:string,choice:"local"|"cloud",expectedLocal:string,expectedCloud:string):Promise<void>{
+    if(this.remote.provider!=="secure-account"||await this.remote.writerMode()!=="v3"||currentStorageScope()!==this.local.scope)throw Error("当前账号无法修改云端档案");
+    const baseline=await this.ledger.snapshot();
+    const snapshot=await this.local.list();
+    const here=snapshot.find(row=>row.id===id);
+    const there=(await this.remote.list()).find(row=>row.record.id===id);
+    if(!here||!there||await recordRevision(here,true)!==expectedLocal||await recordRevision(there.record,true)!==expectedCloud)throw Error("档案已变化，请重新读取差异后选择");
+    if(currentStorageScope()!==this.local.scope)throw Error("账号已切换");
+    let accepted:CloudRecordEnvelope=there;
+    if(choice==="local"){
+      const current=(await this.local.list()).find(row=>row.id===id);
+      if(!current||await recordRevision(current,true)!==expectedLocal)throw Error("本机档案已变化，请重新读取");
+      accepted=await this.remote.compareAndSwap(here,there.serverRevision);
+    }else{
+      await this.remote.prepareIncoming(there.record);
+      const current=(await this.remote.list()).find(row=>row.record.id===id);
+      if(!current||current.serverRevision!==there.serverRevision)throw Error("云端档案已变化，请重新读取");
+    }
+    const applied=await this.local.applyRemoteIfUnchanged(snapshot,[accepted.record],{includeMedia:true});
+    if(!applied.acceptedIds.includes(id))throw Error("本机出现新修改，请重新读取差异");
+    const result=await this.ledger.commitIfUnchanged(baseline,[{id,revision:await recordRevision(accepted.record,true)}]);
+    if(result.deferredIds.length)throw Error("同步记录已变化，请刷新确认结果");
   }
 
   /** Full personal cloud inventory for an explicit, user-downloaded
@@ -191,14 +216,36 @@ export class V3SyncRuntime {
     // and edits belong to the revision ledger, not the one-time V2 migration.
     // Repeating the strict legacy inventory comparison on every refresh
     // creates false migration failures for normal V3 changes.
-    if((await this.ledger.snapshot()).size>0){
-      await this.bootstrapMatchingHistory();
-      return 0;
-    }
+    const baseline=await this.ledger.snapshot();
     const local=await this.local.list();
     if(!local.length)return 0; // A completely fresh browser uses first-device pull.
     const first=await this.remote.list();
-    const initial=inspectLegacyV3Adoption(local,first.map(item=>item.record));
+    let initial;
+    try{if(baseline.size)throw Error("CHECK_UNACKNOWLEDGED_ONLY");initial=inspectLegacyV3Adoption(local,first.map(item=>item.record));}
+    catch{
+      // A newly added event must not prevent unrelated matching records from
+      // adopting their verified cloud media references. Check each ID alone.
+      const byId=new Map(local.map(row=>[row.id,row]));
+      const candidates=first.filter(item=>{
+        const here=byId.get(item.record.id);
+        if(!here||baseline.has(here.id))return false;
+        try{return inspectLegacyV3Adoption([here],[item.record]).changed>0;}catch{return false;}
+      });
+      const verified:EventRecord[]=[];
+      for(const item of candidates){
+        try{await this.remote.prepareIncoming(item.record);verified.push(item.record);}catch{/* keep the local record untouched */}
+      }
+      const again=new Map((await this.remote.list()).map(item=>[item.record.id,item]));
+      const before=new Map(candidates.map(item=>[item.record.id,item]));
+      const currentBaseline=await this.ledger.snapshot();
+      const stable=verified.filter(row=>{
+        const a=before.get(row.id),b=again.get(row.id);
+        return !currentBaseline.has(row.id)&&a&&b&&a.serverRevision===b.serverRevision&&recordContentEqual(a.record,b.record,true);
+      });
+      const applied=await this.local.applyRemoteIfUnchanged(local,stable,{includeMedia:true});
+      await this.bootstrapMatchingHistory();
+      return applied.acceptedIds.length;
+    }
     if(!initial.changed){
       await this.bootstrapMatchingHistory();
       return 0;
@@ -226,7 +273,7 @@ export class V3SyncRuntime {
     v2AutoSyncDisabled: true;
     /** Explicit opt-in only for first-time one-sided records. */
     initialTransferApproved?: boolean;
-    /** Only established secure accounts may automatically receive new cloud rows. */
+    /** The signed-in account has enabled automatic synchronization. */
     ongoingAutoSync?: true;
   }): Promise<SyncRunResult> {
     if (options?.v2AutoSyncDisabled !== true) {
@@ -237,19 +284,16 @@ export class V3SyncRuntime {
       throw new Error("V3_SERVER_CUTOVER_NOT_ACTIVE: Existing V2 clients may still overwrite cloud records");
     }
     const review = await this.audit();
-    if (review.requiresMigrationReview) {
+    if (review.requiresMigrationReview && this.remote.provider !== "secure-account") {
       throw new Error("V3_SYNC_MIGRATION_REVIEW_REQUIRED: Existing local and remote versions differ");
     }
     const oneSided = review.actions["pull-new"] + review.actions["push-new"];
-    const establishedPull = options.ongoingAutoSync === true &&
-      this.remote.provider === "secure-account" &&
-      review.actions["push-new"] === 0 &&
-      (await this.ledger.snapshot()).size > 0;
-    if (oneSided > 0 && !options.initialTransferApproved) {
-      if (!establishedPull) throw new Error("V3_INITIAL_TRANSFER_APPROVAL_REQUIRED: Confirm old records before first transfer");
+    const automatic = options.ongoingAutoSync === true && this.remote.provider === "secure-account";
+    if (oneSided > 0 && !options.initialTransferApproved && this.remote.provider !== "secure-account") {
+      throw new Error("V3_INITIAL_TRANSFER_APPROVAL_REQUIRED: Confirm records before first transfer");
     }
     return synchronizeWithLedger(this.local, this.remote, this.ledger, {
-      newRecordPolicy: options.initialTransferApproved ? "both" : establishedPull ? "pull-only" : "none",
+      newRecordPolicy: options.initialTransferApproved || automatic ? "both" : "none",
     });
   }
 }

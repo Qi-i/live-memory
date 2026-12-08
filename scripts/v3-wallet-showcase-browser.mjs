@@ -5,7 +5,7 @@ const base=process.env.V3_REAL_AUDIT_URL||"http://127.0.0.1:5174/live-memory/?v3
 const browser=await chromium.launch({headless:true,...(process.env.V3_BROWSER_EXECUTABLE?{executablePath:process.env.V3_BROWSER_EXECUTABLE}:{})});
 try{
   for(const width of [1440,390]){
-    const context=await browser.newContext({viewport:{width,height:900},serviceWorkers:"block"});
+    const context=await browser.newContext({viewport:{width,height:900},serviceWorkers:"block",hasTouch:width===390,isMobile:width===390});
     await context.addInitScript(()=>localStorage.setItem("live-memory-device-only-v1","1"));
     const page=await context.newPage();
     await page.goto(base);
@@ -26,6 +26,20 @@ try{
     await photo.evaluate(img=>img.decode());
     const geometry=await photo.evaluate(img=>({width:img.clientWidth,height:img.clientHeight,natural:img.naturalWidth,parent:img.closest("article").clientWidth}));
     assert.ok(geometry.width>=geometry.parent-4&&geometry.height>0&&geometry.natural>0,JSON.stringify(geometry));
+    const card=photo.locator("xpath=ancestor::article");
+    await page.waitForFunction(()=>Boolean(document.querySelector(".v3-collection-showcase-grid article")?.style.getPropertyValue("--v3-cover-tint")));
+    assert.equal(await card.locator(".v3-floating-actions").evaluate(el=>getComputedStyle(el).opacity),"0");
+    if(width===390){
+      const client=await context.newCDPSession(page);const bounds=await photo.boundingBox();
+      await client.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:bounds.x+bounds.width/2,y:bounds.y+40}]});
+      await page.locator(".v3-record-context-menu").waitFor({state:"visible"});
+      await client.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+      await page.getByRole("menuitem",{name:"编辑档案",exact:true}).waitFor();
+      await page.keyboard.press("Escape");
+      await page.locator(".v3-record-context-menu").waitFor({state:"detached"});
+    }else{
+      await photo.click({button:"right"});await page.getByRole("menuitem",{name:"编辑档案",exact:true}).waitFor();await page.keyboard.press("Escape");
+    }
     await selectMode("票夹");
     const ratio=page.getByLabel("票夹封面比例"),columns=page.getByLabel("票夹每行数量");
     await ratio.selectOption("1/1");await columns.selectOption("2");
