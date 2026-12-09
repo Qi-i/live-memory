@@ -11,6 +11,7 @@ import type { V3SyncRuntime } from "../../infrastructure/createV3SyncRuntime";
 import { resolveMediaSource, useCachedMediaSrc } from "../../mediaCache";
 import { describeRealArchive, isWatchedRealRecord } from "../../core/application/describeRealArchive";
 import { saveRecordDraft } from "../../core/application/saveRecordDraft";
+import { rememberLocalWriter, knownLocalWriter, canSaveLocalAccountDraft } from "../../core/application/localWriterMode";
 import { confirmedThemeDraft } from "../../core/application/concertThemes";
 import { IndexedDbRecordRepository } from "../../infrastructure/indexedDb/recordRepository";
 import { RecordEditor } from "../../overlays";
@@ -297,6 +298,7 @@ export function V3RealWorkspace() {
   });
   const [reload,setReload]=useState(0);
   const [connectionReload,setConnectionReload]=useState(0);
+  const [localMutation,setLocalMutation]=useState(0);
   const [selectedId,setSelectedId]=useState<string|null>(null);
   const [cardMenu,setCardMenu]=useState<{record:EventRecord;x:number;y:number}|null>(null);
   const [sharing,setSharing]=useState(false);
@@ -336,6 +338,7 @@ export function V3RealWorkspace() {
   const [posters,setPosters]=useState<Array<{id:string;title:string;city:string;src?:string}>>([]);
   const [posterRatios,setPosterRatios]=useState<Record<string,number>>({});
   const actualScope=currentStorageScope();
+  const accountEndpoint=String(import.meta.env.VITE_ACCOUNT_SUPABASE_URL||"");
   useEffect(()=>{
     const scope=currentStorageScope();
     let alive=true;
@@ -408,7 +411,8 @@ export function V3RealWorkspace() {
     let alive=true;
     const scope=currentStorageScope();
     accountRuntime.current=null;
-    setCloudMode({scope:"",mode:"v2",error:""});
+    const cached=access.mode==="account"&&validScope&&knownLocalWriter(localStorage,scope,accountEndpoint);
+    setCloudMode(cached?{scope,mode:"v3",error:""}:{scope:"",mode:"v2",error:""});
     setTransferApproval(null);
     if (access.mode==="account" && validScope && scope===access.user?.id?.toLowerCase()) {
       void (async()=>{
@@ -416,7 +420,9 @@ export function V3RealWorkspace() {
         const runtime=await createV3SyncRuntime(readSettings(),"secure-account");
         const mode=await runtime.writerMode();
         if(!alive||currentStorageScope()!==scope)return;
+        rememberLocalWriter(localStorage,scope,accountEndpoint,mode);
         accountRuntime.current={scope,runtime};
+        setCloudMode({scope,mode,error:""});
         let readyForRescue=false;
         let needsReload=false;
         if(mode==="v3"){
@@ -484,12 +490,24 @@ export function V3RealWorkspace() {
             }).catch(()=>{});
         }
       })().catch(()=>{
-        if(alive&&currentStorageScope()===scope)
-          setCloudMode({scope,mode:"v2",error:"账号写入状态无法验证，已保持只读。"});
+        if(alive&&currentStorageScope()===scope){
+          if(knownLocalWriter(localStorage,scope,accountEndpoint)){
+            setCloudMode({scope,mode:"v3",error:""});
+            setSyncIssue("网络暂不可用，档案可继续编辑，联网后自动同步。");
+          }else setCloudMode({scope,mode:"v2",error:"首次连接尚未完成账号核验，请联网后重试。"});
+        }
       });
     }
     return ()=>{alive=false;accountRuntime.current=null;};
   },[access.mode,access.user?.id,validScope,actualScope,connectionReload]);
+
+  useEffect(()=>{
+    if(access.mode!=="account"||!validScope)return;
+    const reconnect=()=>{if(navigator.onLine&&!accountRuntime.current)setConnectionReload(n=>n+1);};
+    window.addEventListener("online",reconnect);
+    const timer=window.setInterval(()=>{if(!document.hidden)reconnect();},30_000);
+    return ()=>{window.removeEventListener("online",reconnect);window.clearInterval(timer);};
+  },[access.mode,actualScope,validScope]);
 
   useEffect(()=>{
     let alive=true;
@@ -660,6 +678,10 @@ export function V3RealWorkspace() {
 
   const requireAuthorizedWriter=async (scope:string)=>{
     if(currentStorageScope()!==scope)throw Error("V3_ACCOUNT_SESSION_CHANGED");
+    // Local record CAS does not require WAN. Cloud transfers still verify
+    // owner identity and server writer mode on every delivery.
+    if(canEditAccount&&canSaveLocalAccountDraft(scope,currentStorageScope(),access.user?.id,
+      knownLocalWriter(localStorage,scope,accountEndpoint)||accountRuntime.current?.scope===scope))return;
     if(canEditAccount || canEditLegacyAccount){
       const active=accountRuntime.current;
       if(!active||active.scope!==scope)throw Error("V3_WRITER_AUTH_REQUIRED");
@@ -671,6 +693,7 @@ export function V3RealWorkspace() {
     }
     if(currentStorageScope()!==scope)throw Error("V3_ACCOUNT_SESSION_CHANGED");
   };
+  const localSaved=()=>{lastAutoSyncAt.current=0;setLocalMutation(n=>n+1);setReload(n=>n+1);};
   const startEdit=(record:EventRecord|null)=>{
     if(!canEdit) return;
     setEditing({draft:record??blankRecord(),baseline:record??null,scope:actualScope});
@@ -740,12 +763,8 @@ export function V3RealWorkspace() {
     if(currentStorageScope()!==editing.scope) throw new Error("保存期间账号已切换，请重新核查档案");
     setEditing(null);
     setTransferApproval(null);
-    setNotice(canEditAccount
-      ? "档案已保存。"
-      : canEditLegacyAccount
-        ? "档案已保存到本机，云端同步待处理。"
-        : "已安全保存至此设备；尚未启用云同步");
-    setReload(n=>n+1);
+    if(!canEditAccount&&!canEditLegacyAccount)setNotice("档案已保存。");
+    localSaved();
   };
 
   const saveImportedRecord=async(record:EventRecord)=>{
@@ -887,7 +906,7 @@ export function V3RealWorkspace() {
   const safeSync=async()=>{
     if(!canEditAccount||syncBusy||syncInFlight.current)return;
     const scoped=accountRuntime.current;
-    if(!scoped||scoped.scope!==currentStorageScope())return;
+    if(!scoped||scoped.scope!==currentStorageScope()){setConnectionReload(n=>n+1);return;}
     syncInFlight.current=true;
     setSyncBusy(true);
     try{
@@ -946,7 +965,7 @@ export function V3RealWorkspace() {
         if(active&&currentStorageScope()===scoped.scope)setSyncIssue("同步暂未完成，请检查网络或重试。");
       }finally{running=false;syncInFlight.current=false;}
     };
-    const online=()=>{void check();};
+    const online=()=>{lastAutoSyncAt.current=0;void check();};
     window.addEventListener("online",online);
     const visible=()=>{if(!document.hidden)void check();};
     document.addEventListener("visibilitychange",visible);
@@ -961,7 +980,7 @@ export function V3RealWorkspace() {
       window.clearInterval(refreshTimer);
     };
   },[autoSyncEnabled,canEditAccount,cloudMode.mode,cloudMode.scope,
-      syncBusy,snapshot.busy,editing,restoreBusy,exportBusy]);
+      syncBusy,snapshot.busy,editing,restoreBusy,exportBusy,localMutation,connectionReload]);
   const yearGroups=useMemo(()=>{
     const groups=new Map<string,EventRecord[]>();
     for(const row of active){

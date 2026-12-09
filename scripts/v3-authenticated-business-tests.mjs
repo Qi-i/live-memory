@@ -85,7 +85,27 @@ assert.match(archive,/mode === "city" \? cityCoordinateFallbacks/,
   "Only city-level markers may use the existing approximate city-center fallback");
 assert.match(archive,/className="venue-selected-records"/);
 assert.match(component,/<V3FeaturedHero posters=\{posters\}/);
-assert.match(component,/read-only|只读/);
+assert.match(component,/knownLocalWriter\(localStorage,scope,accountEndpoint\)/,
+  "A previously verified owner can edit local records when WAN is unavailable");
+assert.match(component,/canSaveLocalAccountDraft\(scope,currentStorageScope\(\),access\.user\?\.id/,
+  "Offline drafts must remain bound to the active signed-in owner");
+const writerSource=await readFile(new URL("../src/core/application/localWriterMode.ts",import.meta.url),"utf8");
+const writer={};
+new Function("exports",ts.transpileModule(writerSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText)(writer);
+const cache=new Map();
+const storage={getItem:k=>cache.get(k)??null,setItem:(k,v)=>cache.set(k,v),removeItem:k=>cache.delete(k)};
+const owner="11111111-2222-4333-8444-555555555555",other="66666666-7777-4888-8999-aaaaaaaaaaaa",endpoint="https://example.invalid";
+assert.equal(writer.knownLocalWriter(storage,owner,endpoint),false);
+writer.rememberLocalWriter(storage,owner,endpoint,"v3");
+assert.equal(writer.knownLocalWriter(storage,owner,endpoint),true);
+assert.equal(writer.knownLocalWriter(storage,other,endpoint),false);
+assert.equal(writer.knownLocalWriter(storage,owner,"https://other.invalid"),false);
+assert.equal(writer.canSaveLocalAccountDraft(owner,owner,owner,true),true);
+assert.equal(writer.canSaveLocalAccountDraft(owner,other,owner,true),false);
+assert.equal(writer.canSaveLocalAccountDraft(owner,owner,other,true),false);
+assert.equal(writer.canSaveLocalAccountDraft(owner,owner,owner,false),false);
+writer.rememberLocalWriter(storage,owner,endpoint,"v2");
+assert.equal(writer.knownLocalWriter(storage,owner,endpoint),false);
 assert.match(component,/canEditLocal=validScope && access\.mode==="device" && actualScope==="device-local"/,
   "No authenticated cloud account can use the early V3 local editor");
 assert.match(component,/saveRecordDraft\(new IndexedDbRecordRepository\(editing.scope\),draft,editing.baseline\)/,
@@ -97,7 +117,7 @@ assert.match(component,/canEditAccount=validScope && access\.mode==="account"/,
   "Only a verified active account can enable the V3 account editor");
 assert.match(component,/cloudMode\.mode==="v3"/);
 assert.match(component,/await requireAuthorizedWriter\(editing\.scope\)/,
-  "The editor must revalidate server cutover before each local save");
+  "The editor must revalidate owner scope before each local save");
 assert.match(component,/await scoped\.runtime\.writerMode\(\)!=="v3"/,
   "Manual sync must revalidate server cutover before every transfer");
 assert.match(component,/v2AutoSyncDisabled:true/);
