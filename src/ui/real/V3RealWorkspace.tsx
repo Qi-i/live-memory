@@ -284,6 +284,8 @@ export function V3RealWorkspace() {
   const [filterStatus,setFilterStatus]=useState<"all"|"watched"|"planned"|"wish">("all");
   const [filterCity,setFilterCity]=useState("");
   const [filterYear,setFilterYear]=useState("");
+  const [filterFrom,setFilterFrom]=useState("");
+  const [filterTo,setFilterTo]=useState("");
   const [filterCategory,setFilterCategory]=useState("");
   const [filterArtist,setFilterArtist]=useState("");
   const [filterTag,setFilterTag]=useState("");
@@ -549,6 +551,8 @@ export function V3RealWorkspace() {
       ?isWatchedRealRecord(row):effectiveStatus(row)===filterStatus))&&
     (!filterCity||row.city===filterCity)&&
     (!filterYear||row.date.startsWith(filterYear))&&
+    (!filterFrom||row.date>=filterFrom)&&
+    (!filterTo||row.date<=filterTo)&&
     (!filterCategory||row.category===filterCategory)&&
     (!filterArtist||row.artists.includes(filterArtist))&&
     (!filterTag||row.tags.includes(filterTag))&&
@@ -557,10 +561,12 @@ export function V3RealWorkspace() {
     if(sortMode==="edited")return b.updatedAt.localeCompare(a.updatedAt)||b.date.localeCompare(a.date);
     if(sortMode==="price")return (b.price??-1)-(a.price??-1)||b.date.localeCompare(a.date);
     return sortMode==="newest"?b.date.localeCompare(a.date):a.date.localeCompare(b.date);
-  }),[model.records,filterStatus,filterCity,filterYear,filterCategory,filterArtist,filterTag,favoritesOnly,sortMode]);
-  const filterApplied=filterStatus!=="all"||Boolean(filterCity||filterYear||filterCategory||filterArtist||filterTag||favoritesOnly||search.trim());
+  }),[model.records,filterStatus,filterCity,filterYear,filterFrom,filterTo,filterCategory,filterArtist,filterTag,favoritesOnly,sortMode]);
+  const filterCount=[filterStatus!=="all",filterCity,filterYear,filterFrom||filterTo,filterCategory,filterArtist,filterTag,favoritesOnly].filter(Boolean).length;
+  const filterApplied=filterCount>0||Boolean(search.trim());
   const clearArchiveFilters=()=>{
     setSearch("");setFilterStatus("all");setFilterCity("");setFilterYear("");
+    setFilterFrom("");setFilterTo("");
     setFavoritesOnly(false);setSortMode("newest");
     setFilterCategory("");setFilterArtist("");setFilterTag("");
   };
@@ -1126,17 +1132,17 @@ export function V3RealWorkspace() {
             placeholder="搜索演出、艺人、场馆、歌单、备注…" onChange={event=>setSearch(event.target.value)}/>}
             modes={archiveModes.map(item=><button type="button" key={item}
               aria-pressed={mode===item} onClick={()=>setMode(item)}>{item}</button>)}
-            actions={<select className="v3-real-extra-views" aria-label="更多档案视图"
+            actions={<><button className="v3-filter-trigger" type="button" aria-label="筛选演出" aria-controls="v3-archive-filters" aria-expanded={advancedFilters} onClick={()=>setAdvancedFilters(v=>!v)}>筛选{filterCount?` · ${filterCount}`:""}</button><select className="v3-real-extra-views" aria-label="更多档案视图"
               value={collectionModes.includes(mode as CollectionMode)?mode:""}
               onChange={event=>{if(event.target.value)setMode(event.target.value as Mode)}}>
               <option value="">更多视图</option>
               {collectionModes.map(label=>
                 <option key={label} value={label}>{label}</option>)}
-            </select>}/>
+            </select></>}/>
         <nav className="v3-view-library" aria-label="全部档案视图">
           {viewGroups.map(group=><div key={group.label}><span>{group.label}</span>{group.items.map(([label,Icon])=><button key={label} type="button" aria-pressed={mode===label} onClick={()=>setMode(label)}><Icon size={15}/>{label}</button>)}</div>)}
         </nav>
-        <div className="v3-real-refine-bar" aria-label="档案筛选和排序">
+        {advancedFilters&&<div id="v3-archive-filters" className="v3-real-refine-bar v3-filter-panel" aria-label="档案筛选和排序">
           <label>状态<select aria-label="按观演状态筛选" value={filterStatus}
             onChange={e=>setFilterStatus(e.target.value as typeof filterStatus)}>
             <option value="all">全部状态</option><option value="watched">已看</option>
@@ -1152,16 +1158,24 @@ export function V3RealWorkspace() {
             <option value="">全部城市</option>
             {facets.cities.map(city=><option key={city} value={city}>{city}</option>)}
           </select></label>
+          <label>起始日期<input type="date" aria-label="起始日期" value={filterFrom} max={filterTo||undefined} onChange={e=>{setFilterFrom(e.target.value);if(filterTo&&e.target.value>filterTo)setFilterTo(e.target.value);}}/></label>
+          <label>结束日期<input type="date" aria-label="结束日期" value={filterTo} min={filterFrom||undefined} onChange={e=>{setFilterTo(e.target.value);if(filterFrom&&e.target.value&&e.target.value<filterFrom)setFilterFrom(e.target.value);}}/></label>
           <label>排序<select aria-label="档案排序" value={sortMode}
             onChange={e=>setSortMode(e.target.value as typeof sortMode)}>
             <option value="newest">时间最新</option><option value="oldest">时间最早</option>
             <option value="edited">最近编辑</option>
             <option value="price">票价从高到低</option>
           </select></label>
-          <button type="button" aria-expanded={advancedFilters} onClick={()=>setAdvancedFilters(v=>!v)}>更多筛选{filterCategory||filterArtist||filterTag?" · 已启用":""}</button>
           <button type="button" className={favoritesOnly?"is-active":""}
             aria-pressed={favoritesOnly} onClick={()=>setFavoritesOnly(v=>!v)}>
             {favoritesOnly?"♥ 已收藏":"♡ 仅收藏"}</button>
+          <label>类别<select aria-label="按类别筛选" value={filterCategory} onChange={e=>setFilterCategory(e.target.value)}><option value="">全部类别</option>{facets.categories.map(value=><option key={value} value={value}>{categoryLabels[value]}</option>)}</select></label>
+          <label>艺人<select aria-label="按艺人筛选" value={filterArtist} onChange={e=>setFilterArtist(e.target.value)}><option value="">全部艺人</option>{facets.artists.map(value=><option key={value}>{value}</option>)}</select></label>
+          <label>标签<select aria-label="按标签筛选" value={filterTag} onChange={e=>setFilterTag(e.target.value)}><option value="">全部标签</option>{facets.tags.map(value=><option key={value}>{value}</option>)}</select></label>
+          <button type="button" onClick={clearArchiveFilters}>重置</button>
+          <button type="button" onClick={()=>setAdvancedFilters(false)}>完成</button>
+        </div>}
+        <div className="v3-real-refine-bar v3-archive-display-bar" aria-label="档案显示设置">
           {mode==="海报"&&firstPosters.length>0&&<button type="button"
             aria-expanded={featuredOpen} className={featuredOpen?"is-active":""}
             onClick={()=>setFeaturedOpen(value=>!value)}>精选现场 {featuredOpen?"收起":"展开"}</button>}
@@ -1178,11 +1192,6 @@ export function V3RealWorkspace() {
           </div></details>}
           <span className="v3-real-results" aria-live="polite">{filterApplied?"筛选结果":"全部演出"} <b>{active.length}</b> / {visibleModel.records.length} 场</span>
         </div>
-        {advancedFilters&&<div className="v3-real-refine-bar v3-advanced-facets">
-          <label>类别<select aria-label="按类别筛选" value={filterCategory} onChange={e=>setFilterCategory(e.target.value)}><option value="">全部类别</option>{facets.categories.map(value=><option key={value} value={value}>{categoryLabels[value]}</option>)}</select></label>
-          <label>艺人<select aria-label="按艺人筛选" value={filterArtist} onChange={e=>setFilterArtist(e.target.value)}><option value="">全部艺人</option>{facets.artists.map(value=><option key={value}>{value}</option>)}</select></label>
-          <label>标签<select aria-label="按标签筛选" value={filterTag} onChange={e=>setFilterTag(e.target.value)}><option value="">全部标签</option>{facets.tags.map(value=><option key={value}>{value}</option>)}</select></label>
-        </div>}
         </div>
         {mode==="海报"&&featuredOpen&&!filterApplied&&<V3FeaturedHero posters={posters} frameRatio={frameRatio}
           onNaturalRatio={measurePoster} onBrowse={()=>setFeaturedOpen(false)}/>}

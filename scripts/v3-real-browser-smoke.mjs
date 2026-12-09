@@ -173,6 +173,7 @@ try {
     throw Error("Poster wall still wastes artwork width or duplicates actions: "+JSON.stringify({width,posterGeometry}));
   await page.screenshot({path:`${output}/archive-${width}.png`,fullPage:true});
   // Unified V3 facets are shared by every collection mode.
+  await page.getByRole("button",{name:"筛选演出",exact:true}).click();
   const facetHeight=await page.getByLabel("按观演状态筛选").evaluate(node=>node.getBoundingClientRect().height);
   if(facetHeight<39)throw Error("V3 filter control remains too small: "+facetHeight);
   await page.getByLabel("按观演状态筛选").selectOption("watched");
@@ -183,6 +184,7 @@ try {
   if(await page.locator(".v3-real-poster-card").count()!==1)
     throw Error("City facet did not filter archive");
   await page.getByRole("button",{name:"清除筛选"}).click();
+  await page.locator("#v3-archive-filters").getByRole("button",{name:"完成",exact:true}).click();
   await page.getByRole("button",{name:"列表",exact:true}).click();
   await page.locator(".v3-real-index-row").filter({hasText:"北京现场 · 真实本机回归"}).waitFor();
   const indexGeometry=await page.locator(".v3-real-index-list").evaluate(node=>({

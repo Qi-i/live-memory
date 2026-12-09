@@ -1,3 +1,11 @@
+.v3-workspace-shell[data-ui-system="v3"] #v3-archive-filters.v3-filter-panel {
+  grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px;
+  padding:10px;border:1px solid var(--v3-card-border);border-radius:12px;background:var(--v3-card-bg)
+}
+.v3-workspace-shell[data-ui-system="v3"] #v3-archive-filters label {display:flex;flex-direction:column;align-items:stretch;gap:4px;min-width:0}
+.v3-workspace-shell[data-ui-system="v3"] #v3-archive-filters :is(select,input,button) {width:100%;min-width:0;min-height:40px;box-sizing:border-box}
+.v3-workspace-shell[data-ui-system="v3"] #v3-archive-filters input {background:var(--v3-control-bg);color:var(--v3-ink);border:1px solid var(--v3-card-border);border-radius:8px;padding:6px 8px;font:inherit}
+.v3-filter-trigger[aria-expanded="true"] {color:var(--v3-accent)!important;background:var(--v3-accent-tint)!important}
 /* Display choices are device-local. Original ticket stubs retain their own design. */
 .v3-workspace-shell[data-ui-system="v3"] .v3-display-options{position:relative;flex:0 0 auto;font-size:12px}
 .v3-display-options>summary{cursor:pointer;list-style:none;padding:8px 10px;border-radius:8px;background:var(--v3-control-bg);border:1px solid var(--v3-card-border)}
