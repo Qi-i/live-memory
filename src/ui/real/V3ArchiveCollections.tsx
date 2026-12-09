@@ -132,7 +132,7 @@ function Wallet({records,onOpen,onOpenMenu,onEdit,onShare,presentation=false,wal
         {walletColumns.map(count=><option key={count} value={count}>{count==="auto"?"自动":count+" 张"}</option>)}
       </select></label>
     </div>}
-    {compact&&!presentation?<div className="v3-wallet-compact-list">{records.map(record=><button type="button" key={record.id} data-v3-record-id={record.id} className="v3-wallet-compact-row" style={{"--ticket-a":record.colors[0]} as CSSProperties} onClick={()=>onOpen(record.id)}><span><strong>{record.title}</strong><small>{[record.date,record.time,record.city,record.seat].filter(Boolean).join(" · ")}</small></span><span>{record.price!=null?`¥${record.price}`:""} ›</span></button>)}</div>:<div className="v3-collection-wallet-grid" style={style}>
+    {compact?<div className="v3-wallet-compact-list">{records.map(record=><button type="button" key={record.id} data-v3-record-id={record.id} className="v3-wallet-compact-row" style={{"--ticket-a":record.colors[0]} as CSSProperties} onClick={()=>{if(!presentation)onOpen(record.id)}}><span><strong>{record.title}</strong><small>{[record.date,record.time,record.city,record.seat].filter(Boolean).join(" · ")}</small></span><span>{record.price!=null?`¥${record.price}`:""}{!presentation&&" ›"}</span></button>)}</div>:<div className="v3-collection-wallet-grid" style={style}>
       {records.map(record=><article className="v3-collection-wallet v3-wallet-pass v3-interactive-card" key={record.id}
         data-v3-record-id={record.id}
         onClick={()=>onOpen(record.id)}

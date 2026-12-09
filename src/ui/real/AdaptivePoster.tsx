@@ -3,9 +3,20 @@ import {posterDisplayMode} from "./posterFraming";
 
 // Sample decoded pixels only, without a second image request or a record edit.
 // Cross-origin images that prohibit canvas reads retain the saved palette.
+const posterTintCache=new Map<string,string|null>();
+const maxPosterTintEntries=192;
 function tintCard(image:HTMLImageElement){
   const card=image.closest<HTMLElement>(".v3-real-poster-card,.v3-collection-showcase-grid>article");
   if(!card)return;
+  const source=image.currentSrc||image.src;
+  card.style.removeProperty("--v3-cover-tint");
+  if(posterTintCache.has(source)){
+    const tint=posterTintCache.get(source)!;
+    posterTintCache.delete(source);posterTintCache.set(source,tint);
+    if(tint)card.style.setProperty("--v3-cover-tint",tint);
+    return;
+  }
+  let tint:string|null=null;
   try{
     const canvas=document.createElement("canvas");canvas.width=24;canvas.height=24;
     const ctx=canvas.getContext("2d",{willReadFrequently:true});if(!ctx)return;
@@ -22,8 +33,13 @@ function tintCard(image:HTMLImageElement){
       bin.r+=r*weight;bin.g+=g*weight;bin.b+=b*weight;bin.weight+=weight;bins.set(key,bin);
     }
     const best=[...bins.values()].sort((a,b)=>b.weight-a.weight)[0];if(!best)return;
-    card.style.setProperty("--v3-cover-tint",`rgb(${Math.round(best.r/best.weight)} ${Math.round(best.g/best.weight)} ${Math.round(best.b/best.weight)})`);
+    tint=`rgb(${Math.round(best.r/best.weight)} ${Math.round(best.g/best.weight)} ${Math.round(best.b/best.weight)})`;
+    card.style.setProperty("--v3-cover-tint",tint);
   }catch{/* image origin may prohibit reading pixels */}
+  if(source){
+    posterTintCache.set(source,tint);
+    if(posterTintCache.size>maxPosterTintEntries)posterTintCache.delete(posterTintCache.keys().next().value!);
+  }
 }
 
 /** Fit common posters edge-to-edge. A very unusual aspect ratio retains its

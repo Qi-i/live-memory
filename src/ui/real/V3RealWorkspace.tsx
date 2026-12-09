@@ -47,10 +47,10 @@ const viewGroups=[{label:"收藏",items:[["海报",Images],["画报",Sparkles],[
 const viewPreferenceKey="live-memory-v3-archive-view";
 const sharedViewMarkerKey="live-memory-shared-default-view";
 const autoSyncPreferenceKey="live-memory-v3-auto-sync";
-type ArchiveDisplay = {tint:boolean;inset:boolean;details:boolean;listColumns:1|2;captionSize:number;ratio:number};
+type ArchiveDisplay = {tint:boolean;inset:boolean;details:boolean;listColumns:1|2;captionSize:number;ratio:number;listTint:boolean;listDetails:boolean;listCaptionSize:number};
 const displayKey="live-memory-v3-display-layout";
 function readArchiveDisplay():ArchiveDisplay {
-  try{const v=JSON.parse(localStorage.getItem(displayKey)||"{}");return {tint:v.tint!==false,inset:v.inset===true,details:v.details!==false,listColumns:v.listColumns===2?2:1,captionSize:[.85,1,1.15].includes(v.captionSize)?v.captionSize:1,ratio:[0,.5,2/3,.75,.8,1].includes(v.ratio)?v.ratio:0};}catch{return {tint:true,inset:false,details:true,listColumns:1,captionSize:1,ratio:0};}
+  try{const v=JSON.parse(localStorage.getItem(displayKey)||"{}");const captionSize=[.85,1,1.15].includes(v.captionSize)?v.captionSize:1;return {tint:v.tint!==false,inset:v.inset===true,details:v.details!==false,listColumns:v.listColumns===2?2:1,captionSize,ratio:[0,.5,2/3,.75,.8,1].includes(v.ratio)?v.ratio:0,listTint:(v.listTint??v.tint)!==false,listDetails:(v.listDetails??v.details)!==false,listCaptionSize:[.85,1,1.15].includes(v.listCaptionSize)?v.listCaptionSize:captionSize};}catch{return {tint:true,inset:false,details:true,listColumns:1,captionSize:1,ratio:0,listTint:true,listDetails:true,listCaptionSize:1};}
 }
 const sharedViews:Record<AppSettings["defaultView"],Mode>={poster:"海报",wallet:"票夹",ticket:"票根",timeline:"时间线",price:"票价",summary:"汇总",calendar:"日历",venue:"城市/场馆",list:"列表"};
 function readAutoSyncPreference(){
@@ -203,7 +203,7 @@ function RecordIndexCard({record,onOpen,onOpenMenu,frameRatio,details}:{
     <AdaptivePoster className="v3-real-index-thumb" src={src} alt="" frameRatio={frameRatio}/>
     <button type="button" className="v3-real-index-heading" onClick={()=>onOpen(record.id)}>
       <strong>{record.title}</strong>
-      <small>{[record.artists.join(" · "),record.venue].filter(Boolean).join(" · ")}</small>
+      <small>{[record.artists.join(" · "),record.city,record.venue].filter(Boolean).join(" · ")}</small>
       {details&&(record.seat||record.price!=null)&&<small>{[record.seat,record.price!=null?`¥${record.price}`:null].filter(Boolean).join(" · ")}</small>}
     </button>
     <time>{[record.date,record.time].filter(Boolean).join(" ")}</time>
@@ -1171,10 +1171,10 @@ export function V3RealWorkspace() {
             {[2,3,4,5,6].map(count=><option key={count} value={count}>{count} 张</option>)}
           </select></label>}
           {(mode==="海报"||mode==="列表")&&<details className="v3-display-options"><summary>布局</summary><div className="v3-display-options-body">
-            <label><input type="checkbox" checked={display.tint} onChange={e=>updateDisplay({tint:e.target.checked})}/>海报配色</label>
-            <label><input type="checkbox" checked={display.details} onChange={e=>updateDisplay({details:e.target.checked})}/>票务信息</label>
+            <label><input type="checkbox" checked={mode==="列表"?display.listTint:display.tint} onChange={e=>updateDisplay(mode==="列表"?{listTint:e.target.checked}:{tint:e.target.checked})}/>海报配色</label>
+            <label><input type="checkbox" checked={mode==="列表"?display.listDetails:display.details} onChange={e=>updateDisplay(mode==="列表"?{listDetails:e.target.checked}:{details:e.target.checked})}/>票务信息</label>
             {mode==="海报"?<><label><input type="checkbox" checked={display.inset} onChange={e=>updateDisplay({inset:e.target.checked})}/>内嵌海报</label><label>比例<select value={display.ratio} onChange={e=>updateDisplay({ratio:Number(e.target.value)})}>{[[0,"自动"],[.5,"1:2"],[2/3,"2:3"],[.75,"3:4"],[.8,"4:5"],[1,"1:1"]].map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label></>:<label>列数<select value={display.listColumns} onChange={e=>updateDisplay({listColumns:e.target.value==="2"?2:1})}><option value="1">1列</option><option value="2">2列</option></select></label>}
-            <label>字号<select value={display.captionSize} onChange={e=>updateDisplay({captionSize:Number(e.target.value)})}><option value={.85}>小</option><option value={1}>标准</option><option value={1.15}>大</option></select></label>
+            <label>字号<select value={mode==="列表"?display.listCaptionSize:display.captionSize} onChange={e=>updateDisplay(mode==="列表"?{listCaptionSize:Number(e.target.value)}:{captionSize:Number(e.target.value)})}><option value={.85}>小</option><option value={1}>标准</option><option value={1.15}>大</option></select></label>
           </div></details>}
           <span className="v3-real-results" aria-live="polite">{filterApplied?"筛选结果":"全部演出"} <b>{active.length}</b> / {visibleModel.records.length} 场</span>
         </div>
@@ -1218,11 +1218,11 @@ export function V3RealWorkspace() {
           </div>)}
         </section>:
         <section className="v3-real-panel v3-real-index-panel" aria-label="演出索引">
-          <div className="v3-real-index-list" data-display-tint={display.tint} style={{"--list-columns":display.listColumns,"--caption-scale":display.captionSize} as CSSProperties}>
+          <div className="v3-real-index-list" data-display-tint={display.listTint} data-list-columns={display.listColumns} style={{"--list-columns":display.listColumns,"--caption-scale":display.listCaptionSize} as CSSProperties}>
             {active.map(record=><RecordIndexCard key={record.id} record={record}
               onOpen={setSelectedId}
               onOpenMenu={(rec,pos)=>openRecordMenu(rec,pos.x,pos.y)}
-              frameRatio={display.ratio||frameRatio} details={display.details}/>)}
+              frameRatio={2/3} details={display.listDetails}/>)}
           </div>
         </section>}
       </>}

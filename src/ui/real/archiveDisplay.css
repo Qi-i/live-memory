@@ -18,6 +18,23 @@
 .v3-workspace-shell[data-ui-system="v3"] .v3-real-index-list .v3-real-index-heading strong{font-size:calc(13px * var(--caption-scale,1));white-space:normal;overflow-wrap:anywhere}
 .v3-workspace-shell[data-ui-system="v3"] .v3-real-index-list .v3-real-index-heading small{font-size:calc(11px * var(--caption-scale,1));white-space:normal;overflow-wrap:anywhere}
 .v3-workspace-shell[data-ui-system="v3"] .v3-real-index-row{backdrop-filter:none;-webkit-backdrop-filter:none}
+.v3-workspace-shell[data-ui-system="v3"] .v3-real-index-list[data-display-tint="false"] .v3-real-index-row{background:var(--v3-card-bg)}
+.v3-workspace-shell[data-ui-system="v3"] .v3-real-index-list{container-type:inline-size}
+.v3-workspace-shell[data-ui-system="v3"] .v3-real-index-heading{min-width:0}
+.v3-workspace-shell[data-ui-system="v3"] .v3-real-index-list[data-list-columns="2"] .v3-real-index-row{grid-template-columns:40px minmax(0,1fr) 24px;grid-template-rows:auto auto;gap:2px 6px;padding:6px;min-height:0}
+.v3-real-index-list[data-list-columns="2"] .v3-real-index-thumb{grid-column:1;grid-row:1/3;width:40px}
+.v3-real-index-list[data-list-columns="2"] .v3-real-index-heading{grid-column:2;grid-row:1}
+.v3-real-index-list[data-list-columns="2"] .v3-real-index-row time{grid-column:2;grid-row:2;white-space:normal;overflow-wrap:anywhere;min-width:0}
+.v3-real-index-list[data-list-columns="2"] .v3-real-index-place{display:none}
+.v3-real-index-list[data-list-columns="2"] .v3-real-index-actions{grid-column:3;grid-row:1/3;min-width:0}
+@container(max-width:720px){
+  .v3-workspace-shell[data-ui-system="v3"] .v3-real-index-list .v3-real-index-row{grid-template-columns:32px minmax(0,1fr) 24px;grid-template-rows:auto auto;gap:2px 6px;min-height:0;padding:6px}
+  .v3-real-index-list .v3-real-index-thumb{grid-column:1;grid-row:1/3;width:32px}
+  .v3-real-index-list .v3-real-index-heading{grid-column:2;grid-row:1}
+  .v3-real-index-list .v3-real-index-row time{grid-column:2;grid-row:2;white-space:normal;overflow-wrap:anywhere;min-width:0}
+  .v3-real-index-list .v3-real-index-place{display:none}
+  .v3-real-index-list .v3-real-index-actions{grid-column:3;grid-row:1/3;min-width:0}
+}
 .v3-workspace-shell[data-ui-system="v3"] .v3-wallet-compact-list{display:grid;gap:4px}
 .v3-workspace-shell[data-ui-system="v3"] .v3-wallet-compact-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:10px 12px;text-align:left;color:var(--v3-ink);background:linear-gradient(135deg,color-mix(in srgb,var(--ticket-a,var(--v3-accent)) 25%,var(--v3-card-bg)),var(--v3-card-bg));border:1px solid var(--v3-card-border);border-radius:12px;cursor:pointer}
 .v3-wallet-compact-row strong{overflow-wrap:anywhere;font-size:13px}
