@@ -296,7 +296,7 @@ function ArchiveWorkspace() {
           onSave={persistRecord}
         />
       )}
-      {importOpen && <ImportDrawer onClose={() => setImportOpen(false)} onSave={persistRecord} flash={flash} />}
+      {importOpen && <ImportDrawer key={currentStorageScope()} aiScope={access.mode==="account"?currentStorageScope()||undefined:undefined} onClose={() => setImportOpen(false)} onSave={persistRecord} flash={flash} />}
       {zoomMedia && <ImageZoom media={zoomMedia} onClose={() => setZoomMedia(null)} />}
       {keepsakeSubject && <KeepsakeStudio subject={keepsakeSubject} onClose={() => setKeepsakeSubject(null)} />}
       {confirmAction && <ConfirmDialog action={confirmAction} onClose={() => setConfirmAction(null)} />}
