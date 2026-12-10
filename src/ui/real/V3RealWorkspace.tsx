@@ -1099,7 +1099,7 @@ export function V3RealWorkspace() {
           </section>
         </div>
       : importOpen && canEdit
-      ? <ImportDrawer
+      ? <ImportDrawer key={actualScope} aiScope={access.mode==="account"&&validScope?actualScope:undefined}
           onClose={()=>{
             setImportOpen(false);
             setReload(n=>n+1);
