@@ -13,7 +13,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { FormEvent, ReactNode, useEffect, useState } from "react";
+import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import type {
   EventCategory,
   EventRecord,
@@ -42,6 +42,8 @@ import { resolveAllConflicts, resolveSyncConflict } from "./supabase";
 import type { AppSettings } from "./domain";
 import { useDialogBehavior } from "./ui/useDialogBehavior";
 import { editorSignature, validateEditorRecord } from "./ui/editorModel";
+import { currentStorageScope } from "./storage";
+import { concertAiFields, concertAiChoices, requestConcertAiDraft, reviewedConcertRecord, type ConcertAiDraft } from "./core/application/concertAiHandoff";
 
 function mediaTombstonesAfterRemoval(
   existing: EventRecord["mediaTombstones"],
@@ -441,9 +443,12 @@ function MediaEditorCard({
   </article>;
 }
 
-export function ImportDrawer({ onClose, onSave, flash }: { onClose: () => void; onSave: (record: EventRecord) => Promise<unknown>; flash: (message: string) => void }) {
+export function ImportDrawer({ onClose, onSave, flash, aiScope }: { onClose: () => void; onSave: (record: EventRecord) => Promise<unknown>; flash: (message: string) => void; aiScope?: string }) {
   const [text, setText] = useState("");
   const [drafts, setDrafts] = useState<ImportDraft[]>([]);
+  const [aiDrafts,setAiDrafts]=useState<ConcertAiDraft[]>([]);
+  const mounted=useRef(true);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);
   const [loading, setLoading] = useState(false);
   const [ocrProgress, setOcrProgress] = useState("");
   const [importError, setImportError] = useState("");
@@ -454,6 +459,28 @@ export function ImportDrawer({ onClose, onSave, flash }: { onClose: () => void; 
     setDrafts((current) => current.map((draft) => draft.id === id ? { ...draft, ...patch } : draft));
   }
 
+  async function openSharedAi() {
+    if(loading||!aiScope||aiScope!==currentStorageScope())return;
+    if(aiDrafts.length&&!window.confirm("已有未保存的 AI 草稿。是否重新识别并替换？"))return;
+    setLoading(true);setImportError("");
+    try{
+      const rows=await requestConcertAiDraft(()=>mounted.current&&currentStorageScope()===aiScope);
+      if(!mounted.current||currentStorageScope()!==aiScope)return;
+      setAiDrafts(rows);flash("已接收 "+rows.length+" 条共享 AI 草稿，尚未保存");
+    }catch(error){if(mounted.current)setImportError(error instanceof Error?error.message:"共享识别未完成");}
+    finally{if(mounted.current)setLoading(false);}
+  }
+  async function saveAiDraft(draft:ConcertAiDraft){
+    if(loading||!aiScope||currentStorageScope()!==aiScope)return;
+    setLoading(true);setImportError("");
+    try{
+      const record=reviewedConcertRecord(draft);
+      await onSave(record);
+      if(currentStorageScope()!==aiScope)throw Error("保存期间账号已切换，请核对原档案");
+      setAiDrafts(old=>old.filter(x=>x.id!==draft.id));flash("已加入档案："+record.title);
+    }catch(error){setImportError(error instanceof Error?error.message:"保存未确认");}
+    finally{setLoading(false);}
+  }
   async function parse() {
     if (loading) return;
     setLoading(true);
@@ -531,8 +558,13 @@ export function ImportDrawer({ onClose, onSave, flash }: { onClose: () => void; 
       <aside className="import-drawer-v2" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
         <header className="editor-header-v2"><div><span>BATCH IMPORT</span><h2>批量添加</h2><small>链接与截图先核对草稿；海报导入会直接保存至档案。</small></div><button type="button" aria-label="关闭批量导入" disabled={loading} onClick={requestClose}><X /></button></header>
         <textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="粘贴大麦、纷玩岛、票星球演出链接，或票务页文字。也可直接使用下方截图识别。" />
-        <div className="import-actions-v2"><button className="button primary" disabled={loading || !text.trim()} type="button" onClick={() => void parse()}>{loading ? <Loader2 className="spin" /> : <Sparkles />}识别链接/文字</button><label className="button ghost"><ImagePlus />截图识别<input type="file" accept="image/*" multiple onChange={(event) => void importScreenshots(event.target.files)} /></label><label className="button ghost"><Upload />海报导入<input type="file" accept="image/*" multiple onChange={(event) => void importImages(event.target.files)} /></label>{ocrProgress && <span className="import-ocr-progress-v2">{ocrProgress}</span>}</div>
+        <div className="import-actions-v2">{aiScope&&<button className="button primary" type="button" disabled={loading} onClick={()=>void openSharedAi()}><Sparkles />共享 AI 识别</button>}<button className="button ghost" disabled={loading || !text.trim()} type="button" onClick={() => void parse()}>{loading ? <Loader2 className="spin" /> : <Sparkles />}识别链接/文字</button><label className="button ghost"><ImagePlus />截图识别<input type="file" accept="image/*" multiple onChange={(event) => void importScreenshots(event.target.files)} /></label><label className="button ghost"><Upload />海报导入<input type="file" accept="image/*" multiple onChange={(event) => void importImages(event.target.files)} /></label>{ocrProgress && <span className="import-ocr-progress-v2">{ocrProgress}</span>}</div>
         {importError && <p className="import-error-v3" role="alert">{importError}</p>}
+        {!!aiDrafts.length&&<section className="concert-ai-review"><h3>共享 AI 草稿 · {aiDrafts.length} 条待核对</h3><p>识别结果未写入档案。确认真实日期、票价、状态与类型后保存；媒体需在原档案补充。</p>
+          {aiDrafts.map(draft=><article key={draft.id} className="concert-ai-review-card"><details open><summary>{draft.values.title||"待核对演出"}</summary>
+            <div className="import-draft-fields-v2 concert-ai-fields">{Object.entries(concertAiFields).map(([key,label])=><label key={key}>{label}{["note","artists","companions","tags","setlist"].includes(key)?<textarea rows={2} disabled={loading} value={draft.values[key]??""} onChange={e=>setAiDrafts(old=>old.map(r=>r.id===draft.id?{...r,values:{...r.values,[key]:e.target.value}}:r))}/>:<input disabled={loading} type={key==="date"?"date":key==="time"?"time":"text"} value={draft.values[key]??""} onChange={e=>setAiDrafts(old=>old.map(r=>r.id===draft.id?{...r,values:{...r.values,[key]:e.target.value}}:r))}/>}</label>)}
+            {Object.entries(concertAiChoices).map(([key,choices])=><label key={key}>{({status:"状态",category:"演出类型",sourceChannel:"购票渠道"} as Record<string,string>)[key]}<select disabled={loading} value={draft.values[key]??"__missing"} onChange={e=>setAiDrafts(old=>old.map(r=>r.id===draft.id?{...r,values:{...r.values,[key]:e.target.value==="__missing"?null:e.target.value}}:r))}><option value="__missing">待核对</option>{Object.entries(choices).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>)}</div>
+            <button className="button primary" type="button" disabled={loading} onClick={()=>void saveAiDraft(draft)}>核对并加入档案</button></details></article>)}</section>}
         <div className="import-drafts-v2">
           {drafts.map((draft) => (
             <article key={draft.id}>
