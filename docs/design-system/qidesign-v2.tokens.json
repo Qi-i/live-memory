@@ -19,17 +19,17 @@
       "scrim": "rgba(15, 23, 42, 0.24)"
     },
     "dark": {
-      "canvas": "#090C12",
-      "canvasElevated": "#101521",
-      "surfaceL1": "rgba(22, 28, 42, 0.56)",
+      "canvas": "#11151D",
+      "canvasElevated": "#181E29",
+      "surfaceL1": "rgba(29, 36, 48, 0.85)",
       "surfaceL1Hover": "rgba(30, 38, 56, 0.68)",
-      "surfaceL2Pill": "rgba(26, 33, 49, 0.72)",
-      "surfaceL3Sheet": "rgba(18, 23, 35, 0.90)",
+      "surfaceL2Pill": "rgba(39, 48, 62, 0.90)",
+      "surfaceL3Sheet": "rgba(28, 35, 48, 0.95)",
       "rimSpecular": "rgba(255, 255, 255, 0.16)",
       "rimSubtle": "rgba(255, 255, 255, 0.07)",
       "textPrimary": "#F1F5F9",
       "textSecondary": "#94A3B8",
-      "textMuted": "#64748B",
+      "textMuted": "#A0AEC0",
       "scrim": "rgba(0, 0, 0, 0.54)"
     },
     "domains": {
@@ -42,11 +42,27 @@
     }
   },
   "material": {
-    "l1Card": { "blurPx": 24, "saturate": 1.65 },
-    "l2Pill": { "blurPx": 32, "saturate": 1.85 },
-    "l3Sheet": { "blurPx": 40, "saturate": 1.5 }
+    "l1Card": {
+      "blurPx": 24,
+      "saturate": 1.65
+    },
+    "l2Pill": {
+      "blurPx": 32,
+      "saturate": 1.85
+    },
+    "l3Sheet": {
+      "blurPx": 40,
+      "saturate": 1.5
+    }
   },
-  "radius": { "xs": 8, "sm": 12, "md": 18, "lg": 24, "xl": 32, "pill": 9999 },
+  "radius": {
+    "xs": 8,
+    "sm": 12,
+    "md": 18,
+    "lg": 24,
+    "xl": 32,
+    "pill": 9999
+  },
   "typography": {
     "fontFamilySans": "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'MiSans', 'PingFang SC', 'Segoe UI', Inter, system-ui, sans-serif",
     "numericVariant": "tabular-nums"
