@@ -50,12 +50,12 @@
   [data-appearance="dark"],
   [data-theme="dark"],
   .dark {
-    --qd-canvas: #090c12;
-    --qd-canvas-elevated: #101521;
-    --qd-surface-l1: rgba(22, 28, 42, 0.56);
-    --qd-surface-l1-hover: rgba(30, 38, 56, 0.70);
-    --qd-surface-l2-pill: rgba(26, 33, 49, 0.74);
-    --qd-surface-l3-sheet: rgba(18, 23, 35, 0.92);
+    --qd-canvas: #11151d;
+    --qd-canvas-elevated: #181E29;
+    --qd-surface-l1: rgba(29, 36, 48, 0.85);
+    --qd-surface-l1-hover: rgba(30, 38, 56, 0.68);
+    --qd-surface-l2-pill: rgba(39, 48, 62, 0.90);
+    --qd-surface-l3-sheet: rgba(28, 35, 48, 0.95);
 
     --qd-rim-specular: rgba(255, 255, 255, 0.16);
     --qd-rim-subtle: rgba(255, 255, 255, 0.08);
