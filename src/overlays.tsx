@@ -452,7 +452,11 @@ export function ImportDrawer({ onClose, onSave, flash, aiScope }: { onClose: () 
   const [loading, setLoading] = useState(false);
   const [ocrProgress, setOcrProgress] = useState("");
   const [importError, setImportError] = useState("");
-  const requestClose = () => { if (!loading) onClose(); };
+  const requestClose = () => {
+    if (loading) return;
+    if ((aiDrafts.length || drafts.length) && !window.confirm("还有未保存的演出草稿，关闭后将丢失本次核对内容。确定关闭？")) return;
+    onClose();
+  };
   const importRef = useDialogBehavior({ onClose: requestClose, allowEscape: !loading, focusSelector: '.editor-header-v2 button' });
 
   function updateDraft(id: string, patch: Partial<ImportDraft>) {
@@ -476,10 +480,10 @@ export function ImportDrawer({ onClose, onSave, flash, aiScope }: { onClose: () 
     try{
       const record=reviewedConcertRecord(draft);
       await onSave(record);
-      if(currentStorageScope()!==aiScope)throw Error("保存期间账号已切换，请核对原档案");
+      if(!mounted.current||currentStorageScope()!==aiScope)return;
       setAiDrafts(old=>old.filter(x=>x.id!==draft.id));flash("已加入档案："+record.title);
-    }catch(error){setImportError(error instanceof Error?error.message:"保存未确认");}
-    finally{setLoading(false);}
+    }catch(error){if(mounted.current&&currentStorageScope()===aiScope)setImportError(error instanceof Error?error.message:"保存未确认");}
+    finally{if(mounted.current)setLoading(false);}
   }
   async function parse() {
     if (loading) return;

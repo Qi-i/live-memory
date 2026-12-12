@@ -31,7 +31,13 @@ export function reviewedConcertRecord(draft:ConcertAiDraft):EventRecord{
  for(const [key,choices] of Object.entries(concertAiChoices))if(typeof v[key]!=='string'||!Object.prototype.hasOwnProperty.call(choices,v[key]))throw Error('请核对并选择 '+key)
  if(text('title').length>500)throw Error('演出名称过长')
  const time=text('time');if(time&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))throw Error('时间必须为 HH:mm')
- const sourceUrl=text('sourceUrl');if(sourceUrl&&(!/^https?:\/\//i.test(sourceUrl)||sourceUrl.length>3000))throw Error('购票链接必须为有效 HTTP(S) 地址')
+ const sourceUrl=text('sourceUrl')
+ if(sourceUrl){
+  try{
+   const parsed=new URL(sourceUrl)
+   if(!/^https?:\/\//i.test(sourceUrl)||sourceUrl.length>3000||!parsed.hostname||parsed.username||parsed.password||/\s/.test(sourceUrl))throw Error('Invalid URL')
+  }catch{throw Error('购票链接必须为有效 HTTP(S) 地址，不得包含账号凭据')}
+ }
  const priceText=text('price');if(priceText&&!/^\d+(?:\.\d+)?$/.test(priceText))throw Error('票价必须为非负数字')
  const price=priceText?Number(priceText):null
  const artists=list('artists'),stamp=new Date().toISOString()
