@@ -96,6 +96,13 @@ function ArchiveWorkspace() {
     updateSettings,
   } = controller;
   const isDeviceOnly = access.mode === "device";
+  useEffect(()=>{
+    if(access.mode!=="account"||!access.user||isGuest||!currentStorageScope())return;
+    const url=new URL(location.href);
+    if(url.searchParams.get("view")!=="ai-intake")return;
+    url.searchParams.delete("view");history.replaceState(history.state,"",url.pathname+url.search+url.hash);
+    setImportOpen(true);
+  },[access.mode,access.user,isGuest,setImportOpen]);
   const [layout, setLayout] = useState<ArchiveLayout>(settings.defaultView);
   const [shareMode, setShareMode] = useState(false);
   const [shareFormat, setShareFormat] = useState<ShareFormat>("adaptive-landscape");
@@ -296,7 +303,7 @@ function ArchiveWorkspace() {
           onSave={persistRecord}
         />
       )}
-      {importOpen && <ImportDrawer onClose={() => setImportOpen(false)} onSave={persistRecord} flash={flash} />}
+      {importOpen && <ImportDrawer key={currentStorageScope()} aiScope={access.mode==="account"?currentStorageScope()||undefined:undefined} onClose={() => setImportOpen(false)} onSave={persistRecord} flash={flash} />}
       {zoomMedia && <ImageZoom media={zoomMedia} onClose={() => setZoomMedia(null)} />}
       {keepsakeSubject && <KeepsakeStudio subject={keepsakeSubject} onClose={() => setKeepsakeSubject(null)} />}
       {confirmAction && <ConfirmDialog action={confirmAction} onClose={() => setConfirmAction(null)} />}

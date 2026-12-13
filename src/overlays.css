@@ -851,3 +851,5 @@
   .media-editor-thumbs-v2 { grid-row: 1 / span 2; min-height: 86px; }
   .media-editor-thumbs-v2 figure { flex-basis: 68px; width: 68px; height: 86px; }
 }
+
+.concert-ai-review{display:grid;gap:8px;min-width:0}.concert-ai-review h3,.concert-ai-review p{margin:0;overflow-wrap:anywhere}.concert-ai-review-card{border:1px solid var(--qd-rim-subtle,rgba(127,127,127,.2));border-radius:10px;padding:10px;min-width:0}.concert-ai-review-card summary{font-weight:700;overflow-wrap:anywhere;cursor:pointer}.concert-ai-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}.concert-ai-fields label{min-width:0;display:grid;gap:4px}.concert-ai-fields :is(input,textarea,select){box-sizing:border-box;width:100%;min-width:0;max-width:100%;font:inherit}.concert-ai-fields textarea{resize:vertical;min-height:48px}.concert-ai-review-card .button{margin-top:6px}@media(max-width:480px){.concert-ai-fields{grid-template-columns:1fr}}

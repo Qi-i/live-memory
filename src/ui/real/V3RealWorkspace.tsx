@@ -613,6 +613,13 @@ export function V3RealWorkspace() {
   const canEditLegacyAccount=validScope && access.mode==="account" &&
     actualScope===cloudMode.scope && cloudMode.mode==="v2" && !cloudMode.error;
   const canEdit=canEditLocal || canEditAccount || canEditLegacyAccount;
+  useEffect(()=>{
+    if(access.mode!=="account"||!canEdit||!validScope||snapshot.busy||syncBusy||restoreBusy)return;
+    const url=new URL(location.href);
+    if(url.searchParams.get("view")!=="ai-intake")return;
+    url.searchParams.delete("view");history.replaceState(history.state,"",url.pathname+url.search+url.hash);
+    setImportOpen(true);
+  },[access.mode,canEdit,validScope,snapshot.busy,syncBusy,restoreBusy]);
 
   const openRecordMenu=(record:EventRecord,x:number,y:number)=>{
     const width=220;
@@ -1099,7 +1106,7 @@ export function V3RealWorkspace() {
           </section>
         </div>
       : importOpen && canEdit
-      ? <ImportDrawer
+      ? <ImportDrawer key={actualScope} aiScope={access.mode==="account"&&validScope?actualScope:undefined}
           onClose={()=>{
             setImportOpen(false);
             setReload(n=>n+1);
