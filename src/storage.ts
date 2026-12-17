@@ -155,6 +155,26 @@ export async function loadRecordsWithMigration() {
   return [];
 }
 
+// Read a single linked show without loading the whole media archive.
+export async function linkedRecord(id: string, expectedScope: string): Promise<EventRecord | undefined> {
+  const check = () => {
+    if (isGuestSession() || !expectedScope || currentStorageScope() !== expectedScope) throw Error("档案账号已切换");
+  };
+  check();
+  let raw: EventRecord | undefined;
+  try {
+    const store = await objectStore("readonly");
+    check();
+    raw = await requestToPromise<EventRecord | undefined>(store.get(id));
+  } catch (error) {
+    check();
+    raw = readFallbackRecords().find(r=>r.id===id);
+    if (!raw) throw error;
+  }
+  check();
+  return raw ? normalizeRecord(raw) : undefined;
+}
+
 export async function listRecords() {
   if (isGuestSession()) {
     return guestRecords.map(normalizeRecord).sort((a, b) => b.date.localeCompare(a.date));

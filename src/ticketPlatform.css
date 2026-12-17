@@ -1,0 +1,8 @@
+.ticket-logo:not([hidden]) { display: inline-block; width: 23px; height: 23px; object-fit: contain; border-radius: 6px; vertical-align: middle; margin-inline-end: .35rem; }
+.ticket-purchase { display: flex; align-items: center; gap: .45rem; min-width: 0; font-size: .88rem; font-weight: 600; }
+.ticket-purchase select { flex: 1; min-width: 0; padding: .55rem; color: inherit; background: transparent; border-radius: .65rem; border: 1px solid #89949e80; }
+.ticket-purchase select option { color: CanvasText; background: Canvas; }
+.ticket-choices { display: grid; gap: .5rem; grid-column: 1/-1; margin-block: .4rem; }
+.ticket-choices > div { display: flex; gap: .35rem; flex-wrap: wrap; align-items: center; font-size: .8rem; }
+.ticket-choices > div > button { width: auto; height: auto; padding: .4rem .65rem; color: inherit; background: none; border: 1px solid #89949e80; border-radius: 1rem; font: inherit; cursor: pointer; }
+.ticket-choices > div > button[aria-pressed=true] { color: #112116; background: #dfff4f; border-color: #96ae32; }

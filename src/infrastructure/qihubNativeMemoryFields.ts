@@ -11,7 +11,7 @@ export interface QiHubMemoryCommand {
 const categories = new Set(["concert", "festival", "livehouse", "theatre", "other"]);
 const statuses = new Set(["watched", "planned", "wish"]);
 const channels = new Set(["", "damai", "fenwandao", "piaoxingqiu",
-  "maoyan", "official", "onsite", "transfer", "other"]);
+  "maoyan", "ctrip", "official", "onsite", "transfer", "other"]);
 const editable = new Set([
   "title", "category", "status", "date", "time", "city", "venue",
   "address", "artists", "price", "seat", "companions", "tags",

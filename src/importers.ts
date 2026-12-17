@@ -4,7 +4,8 @@ import { knownDamaiMedia, knownDamaiEventFacts } from "./posterRegistry";
 export function getDamaiItemId(url: string) {
   try {
     const parsed = new URL(url);
-    return parsed.searchParams.get("itemId") || parsed.searchParams.get("id") || "";
+    const id = parsed.searchParams.get("itemId") || parsed.searchParams.get("id") || "";
+    return /^\d{1,24}$/.test(id) ? id : "";
   } catch {
     return "";
   }
@@ -34,10 +35,69 @@ export function getDamaiLinkTitle(url: string) {
 export type TicketingPlatform = "damai" | "fenwandao" | "piaoxingqiu";
 
 export function detectTicketingPlatform(url: string): TicketingPlatform | "" {
-  if (/damai\.cn/i.test(url)) return "damai";
-  if (/livelab\.com\.cn|fenwandao/i.test(url)) return "fenwandao";
-  if (/piaoxingqiu\.com/i.test(url)) return "piaoxingqiu";
+  let parsed: URL;
+  try { parsed = new URL(url); } catch { return ""; }
+  if (!/^https?:$/.test(parsed.protocol) || parsed.username || parsed.password || parsed.port) return "";
+  const host = parsed.hostname;
+  if (/(^|\.)damai\.cn$/i.test(host)) return "damai";
+  if (/(^|\.)(livelab\.com\.cn|fenwandao\.com)$/i.test(host)) return "fenwandao";
+  if (/(^|\.)piaoxingqiu\.com$/i.test(host)) return "piaoxingqiu";
   return "";
+}
+
+
+// A date range does not imply daily performances. Never fill missing days.
+export function ticketChoices(text: string) {
+  const sessions = new Map<string, {date: string; time: string}>();
+  const prices = new Set<number>();
+  let saleTime = "";
+  const seen = text.slice(0, 500000).replace(/https?:\/\/[^\s"'<>]+/g, "")
+    .replace(/["'](showTime|showDate|performTime|performanceTime|performName|startTime|saleTime|skuPrice|priceName|skuName|priceRange)["']\s*:\s*["']?([^"'\n}\]]{1,160})/gi,
+      (_,key:string,value:string) => "\n" + (/price|sku/i.test(key) ? "票档" : /sale/i.test(key) ? "开票" : "演出时间") + "：" + value + "\n");
+  const pad = (v: string) => v.padStart(2,"0");
+  for (const raw of seen.replace(/(开票时间|开售时间|演出时间|演出场次|票档|票价)[:：]?\s*\n/g,"$1：").split(/\r?\n|[;；]|(?=开票时间|开售时间|演出时间|演出场次|票档|票价)/)) {
+    const line = raw.trim().slice(0,1500);
+    if (!line) continue;
+    if (/票价|票档|[¥￥]|元/.test(line) && !/手续费|违约金|退款|运费|优惠券|配送费/.test(line)) {
+      const fees = line.replace(/20\d{2}[.\/年-]\d{1,2}[.\/月-]\d{1,2}日?|\d{1,2}[:：]\d{2}/g, "").replace(/^.*?(?:票价|票档)\s*[:：]?/, "");
+      for (const m of fees.matchAll(/(?:^|[¥￥\s/、,，:：|档区台座场票元~至-])(\d{1,5}(?:\.\d{1,2})?)(?=$|[元\s/、,，|~至-])/g)) {
+        if (+m[1] > 0 && prices.size < 80) prices.add(+m[1]);
+      }
+    }
+    const sale = /开售|开票|预售时间|开抢|售票时间/.test(line);
+    if (!sale && /发布|下单|截止|报名|退票|订单|入场|结束时间|场馆须知|公告日期|更新时间|收货|Published|Updated/i.test(line)) continue;
+    const matches = Array.from(line.matchAll(/(?:^|[^\d])(20\d{2})[.\/年-]\s*(\d{1,2})[.\/月-]\s*(\d{1,2})(?!\d)日?|[、,，/]\s*(?:(\d{1,2})[.\/月-])?(\d{1,2})(?![\d:：])日?/g));
+    const dates: {date:string; times:string[]}[] = [];
+    let year="", month="";
+    for (const [i, m] of matches.entries()) {
+      if (m[1]) year = m[1];
+      if (!year) continue;
+      month = m[2] || m[4] || month;
+      const date = year + "-" + pad(month) + "-" + pad(m[3] || m[5]);
+      const d = new Date(date + "T00:00Z");
+      if (!Number.isFinite(+d) || d.toISOString().slice(0,10) !== date) continue;
+      const part = line.slice(m.index! + m[0].length, matches[i + 1]?.index);
+      const times = Array.from(part.matchAll(/(?:^|[^\d])([01]?\d|2[0-3])[:：]([0-5]\d)(?!\d)/g), t=>pad(t[1])+":"+t[2]);
+      dates.push({date, times});
+    }
+    const allTimes = new Set(dates.flatMap(d => d.times));
+    for (const {date,times} of dates) {
+      if (sale) { if (!saleTime && times[0]) saleTime = date+"T"+times[0]; continue; }
+      for (const time of times.length ? times : allTimes.size === 1 ? [...allTimes] : [""]) {
+        if (sessions.size < 120) sessions.set(date+time,{date,time});
+      }
+    }
+  }
+  return { sessions: [...sessions.values()], tiers: [...prices].sort((a,b)=>a-b), saleTime };
+}
+
+function mergeChoices(primary: Partial<ImportDraft>, fallback: Partial<ImportDraft>) {
+  const sessions = new Map([...primary.sessions || [], ...fallback.sessions || []].map(s=>[s.date+s.time,s]));
+  return {
+    sessions: [...sessions.values()].filter(s=>s.time || ![...sessions.values()].some(t=>s.date===t.date && t.time)),
+    tiers: [...new Set([...primary.tiers || [], ...fallback.tiers || []])].sort((a,b)=>a-b),
+    saleTime: primary.saleTime || fallback.saleTime,
+  };
 }
 
 export async function createDraftsFromText(text: string): Promise<ImportDraft[]> {
@@ -72,7 +132,12 @@ export async function createDraftsFromText(text: string): Promise<ImportDraft[]>
     }
   }
   if (!drafts.length && text.trim()) drafts.push(parsePlainTextDraft(text));
-  return drafts;
+  return drafts.map(draft => {
+    const choices = mergeChoices(urls.length <= 1 ? ticketChoices(text) : {}, draft);
+    const first = choices.sessions[0];
+    return first ? { ...draft, ...choices, ...first, status: normalizeStatus(undefined,first.date) }
+      : { ...draft, ...choices };
+  });
 }
 
 export async function fetchDamaiDraft(url: string): Promise<ImportDraft> {
@@ -112,6 +177,7 @@ export async function fetchDamaiDraft(url: string): Promise<ImportDraft> {
       best = {
         ...best,
         ...parsed,
+        ...mergeChoices(parsed,best),
         id: fallback.id,
         title: parsed.title && parsed.title !== "大麦项目" ? parsed.title : best.title,
         date: parsed.date || best.date,
@@ -174,7 +240,7 @@ export function parseTicketingReaderText(text: string, url: string, platform: Ti
     jsonStringForKey(text, "startTime") ||
     jsonStringForKey(text, "performanceTime") ||
     jsonStringForKey(text, "showDate") ||
-    /(?:演出时间|演出日期|时间)[:：]\s*([^\n]+)/.exec(text)?.[1] ||
+    /(?:演出时间|演出日期|^\s*时间)[:：]\s*([^\n]+)/m.exec(text)?.[1] ||
     "";
   const venue = cleanVenue(
     jsonStringForKey(text, "venueName") ||
@@ -193,14 +259,15 @@ export function parseTicketingReaderText(text: string, url: string, platform: Ti
     /(?:票档|票价)[:：]\s*([^\n]+)/.exec(text)?.[1] ||
     "";
   const posterUrl = findTicketingPoster(text);
-  const date = normalizeDate(showTime || text);
+  const date = normalizeDate(showTime);
   const fields = [title, date, venue, posterUrl].filter(Boolean).length;
   return {
+    ...ticketChoices(text),
     title: title || (platform === "fenwandao" ? "纷玩岛项目" : "票星球项目"),
     category: /音乐节|festival/i.test(title) ? "festival" : "concert",
     status: normalizeStatus(undefined, date),
-    date: date || new Date().toISOString().slice(0, 10),
-    time: normalizeTime(showTime || text),
+    date,
+    time: normalizeTime(showTime),
     city,
     venue,
     artists: inferArtists(title),
@@ -256,6 +323,7 @@ export function parseDamaiReaderText(text: string, url: string): Partial<ImportD
   const structuredFields = [structuredTitle, venue, posterUrl].filter(Boolean).length;
 
   return {
+    ...ticketChoices(text),
     title: title || "大麦项目",
     category: /音乐节|festival/i.test(title) ? "festival" : "concert",
     status: normalizeStatus(undefined, date),
@@ -407,7 +475,7 @@ function basicUrlDraft(url: string, sourceChannel: ImportDraft["sourceChannel"] 
     title,
     category: "concert",
     status: "planned",
-    date: new Date().toISOString().slice(0, 10),
+    date: "",
     city: "",
     venue: "",
     artists: [],
@@ -420,7 +488,8 @@ function basicUrlDraft(url: string, sourceChannel: ImportDraft["sourceChannel"] 
 function parsePlainTextDraft(text: string): ImportDraft {
   const lines = text.split(/\n/).map((line) => line.trim()).filter(Boolean);
   const firstLine = lines.find((line) => !/^(大麦|纷玩岛|票星球|演出详情|订单详情)$/.test(line)) || "文本导入项目";
-  const date = normalizeDate(text) || new Date().toISOString().slice(0, 10);
+  const firstSession = ticketChoices(text).sessions[0];
+  const date = firstSession?.date || "";
   const category: EventCategory = /音乐节/i.test(text) ? "festival" : "concert";
   const status: EventStatus = normalizeStatus(undefined, date);
   const venue = /(?:演出场馆|场馆|演出地点|地点)[:：]?\s*([^\n]+)/.exec(text)?.[1]?.trim() || "";
@@ -433,7 +502,7 @@ function parsePlainTextDraft(text: string): ImportDraft {
     category,
     status,
     date,
-    time: normalizeTime(text),
+    time: firstSession?.time,
     city: inferCity(text),
     venue,
     artists: inferArtists(firstLine),

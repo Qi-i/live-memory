@@ -26,6 +26,7 @@ import {
   RecordEditor,
 } from "./overlays";
 import type { ConfirmAction } from "./overlays";
+import { WatchPromotion } from "./WatchPromotion";
 import { SyncConflictDialog } from "./syncConflictDialog";
 import { blankRecord } from "./seeds";
 import { duplicateRecordForNextShow } from "./recordActions";
@@ -298,6 +299,7 @@ function ArchiveWorkspace() {
           onSave={persistRecord}
         />
       )}
+      {!isGuest && !busy && <WatchPromotion onSave={persistRecord} />}
       {importOpen && <ImportDrawer onClose={() => setImportOpen(false)} onSave={persistRecord} flash={flash} />}
       {zoomMedia && <ImageZoom media={zoomMedia} onClose={() => setZoomMedia(null)} />}
       {keepsakeSubject && <KeepsakeStudio subject={keepsakeSubject} onClose={() => setKeepsakeSubject(null)} />}

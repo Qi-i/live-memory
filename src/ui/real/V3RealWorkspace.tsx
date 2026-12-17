@@ -15,6 +15,8 @@ import { rememberLocalWriter, knownLocalWriter, canSaveLocalAccountDraft } from 
 import { confirmedThemeDraft } from "../../core/application/concertThemes";
 import { IndexedDbRecordRepository } from "../../infrastructure/indexedDb/recordRepository";
 import { RecordEditor } from "../../overlays";
+import { PlatformLogo } from "../../TicketPlatform";
+import { WatchPromotion } from "../../WatchPromotion";
 import { blankRecord } from "../../seeds";
 import { ShareStudio, type ShareFormat } from "../../shareStudio";
 import { duplicateRecordForNextShow } from "../../recordActions";
@@ -162,7 +164,7 @@ function RecordDetail({record,onClose,onEdit,onDuplicate,onTrash,onShare,onZoom}
           <dt>艺人</dt><dd>{record.artists.join("、")||"未填写"}</dd>
           <dt>演出时间</dt><dd>{record.date}{record.time?" "+record.time:""}</dd>
           <dt>场馆</dt><dd>{record.venue||"未填写"}{record.address?" · "+record.address:""}</dd>
-          {record.sourceChannel&&<><dt>购票渠道</dt><dd>{sourceLabels[record.sourceChannel]}</dd></>}
+          {record.sourceChannel&&<><dt>购买平台</dt><dd><PlatformLogo channel={record.sourceChannel}/>{sourceLabels[record.sourceChannel]}</dd></>}
           {record.companions.length>0&&<><dt>同行</dt><dd>{record.companions.join("、")}</dd></>}
         </dl>
         {record.tags.length>0&&<div className="v3-detail-tags" aria-label="演出标签">{record.tags.map((tag,i)=><span key={tag+"-"+i}>{tag}</span>)}</div>}
@@ -769,8 +771,13 @@ export function V3RealWorkspace() {
   };
 
   const saveImportedRecord=async(record:EventRecord)=>{
+    if(!importOpen) throw Error("V3_IMPORT_WRITER_NOT_ACTIVE");
+    await insertArchiveRecord(record);
+  };
+
+  const insertArchiveRecord=async(record:EventRecord)=>{
     const scope=currentStorageScope();
-    if(!canEdit || !importOpen || !scope || scope!==actualScope)
+    if(!canEdit || !scope || scope!==actualScope)
       throw Error("V3_IMPORT_WRITER_NOT_ACTIVE");
     if(!canEditLocal && !canEditAccount && !canEditLegacyAccount)
       throw Error("V3_IMPORT_SCOPE_NOT_ALLOWED");
@@ -1136,6 +1143,11 @@ export function V3RealWorkspace() {
             onZoom={setZoomMedia}/>
         : undefined}
   >
+    {canEdit && !snapshot.busy && !snapshot.error && <WatchPromotion onSave={async record=>{
+      await insertArchiveRecord(record);
+      localSaved();
+      setNotice("已抢到，演出已加入档案。");
+    }}/>}
     <div className="v3-feedback-stack">
       {cloudMode.error && access.mode==="account" && <div role="alert" className="v3-real-save-notice">{cloudMode.error}</div>}
       {notice && <div className="v3-real-save-notice" role="status">{notice}

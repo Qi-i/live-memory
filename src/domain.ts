@@ -2,7 +2,7 @@ export type EventCategory = "concert" | "festival" | "livehouse" | "theatre" | "
 export type EventStatus = "watched" | "planned" | "wish";
 export type RecordState = "normal" | "rescheduled" | "cancelled" | "refunded";
 export type MediaKind = "poster" | "ticket" | "seatMap" | "livePhoto" | "other";
-export type SourceChannel = "" | "damai" | "fenwandao" | "piaoxingqiu" | "maoyan" | "official" | "onsite" | "transfer" | "other";
+export type SourceChannel = "" | "damai" | "fenwandao" | "piaoxingqiu" | "maoyan" | "ctrip" | "official" | "onsite" | "transfer" | "other";
 
 export interface GeoPoint {
   lat: number;
@@ -73,6 +73,11 @@ export interface EventRecord {
 }
 
 export interface ImportDraft {
+  /** Imported source and personal purchase are independent. */
+  purchaseChannel?: SourceChannel;
+  sessions?: Array<{ date: string; time: string }>;
+  tiers?: number[];
+  saleTime?: string;
   id: string;
   title: string;
   category: EventCategory;
@@ -227,6 +232,7 @@ export const sourceLabels: Record<SourceChannel, string> = {
   fenwandao: "纷玩岛",
   piaoxingqiu: "票星球",
   maoyan: "猫眼",
+  ctrip: "携程",
   official: "官方",
   onsite: "现场",
   transfer: "转票",
@@ -365,7 +371,7 @@ export function effectiveStatus(record: Pick<EventRecord, "status" | "date" | "t
 
 export function normalizeSource(value: unknown): SourceChannel {
   const source = String(value || "");
-  if (source === "damai" || source === "fenwandao" || source === "piaoxingqiu" || source === "maoyan" || source === "official" || source === "onsite" || source === "transfer" || source === "other") {
+  if (source === "damai" || source === "fenwandao" || source === "piaoxingqiu" || source === "maoyan" || source === "ctrip" || source === "official" || source === "onsite" || source === "transfer" || source === "other") {
     return source;
   }
   return "";

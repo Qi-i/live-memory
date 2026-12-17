@@ -25,6 +25,7 @@ import type {
 import {
   categoryLabels,
   createId,
+  normalizeStatus,
   effectiveStatus,
   formatDateCn,
   mediaByKind,
@@ -35,6 +36,7 @@ import {
   statusLabels,
 } from "./domain";
 import { createDraftsFromText } from "./importers";
+import { PlatformLogo, PurchaseSelect, TicketChoices, type TicketOptions } from "./TicketPlatform";
 import { fileToMedia, makeMedia, nowIso } from "./media";
 import { recognizeTicketScreenshot } from "./ocr";
 import type { SyncConflict } from "./supabase";
@@ -117,7 +119,7 @@ export function DetailDrawer({
               <Info label="票价" value={record.price ? `¥${record.price}` : record.publicPriceRange || "票价待补"} />
               <Info label="座位" value={record.seat || "座位待补"} />
               <Info label="同行" value={record.companions.join(" / ") || "未记录"} />
-              <Info label="来源" value={sourceLabels[record.sourceChannel]} />
+              <Info label="购买平台" value={<><PlatformLogo channel={record.sourceChannel}/>{sourceLabels[record.sourceChannel]}</>} />
             </div>
             {record.sourceUrl && <a className="detail-source-v2" href={record.sourceUrl} target="_blank" rel="noreferrer"><ExternalLink />打开来源页</a>}
           </div>
@@ -147,17 +149,20 @@ type MediaProcessState = "idle" | "processing" | "ready" | "error";
 
 export function RecordEditor({
   record,
+  initialOptions,
   onCancel,
   onSave,
   cloudMediaSyncEnabled = false,
 }: {
   record: EventRecord;
+  initialOptions?: TicketOptions;
   onCancel: () => void;
   onSave: (record: EventRecord) => Promise<unknown>;
   cloudMediaSyncEnabled?: boolean;
 }) {
   const [draft, setDraft] = useState(() => ({ ...record, status: effectiveStatus(record) }));
   const [saving, setSaving] = useState(false);
+  const [options, setOptions] = useState(initialOptions);
   const [mediaStates, setMediaStates] = useState<Partial<Record<MediaKind, MediaProcessState>>>({});
   const [mediaErrors, setMediaErrors] = useState<Partial<Record<MediaKind, string>>>({});
   const [recognizing, setRecognizing] = useState(false);
@@ -166,6 +171,7 @@ export function RecordEditor({
   const [discardOpen, setDiscardOpen] = useState(false);
   useEffect(() => {
     setDraft({ ...record, status: effectiveStatus(record) });
+    setOptions(initialOptions);
     setMediaStates({});
     setMediaErrors({});
     setRecognitionStatus("");
@@ -213,6 +219,7 @@ export function RecordEditor({
   }
 
   function applyRecognizedDraft(imported: ImportDraft) {
+    setOptions(imported);
     setDraft((current) => mergeImportDraftIntoRecord(current, imported));
     if (imported.importConfidence >= 0.4) {
       setRecognitionStatus(`识别完成 · ${sourceLabels[imported.sourceChannel]} · 置信度 ${Math.round(imported.importConfidence * 100)}%`);
@@ -300,13 +307,17 @@ export function RecordEditor({
           <EditorField className="is-wide" label="艺人 / 阵容"><input value={draft.artists.join(" / ")} onChange={(event) => setDraft({ ...draft, artists: splitTextList(event.target.value) })} placeholder="多个用 / 或 、 分隔" /></EditorField>
           <EditorField label="类型"><select value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value as EventCategory })}>{Object.entries(categoryLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></EditorField>
           <EditorField label="状态"><select value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as EventStatus })}>{Object.entries(statusLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></EditorField>
+          <TicketChoices options={options} value={draft}
+            onSession={session => setDraft({ ...draft, ...session, status: normalizeStatus(undefined,session.date) })}
+            onPrice={price => setDraft({ ...draft, price })} />
           <EditorField label="日期"><input type="date" value={draft.date} onChange={(event) => setDraft({ ...draft, date: event.target.value })} /></EditorField>
           <EditorField label="时间"><input type="time" value={draft.time || ""} onChange={(event) => setDraft({ ...draft, time: event.target.value })} /></EditorField>
           <EditorField label="城市"><input value={draft.city} onChange={(event) => setDraft({ ...draft, city: event.target.value })} /></EditorField>
           <EditorField label="场馆"><input value={draft.venue} onChange={(event) => setDraft({ ...draft, venue: event.target.value })} /></EditorField>
           </EditorSection>
           <EditorSection id="editor-ticket" number="02" title="票务与同行" description="票价、座位与同行人仅存在于你的私人档案，分享图默认隐藏。">
-          <EditorField label="票价"><input type="number" value={draft.price ?? ""} onChange={(event) => setDraft({ ...draft, price: event.target.value ? Number(event.target.value) : null })} /></EditorField>
+          <PurchaseSelect value={draft.sourceChannel} onChange={sourceChannel => setDraft({ ...draft, sourceChannel })} />
+          <EditorField label="票价"><input type="number" min="0" step="0.01" value={draft.price ?? ""} onChange={(event) => setDraft({ ...draft, price: event.target.value ? Number(event.target.value) : null })} /></EditorField>
           <EditorField label="公开票价"><input value={draft.publicPriceRange || ""} onChange={(event) => setDraft({ ...draft, publicPriceRange: event.target.value })} /></EditorField>
           <EditorField className="is-wide" label="座位"><input value={draft.seat || ""} onChange={(event) => setDraft({ ...draft, seat: event.target.value })} /></EditorField>
           <EditorField className="is-wide" label="同行人"><input value={draft.companions.join(" / ")} onChange={(event) => setDraft({ ...draft, companions: splitTextList(event.target.value) })} /></EditorField>
@@ -314,7 +325,7 @@ export function RecordEditor({
             <div className="editor-source-import-v2">
               <input value={draft.sourceUrl || ""} onChange={(event) => setDraft({ ...draft, sourceUrl: event.target.value })} placeholder="粘贴大麦、纷玩岛或票星球演出链接" />
               <button className="button ghost" type="button" disabled={recognizing || !draft.sourceUrl?.trim()} onClick={() => void recognizeSourceLink()}>{recognizing ? <Loader2 className="spin" /> : <Sparkles />}识别链接</button>
-              <label className="button ghost"><ImagePlus />截图识别<input type="file" accept="image/*" onChange={(event) => void recognizeScreenshot(event.target.files?.[0])} /></label>
+              <label className="button ghost"><ImagePlus />海报 / 截图识别<input type="file" accept="image/*" onChange={(event) => void recognizeScreenshot(event.target.files?.[0])} /></label>
             </div>
             {recognitionStatus && <small className="editor-recognition-status-v2">{recognitionStatus}</small>}
           </EditorField>
@@ -372,7 +383,7 @@ function mergeImportDraftIntoRecord(record: EventRecord, imported: ImportDraft):
     ...(reliable && imported.address ? { address: imported.address } : {}),
     ...(reliable && imported.artists.length ? { artists: imported.artists, lineup: imported.artists.map((name) => ({ name, role: "artist" as const })) } : {}),
     ...(reliable && imported.publicPriceRange ? { publicPriceRange: imported.publicPriceRange } : {}),
-    sourceChannel: imported.sourceChannel || record.sourceChannel,
+    sourceChannel: record.sourceChannel,
     sourceUrl: imported.sourceUrl || record.sourceUrl,
     importConfidence: imported.importConfidence,
     media,
@@ -529,9 +540,9 @@ export function ImportDrawer({ onClose, onSave, flash }: { onClose: () => void; 
   return (
     <div ref={importRef} className="overlay-backdrop" onClick={loading ? undefined : requestClose}>
       <aside className="import-drawer-v2" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
-        <header className="editor-header-v2"><div><span>BATCH IMPORT</span><h2>批量添加</h2><small>链接与截图先核对草稿；海报导入会直接保存至档案。</small></div><button type="button" aria-label="关闭批量导入" disabled={loading} onClick={requestClose}><X /></button></header>
+        <header className="editor-header-v2"><div><span>BATCH IMPORT</span><h2>批量添加</h2><small>选择“海报 / 截图识别”可提取场次与票档；“仅海报导入”将原图存入档案。</small></div><button type="button" aria-label="关闭批量导入" disabled={loading} onClick={requestClose}><X /></button></header>
         <textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="粘贴大麦、纷玩岛、票星球演出链接，或票务页文字。也可直接使用下方截图识别。" />
-        <div className="import-actions-v2"><button className="button primary" disabled={loading || !text.trim()} type="button" onClick={() => void parse()}>{loading ? <Loader2 className="spin" /> : <Sparkles />}识别链接/文字</button><label className="button ghost"><ImagePlus />截图识别<input type="file" accept="image/*" multiple onChange={(event) => void importScreenshots(event.target.files)} /></label><label className="button ghost"><Upload />海报导入<input type="file" accept="image/*" multiple onChange={(event) => void importImages(event.target.files)} /></label>{ocrProgress && <span className="import-ocr-progress-v2">{ocrProgress}</span>}</div>
+        <div className="import-actions-v2"><button className="button primary" disabled={loading || !text.trim()} type="button" onClick={() => void parse()}>{loading ? <Loader2 className="spin" /> : <Sparkles />}识别链接/文字</button><label className="button ghost"><ImagePlus />海报 / 截图识别<input type="file" accept="image/*" multiple onChange={(event) => void importScreenshots(event.target.files)} /></label><label className="button ghost"><Upload />仅海报导入<input type="file" accept="image/*" multiple onChange={(event) => void importImages(event.target.files)} /></label>{ocrProgress && <span className="import-ocr-progress-v2">{ocrProgress}</span>}</div>
         {importError && <p className="import-error-v3" role="alert">{importError}</p>}
         <div className="import-drafts-v2">
           {drafts.map((draft) => (
@@ -543,10 +554,14 @@ export function ImportDrawer({ onClose, onSave, flash }: { onClose: () => void; 
                 <span>{categoryLabels[draft.category]} · 置信度 {Math.round(draft.importConfidence * 100)}%{draft.seatMapUrl ? " · 已识别座位图" : ""}{!draft.date ? " · 日期待核实" : ""}</span>
                 <input className="import-draft-title-v2" value={draft.title} onChange={(event) => updateDraft(draft.id, { title: event.target.value })} aria-label="演出名称" />
                 <p>{draft.city || "城市待补"} · {draft.venue || "场馆待补"}{draft.publicPriceRange ? ` · 公开票价 ${draft.publicPriceRange}` : ""}</p>
+                <PurchaseSelect value={draft.purchaseChannel || ""} onChange={purchaseChannel => updateDraft(draft.id,{ purchaseChannel })} />
+                <TicketChoices options={draft} value={draft}
+                  onSession={session => updateDraft(draft.id,{ ...session, status: normalizeStatus(undefined,session.date) })}
+                  onPrice={price => updateDraft(draft.id,{ price })} />
                 <div className="import-draft-fields-v2">
-                  <label>日期<input type="date" value={draft.date} onChange={(event) => updateDraft(draft.id, { date: event.target.value })} /></label>
+                  <label>日期<input type="date" value={draft.date} onChange={(event) => updateDraft(draft.id, { date: event.target.value, status: normalizeStatus(undefined,event.target.value) })} /></label>
                   <label>时间<input type="time" value={draft.time || ""} onChange={(event) => updateDraft(draft.id, { time: event.target.value })} /></label>
-                  <label>本人票价<input type="number" min="0" value={draft.price ?? ""} onChange={(event) => updateDraft(draft.id, { price: event.target.value ? Number(event.target.value) : null })} placeholder="可修改" /></label>
+                  <label>本人票价<input type="number" min="0" step="0.01" value={draft.price ?? ""} onChange={(event) => updateDraft(draft.id, { price: event.target.value ? Number(event.target.value) : null })} placeholder="可修改" /></label>
                 </div>
               </div>
               <button className="button primary" type="button" disabled={loading || !draft.title.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(draft.date)} title={!draft.date ? "请先补充真实演出日期" : undefined} onClick={() => void saveDraft(draft)}>{loading ? "处理中…" : "加入档案"}</button>
@@ -588,7 +603,7 @@ function OverlayMedia({ media, alt, fallback = "图片待补" }: { media?: Media
   return <img src={media.src} alt={alt || ""} loading="lazy" decoding="async" onError={() => { setFailed(true); if (media.storagePath) window.dispatchEvent(new Event("live-memory:cloud-media-refresh")); }} />;
 }
 
-function Info({ label, value }: { label: string; value: string }) { return <p><span>{label}</span><strong>{value}</strong></p>; }
+function Info({ label, value }: { label: string; value: ReactNode }) { return <p><span>{label}</span><strong>{value}</strong></p>; }
 
 function blankImportedRecord(title: string): EventRecord {
   const timestamp = nowIso();
@@ -601,5 +616,5 @@ function draftToRecord(draft: ImportDraft): EventRecord {
   const mediaSource = draft.sourceChannel === "damai" ? "damai" as const : "external" as const;
   if (draft.posterUrl) media.push(makeMedia(record.id, "poster", draft.posterUrl, "公开海报", mediaSource));
   if (draft.seatMapUrl) media.push(makeMedia(record.id, "seatMap", draft.seatMapUrl, "座位图", mediaSource));
-  return { ...record, category: draft.category, status: draft.status, date: draft.date, time: draft.time, city: draft.city, venue: draft.venue, address: draft.address, artists: draft.artists, lineup: draft.artists.map((name) => ({ name, role: "artist" })), price: draft.price ?? null, publicPriceRange: draft.publicPriceRange, note: draft.note, sourceChannel: draft.sourceChannel, sourceUrl: draft.sourceUrl, importConfidence: draft.importConfidence, media };
+  return { ...record, category: draft.category, status: draft.status, date: draft.date, time: draft.time, city: draft.city, venue: draft.venue, address: draft.address, artists: draft.artists, lineup: draft.artists.map((name) => ({ name, role: "artist" })), price: draft.price ?? null, publicPriceRange: draft.publicPriceRange, note: draft.note, sourceChannel: draft.purchaseChannel || "", sourceUrl: draft.sourceUrl, importConfidence: draft.importConfidence, media };
 }

@@ -1,0 +1,37 @@
+[
+  {
+    "id": "ctrip",
+    "name": "携程旅行-订酒店机票火车票",
+    "file": "ctrip.png",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/ce/05/98/ce05983d-b80e-1d98-803c-d14c386aa6f2/AppIcon-0-0-1x_U007emarketing-0-5-0-85-220.png/512x512bb.jpg",
+    "sha256": "f8af731ce34bf0e243ba25c0f94eef2f076269161ab753d25a34609b9ed13c96"
+  },
+  {
+    "id": "damai",
+    "name": "大麦 - 电影、演出、体育购票平台",
+    "file": "damai.png",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/c5/23/4c/c5234cd0-5980-c184-e14a-41ca193e83f0/AppIcon-0-0-1x_U007emarketing-0-6-0-85-220.png/512x512bb.jpg",
+    "sha256": "dfa3ee35b4f8271fe1a8554c700994dad92d36d4b3a0394e0b2a2291e81b1cfe"
+  },
+  {
+    "id": "fenwandao",
+    "name": "纷玩岛",
+    "file": "fenwandao.png",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/ba/0e/42/ba0e4279-2664-9621-c7ec-a46a4fa39dc6/AppIcon-1x_U007emarketing-0-11-0-85-220-0.png/512x512bb.jpg",
+    "sha256": "44e3736845f229e114ac862da80b1c4a2ce246e9559503b59b7a352d6da53fc3"
+  },
+  {
+    "id": "maoyan",
+    "name": "猫眼-演唱会音乐节脱口秀电影话剧音乐剧展览密室逃脱剧本杀玩乐",
+    "file": "maoyan.png",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/18/93/5d/18935dff-1aad-50c3-8bfa-c2feba69c28e/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/512x512bb.jpg",
+    "sha256": "0761d0f266836f4e560765f5443aabae409642453f3365d2a636fde6d75b6649"
+  },
+  {
+    "id": "piaoxingqiu",
+    "name": "票星球",
+    "file": "piaoxingqiu.jpg",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/35/4d/85/354d85a1-9702-4f38-55c2-2611e9397a6a/AppIcon1-0-0-1x_U007ephone-0-1-0-85-220.png/512x512bb.jpg",
+    "sha256": "ec77ccaec965696ba149b148617c40b56aad20088eb5f2fd4fd83a1c3ac52076"
+  }
+]

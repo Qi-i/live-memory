@@ -11,6 +11,10 @@ export type WatchStatus = keyof typeof statusText;
 export type WatchPlatform = typeof platforms[number];
 export type WatchDraft = {
   name: string;
+  sessions?: { date: string; time: string }[];
+  tiers?: number[];
+  venue?: string;
+  archivedId?: string;
   artist: string;
   city: string;
   status: WatchStatus;
@@ -75,7 +79,15 @@ export function validateWatch(draft: WatchDraft): WatchDraft {
   if (draft.sourceUrl.trim() && !sourceUrl) throw new Error("来源网址必须是有效的 HTTPS 链接。");
   if (draft.sourceKind === "official" && !sourceUrl) throw new Error("标为官方来源时请附上官方链接。");
   if (draft.status === "scheduled" && !beijingSaleTime(draft.saleTime)) throw new Error("请填写有效的北京时间开票时刻。");
+  const sessions = Array.isArray(draft.sessions) ? draft.sessions.slice(0,120)
+    .filter(s => s && typeof s.date === "string" && typeof s.time === "string" && beijingSaleTime(s.date+"T"+(s.time || "00:00")))
+    .map(({date,time})=>({ date, time })) : [];
+  const tiers = Array.isArray(draft.tiers) ? draft.tiers.filter(n=>Number.isFinite(n) && n > 0 && n < 100000).slice(0,80) : [];
   return {
+    ...(sessions.length ? {sessions} : {}),
+    ...(tiers.length ? {tiers} : {}),
+    ...(typeof draft.venue === "string" && draft.venue ? {venue:draft.venue.slice(0,160)} : {}),
+    ...(typeof draft.archivedId === "string" && /^record-[0-9a-f-]{36}$/i.test(draft.archivedId) ? {archivedId:draft.archivedId} : {}),
     name, artist: draft.artist.trim().slice(0, 80), city: draft.city.trim().slice(0, 40),
     status: draft.status, platform: draft.platform, customPlatform,
     sourceKind: draft.sourceKind === "official" ? "official" : "unverified", sourceUrl,
