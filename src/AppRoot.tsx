@@ -35,6 +35,7 @@ import { KeepsakeStudio, type KeepsakeSubject } from "./keepsakeStudio";
 import { readConcertCatalogRequest,createConcertCatalogReply } from "./core/application/concertCatalogHandoff";
 import { useAccess } from "./access";
 import { readSettings, currentStorageScope } from "./storage";
+import { TicketWatchEntry } from "./TicketWatchEntry";
 
 export default function AppRoot() {
   const access=useAccess();
@@ -163,6 +164,7 @@ function ArchiveWorkspace() {
 
   const utilityActions = (
     <>
+      <TicketWatchEntry />
       {import.meta.env.VITE_V3_PRODUCTION === "1" && (
         <button className="sync-pill" type="button" title="切换收藏工作台"
           onClick={() => {

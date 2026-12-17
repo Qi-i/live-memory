@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { AccessGate } from "./access";
 import { ExperienceThemeProvider } from "./experience";
+import { watchView } from "./ticketWatch";
 import "./base.css";
 import "./access.css";
 import "./experience.css";
@@ -19,6 +20,7 @@ import "./qidesign-v2.web.css";
 import "./qidesign-v2.app.css";
 
 const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
+const ticketWatch = new URLSearchParams(window.location.search).get("view") === watchView;
 // Switching the public application shell is reversible. Account writes stay
 // fenced by the server-side V3 writer marker; classic V2 remains accessible.
 const v3Production = import.meta.env.VITE_V3_PRODUCTION === "1";
@@ -38,6 +40,10 @@ if (v3Preview) {
   // IndexedDB, cloud sync or the production application state.
   void import("./ui/system/V3Preview").then(({ V3Preview }) => {
     root.render(<React.StrictMode><ExperienceThemeProvider><V3Preview /></ExperienceThemeProvider></React.StrictMode>);
+  });
+} else if (ticketWatch) {
+  void import("./TicketWatchPage").then(({ TicketWatchPage }) => {
+    root.render(<React.StrictMode><ExperienceThemeProvider><AccessGate><TicketWatchPage /></AccessGate></ExperienceThemeProvider></React.StrictMode>);
   });
 } else if (v3RealWorkspace) {
   if ("QiHubNativeSnapshot" in window || "QiHubNativeMedia" in window ||

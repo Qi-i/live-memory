@@ -21,6 +21,7 @@ import { duplicateRecordForNextShow } from "../../recordActions";
 import { createConcertReminderHandoff } from "../../core/application/concertReminderHandoff";
 import { readConcertCatalogRequest, createConcertCatalogReply } from "../../core/application/concertCatalogHandoff";
 import { hasPersonalCloudConnection,loadUserProfileBinding,settingsFromProfileBinding,saveUserProfileBinding,signInStorageWithAccount,hasSupabaseConfig } from "../../supabase";
+import { TicketWatchEntry } from "../../TicketWatchEntry";
 import { ConfirmDialog, ImageZoom, ImportDrawer } from "../../overlays";
 import { V3MigrationPanel } from "../system/V3MigrationPanel";
 import { AccountSettingsCard } from "./AccountSettingsCard";
@@ -1021,6 +1022,7 @@ export function V3RealWorkspace() {
         <b>{visibleModel.watchedCount}<small>已看</small></b>
         <b>{visibleModel.cities.length}<small>城市</small></b></div>
       <div className="v3-real-topbar-actions" aria-label="档案操作">
+        <TicketWatchEntry />
         {canEdit && <button className="v3-real-action-primary" type="button" onClick={()=>startEdit(null)}>
           {canEditLocal?"新增本机演出":"新增演出"}</button>}
         {canEditAccount && <button className="v3-real-sync-trigger" type="button" onClick={()=>void safeSync()} disabled={syncBusy||snapshot.busy}>
