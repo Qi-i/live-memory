@@ -6,6 +6,12 @@ setting `VITE_TICKET_WATCH_ACCOUNT_V1=1`; unset by default. Old account-browser
 lists are available separately and never uploaded automatically. Account mode
 requires one verified initial list to establish a baseline.
 
+The manual GitHub Pages workflow sets this flag only when
+`enable_account_ticket_watch` is explicitly checked. Its default is off.
+For a Web rollback, rebuild with that input off; leave the additive database
+schema and its existing records in place. Other QiSuite entry points use
+their own rollout toggle and should follow the tested Live Memory destination.
+
 - Apply additive migration `028_ticket_watch_account.sql` in a staging project
   with migrations 025–027 present. Do not expose `live_memory_watch_private` via
   Data API. Verify RLS/direct grants and owner-scoped RPC calls with two staged

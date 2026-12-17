@@ -77,6 +77,10 @@ jobs:
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/027_v3_legacy_cdn_media_reference_compat.sql
       - name: Reject unrelated external images and retain exact archived URLs
         run: psql -X -v ON_ERROR_STOP=1 -f tests/db/v3_legacy_cdn_reference_compat_checks.sql
+      - name: Rehearse additive 027 to 028 upgrade with existing archive records
+        run: psql -X -v ON_ERROR_STOP=1 -f tests/db/v3_ticket_watch_upgrade_checks.sql
+      - name: Verify account ticket-watch release remains opt-in
+        run: node scripts/ticket-watch-release-config-tests.mjs
       - name: Verify no real remote database was configured
         run: |
           test "$PGHOST" = "127.0.0.1"
