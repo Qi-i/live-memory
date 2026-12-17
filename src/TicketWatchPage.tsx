@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useAccess } from "./access";
 import {
   beijingSaleTime, calendarFor, checkPrompt, emptyWatch, maxOffset, platforms, readWatch, safeSource,
@@ -10,6 +10,8 @@ import { PlatformLogo } from "./TicketPlatform";
 import { createDraftsFromText, detectTicketingPlatform, getDamaiItemId } from "./importers";
 import { sourceLabels, type EventRecord, type ImportDraft } from "./domain";
 import { linkedRecord } from "./storage";
+import { ticketWatchAccountEnabled, type AccountTicketWatch } from "./accountTicketWatch";
+import { openAccountTicketWatch, readAccountPurchase } from "./infrastructure/supabase/accountTicketWatchClient";
 
 export function TicketWatchPage() {
   const { mode, user, leaveGuest } = useAccess();
@@ -20,18 +22,25 @@ export function TicketWatchPage() {
     <p>登录账号或打开本机档案后使用。访客无法查看私人清单。</p>
     {mode === "guest" && <button type="button" onClick={leaveGuest}>退出访客模式</button>}
   </main>;
-  return <TicketWatchWorkspace key={scope} scope={scope} />;
+  const url = new URL(location.href);
+  const cloud = ticketWatchAccountEnabled && mode==="account" && url.searchParams.get("watchLocal")!=="1";
+  if (cloud) url.searchParams.set("watchLocal","1");
+  else url.searchParams.delete("watchLocal");
+  return <TicketWatchWorkspace key={scope+":"+cloud} scope={scope} cloud={cloud}
+    switchUrl={ticketWatchAccountEnabled && mode==="account" ? url.href : undefined}/>;
 }
 
 const offsetLabel = (value: number) => value === 1440 ? "提前 1 天" : "提前 " + value + " 分钟";
 
-function PurchaseSummary({ id, scope }: { id: string; scope: string }) {
+function PurchaseSummary({ id, scope, cloud }: { id: string; scope: string; cloud:boolean }) {
   const [purchase,setPurchase] = useState<Pick<EventRecord,"sourceChannel"|"date"|"time"|"price">>();
   useEffect(()=>{
     let active=true;
     const refresh = async()=>{
       try {
-        const linked = await linkedRecord(id,scope === "device" ? "device-local" : scope.slice(8).toLowerCase());
+
+        const owner=scope === "device" ? "device-local" : scope.slice(8).toLowerCase();
+        const linked=cloud ? await readAccountPurchase(owner,id).catch(()=>linkedRecord(id,owner)) : await linkedRecord(id,owner);
         if (!active) return;
         if (!linked || linked.deletedAt) { setPurchase(undefined); return; }
         const { sourceChannel, date, time, price } = linked;
@@ -41,14 +50,17 @@ function PurchaseSummary({ id, scope }: { id: string; scope: string }) {
     void refresh();
     window.addEventListener("focus",refresh);
     return ()=>{ active=false; window.removeEventListener("focus",refresh); };
-  },[id,scope]);
+  },[id,scope,cloud]);
   if (!purchase) return null;
   return <p className="watch-purchase-summary"><PlatformLogo channel={purchase.sourceChannel}/>
     {sourceLabels[purchase.sourceChannel]} · {purchase.date} {purchase.time}
     {purchase.price != null ? " · ¥"+purchase.price : ""}</p>;
 }
 
-function TicketWatchWorkspace({ scope }: { scope: string }) {
+function TicketWatchWorkspace({ scope, cloud, switchUrl }: { scope: string; cloud: boolean; switchUrl?:string }) {
+  const account=useMemo(()=>cloud?openAccountTicketWatch(scope.slice(8)):null,[cloud,scope]);
+  const [cached,setCached]=useState<ReturnType<AccountTicketWatch["state"]>>();
+  const [legacy,setLegacy]=useState<WatchItem[] | null>(null);
   const [items, setItems] = useState<WatchItem[]>([]);
   const [draft, setDraft] = useState<WatchDraft | null>(null);
   const [editing, setEditing] = useState<WatchItem | null>(null);
@@ -68,7 +80,8 @@ function TicketWatchWorkspace({ scope }: { scope: string }) {
 
   function reload() {
     try {
-      setItems(readWatch(localStorage, scope));
+      setCached(account?.state());
+      setItems(account ? account.items() : readWatch(localStorage, scope));
       setStorageAvailable(true);
     } catch {
       setStorageAvailable(false);
@@ -78,12 +91,13 @@ function TicketWatchWorkspace({ scope }: { scope: string }) {
   useEffect(() => {
     active.current = true;
     reload();
+    if (account) void syncAccount(false);
     const onStorage = (event: StorageEvent) => {
-      if (event.key === null || event.key.startsWith(watchPrefix(scope))) reload();
+      if (event.key === null || event.key.startsWith(watchPrefix(scope)) || event.key === account?.key) reload();
     };
     window.addEventListener("storage", onStorage);
     return () => { active.current = false; window.removeEventListener("storage", onStorage); };
-  }, [scope]);
+  }, [scope, account]);
 
   function edit(item: WatchItem | null) {
     setEditing(item);
@@ -102,7 +116,7 @@ function TicketWatchWorkspace({ scope }: { scope: string }) {
   function promote(item: WatchItem) {
     try {
       const url = new URL(watchLink(location.href, false));
-      url.searchParams.set("fromWatch","1");
+      url.searchParams.set("fromWatch",account ? "account" : "1");
       sessionStorage.setItem(watchPrefix(scope)+"promotion", JSON.stringify({id:item.id,revision:item.revision}));
       location.assign(url.href);
     } catch { setError("无法打开演出档案，请允许此站点使用浏览器存储。"); }
@@ -147,7 +161,64 @@ function TicketWatchWorkspace({ scope }: { scope: string }) {
     setDraft(previous => previous ? { ...previous, [key]: value } : previous);
   }
 
+  async function syncAccount(send: boolean) {
+    if (!account || writePending.current) return;
+    writePending.current=true;
+    setBusy(true);
+    setError("");
+    try {
+      if (send) await account.retry();
+      await account.refresh();
+      if (send && active.current) setFeedback("已读取账号清单。");
+    } catch(err) {
+      if (active.current) setError(err instanceof Error ? err.message : "未能连接待抢云端。");
+    } finally {
+      writePending.current=false;
+      if(active.current) { reload(); setBusy(false); }
+    }
+  }
+
+  async function pushAndReport() {
+    if (!account) return false;
+    try { await account.retry(); return true; }
+    catch(failure) {
+      setError(failure instanceof Error ? failure.message : "云端未确认，改动保留在此浏览器。");
+      return false;
+    }
+  }
+
+  async function importOne(item:WatchItem) {
+    if (!account || writePending.current) return;
+    writePending.current=true;
+    setBusy(true);
+    setError("");
+    try {
+      const state=account.state();
+      if(state.rows.some(row=>row.id===item.id) || state.queue.some(row=>row.id===item.id)) {
+        throw Error("该条已存在于账号清单或已有待同步改动，本机原记录未移动。");
+      }
+      await account.save(item.id,null,{...item,revision:crypto.randomUUID()});
+      await pushAndReport();
+      setLegacy(readWatch(localStorage,scope));
+    } catch(err) {
+      setError(err instanceof Error ? err.message : "导入未完成，本机原件仍在。");
+    } finally {writePending.current=false; if(active.current){setBusy(false);reload();}}
+  }
+
+  async function keepRemote(id:string) {
+    if(!account || writePending.current)return;
+    writePending.current=true;
+    setBusy(true);
+    try {
+      await account.refresh();
+      await account.abandonConflict(id);
+      setError("");
+    } catch(err) {setError(err instanceof Error?err.message:"无法确认云端版本。");}
+    finally {writePending.current=false; if(active.current){setBusy(false);reload();}}
+  }
+
   const lockedWrite = (id: string, expectedRevision: string | null, value: WatchItem | null) => {
+    if (account) return account.save(id,expectedRevision,value);
     if (!navigator.locks) throw new Error("此浏览器不支持安全的多标签页保存，请用新版本浏览器。");
     return navigator.locks.request(watchPrefix(scope) + id, () => {
       if (!active.current) return;
@@ -171,7 +242,11 @@ function TicketWatchWorkspace({ scope }: { scope: string }) {
       await lockedWrite(id, editing?.revision ?? null, { ...values, id, revision: crypto.randomUUID() });
       setDraft(null);
       setEditing(null);
-      setFeedback("已保存到此浏览器。");
+      if (account) {
+        await pushAndReport();
+        const pending=account.state().queue.find(op=>op.id===id);
+        setFeedback(pending ? "改动已留在此浏览器，等待云端确认。" : "已保存到账号清单。");
+      } else setFeedback("已保存到此浏览器。");
       reload();
     } catch (failure) { setError(failure instanceof Error ? failure.message : "保存失败。"); }
     finally { writePending.current = false; if (active.current) setBusy(false); }
@@ -186,7 +261,11 @@ function TicketWatchWorkspace({ scope }: { scope: string }) {
       if (editing?.id === item.id) { setDraft(null); setEditing(null); }
       setDeleting("");
       setError("");
-      setFeedback("已删除。已导入的日历提醒需在日历中单独删除。");
+      if (account) {
+        await pushAndReport();
+        setFeedback(account.state().queue.some(op=>op.id===item.id)
+          ? "删除改动仍待云端确认。" : "已从账号清单删除。");
+      } else setFeedback("已删除。已导入的日历提醒需在日历中单独删除。");
       reload();
     } catch (failure) { setError(failure instanceof Error ? failure.message : "删除失败。"); }
     finally { writePending.current = false; if (active.current) setBusy(false); }
@@ -221,13 +300,38 @@ function TicketWatchWorkspace({ scope }: { scope: string }) {
     }
   }
 
-  const visible = items.filter(item => filter === "all" || (item.archivedId ? filter === "archived" : item.status === filter));
+  const visible = items.filter(item => filter === "all" || (item.archivedId || item.closed ? filter === "archived" : item.status === filter));
   return <main className="ticket-watch">
     <header className="ticket-watch-head">
       <div><a href={watchLink(location.href, false)}>← 返回现场记</a><h1>演出待抢票</h1></div>
-      <button type="button" className="ticket-watch-primary" disabled={!storageAvailable || busy} onClick={() => edit(null)}>新增待抢票</button>
+      <button type="button" className="ticket-watch-primary" disabled={!storageAvailable || busy || Boolean(account && !cached?.verified)} onClick={() => edit(null)}>新增待抢票</button>
     </header>
-    <p className="ticket-watch-note">清单和代抢备注仅存于此浏览器。选择“已抢到”并保存后，演出会加入档案。网页不会自动检查公告、推送提醒或下单。</p>
+    {!account && <p className="ticket-watch-note">清单和代抢备注仅存于此浏览器。选择“已抢到”并保存后，演出会加入档案。网页不会自动检查公告、推送提醒或下单。</p>}
+    {switchUrl && <p><a href={switchUrl}>{account ? "打开本机旧清单" : "返回账号待抢清单"}</a></p>}
+    {account && <section className="ticket-watch-card" aria-label="账号同步">
+      <p>Web 与 App 共用同一账号清单。代抢备注留在此浏览器。</p>
+      <p>{cached?.verified ? "已读取账号清单，可离线编辑。" : "尚未读取账号清单。"}
+        {cached?.queue.length ? " · "+cached.queue.length+" 条待云端确认" : ""}</p>
+      <div className="ticket-watch-options">
+        <button type="button" disabled={busy} onClick={()=>void syncAccount(false)}>刷新账号清单</button>
+        <button type="button" disabled={busy || !cached?.queue.some(op=>!op.conflict)} onClick={()=>void syncAccount(true)}>重试待发改动</button>
+        <button type="button" disabled={busy || !cached?.verified} onClick={()=>setLegacy(readWatch(localStorage,scope))}>预览本机旧清单</button>
+      </div>
+      {cached?.queue.filter(op=>op.conflict).map(op=><article key={op.id}>
+        <p>版本冲突：{op.payload?.name || op.id}</p>
+        {op.payload && <details><summary>本机改动</summary>
+          <p>{[op.payload.status,op.payload.city,op.payload.platform,op.payload.saleTime].filter(Boolean).join(" · ")}</p>
+          <p>{op.payload.sourceUrl}</p></details>}
+        <button type="button" disabled={busy} onClick={()=>void keepRemote(op.id)}>放弃此改动，保留云端</button>
+      </article>)}
+      {legacy && <section aria-label="本机旧清单预览">
+        <h2>本机旧清单预览</h2><p>逐条选入账号清单；原件保留，同一编号不会重复导入。</p>
+        {legacy.filter(item=>!item.archivedId && !item.closed).map(item=><p key={item.id}>{item.name}{" "}
+          <button type="button" disabled={busy || !!cached?.rows.some(row=>row.id===item.id) ||
+            !!cached?.queue.some(row=>row.id===item.id)} onClick={()=>void importOne(item)}>导入这条</button></p>)}
+        <button type="button" onClick={()=>setLegacy(null)}>关闭预览</button>
+      </section>}
+    </section>}
     {error && <p role="alert" className="ticket-watch-error">{error}</p>}
     {feedback && <p role="status" className="ticket-watch-note">{feedback}</p>}
     {manualCopy && <label>跟踪任务文字<textarea readOnly rows={5} value={manualCopy} onFocus={e => e.currentTarget.select()} /></label>}
@@ -279,23 +383,24 @@ function TicketWatchWorkspace({ scope }: { scope: string }) {
       {visible.map(item => {
         const source = safeSource(item.sourceUrl);
         const time = beijingSaleTime(item.saleTime);
+        const pending=cached?.queue.some(op=>op.id===item.id);
         return <article className="ticket-watch-card" key={item.id}>
-          <div className="ticket-watch-item-head"><h2>{item.name}</h2><strong>{item.archivedId ? "已抢到" : statusText[item.status]}</strong></div>
-          {item.archivedId ? <PurchaseSummary id={item.archivedId} scope={scope}/> : [item.artist, item.city, item.customPlatform || item.platform].some(Boolean) && <p><PlatformLogo channel={item.platform}/>{[item.artist, item.city, item.customPlatform || item.platform].filter(Boolean).join(" · ")}</p>}
-          {!item.archivedId && item.saleTime && <p>开票：{item.saleTime.replace("T", " ")}（北京时间）</p>}
+          <div className="ticket-watch-item-head"><h2>{item.name}</h2><strong>{pending ? "待云端确认" : item.archivedId ? "已抢到" : item.closed ? "已关闭" : statusText[item.status]}</strong></div>
+          {item.archivedId && !pending ? <PurchaseSummary id={item.archivedId} scope={scope} cloud={cloud}/> : [item.artist, item.city, item.customPlatform || item.platform].some(Boolean) && <p><PlatformLogo channel={item.platform}/>{[item.artist, item.city, item.customPlatform || item.platform].filter(Boolean).join(" · ")}</p>}
+          {!item.closed && !item.archivedId && item.saleTime && <p>开票：{item.saleTime.replace("T", " ")}（北京时间）</p>}
           {source && <p><a href={source} target="_blank" rel="noopener noreferrer">{item.sourceKind === "official" ? "官方来源（手动确认）" : "待核实来源"}</a></p>}
           {item.assistance && <p className="ticket-watch-assistance">代抢备注：{item.assistance}</p>}
           <div className="ticket-watch-options">
-            {item.archivedId ? <a href={watchLink(location.href,false)}>查看演出档案</a> : <>
+            {item.closed || pending ? null : item.archivedId ? <a href={watchLink(location.href,false)}>查看演出档案</a> : <>
               <button type="button" className="ticket-watch-primary" disabled={busy} onClick={()=>promote(item)}>已抢到</button>
               <button type="button" disabled={busy} onClick={() => edit(item)}>编辑</button>
             </>}
             {deleting === item.id ? <>
               <span>删除这条待抢票记录？</span><button type="button" disabled={busy} onClick={() => void remove(item)}>确认删除</button>
               <button type="button" onClick={() => setDeleting("")}>保留</button>
-            </> : <button type="button" onClick={() => setDeleting(item.id)}>删除</button>}
-            {!item.archivedId && item.status === "scheduled" && time && time > new Date() && <button type="button" onClick={() => exportCalendar(item)}>导出日历提醒</button>}
-            {!item.archivedId && item.status !== "scheduled" && <button type="button" onClick={() => void copyPrompt(item)}>复制公告跟踪任务</button>}
+            </> : <button type="button" disabled={pending} onClick={() => setDeleting(item.id)}>删除</button>}
+            {!item.closed && !pending && !item.archivedId && item.status === "scheduled" && time && time > new Date() && <button type="button" onClick={() => exportCalendar(item)}>导出日历提醒</button>}
+            {!item.closed && !pending && !item.archivedId && item.status !== "scheduled" && <button type="button" onClick={() => void copyPrompt(item)}>复制公告跟踪任务</button>}
           </div>
         </article>;
       })}

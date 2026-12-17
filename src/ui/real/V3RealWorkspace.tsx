@@ -1143,7 +1143,7 @@ export function V3RealWorkspace() {
             onZoom={setZoomMedia}/>
         : undefined}
   >
-    {canEdit && !snapshot.busy && !snapshot.error && <WatchPromotion onSave={async record=>{
+    {canEdit && !snapshot.busy && !snapshot.error && <WatchPromotion cloudWriter={canEditAccount} onSave={async record=>{
       await insertArchiveRecord(record);
       localSaved();
       setNotice("已抢到，演出已加入档案。");

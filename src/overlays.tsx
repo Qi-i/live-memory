@@ -150,12 +150,14 @@ type MediaProcessState = "idle" | "processing" | "ready" | "error";
 export function RecordEditor({
   record,
   initialOptions,
+  metadataOnly = false,
   onCancel,
   onSave,
   cloudMediaSyncEnabled = false,
 }: {
   record: EventRecord;
   initialOptions?: TicketOptions;
+  metadataOnly?: boolean;
   onCancel: () => void;
   onSave: (record: EventRecord) => Promise<unknown>;
   cloudMediaSyncEnabled?: boolean;
@@ -298,7 +300,7 @@ export function RecordEditor({
         <nav className="editor-chapters-v3" aria-label="编辑表单分区">
           <button type="button" onClick={() => jumpTo("editor-about")}>01 <span>演出信息</span></button>
           <button type="button" onClick={() => jumpTo("editor-ticket")}>02 <span>票务与同行</span></button>
-          <button type="button" onClick={() => jumpTo("editor-media")}>03 <span>影像档案</span></button>
+          {!metadataOnly && <button type="button" onClick={() => jumpTo("editor-media")}>03 <span>影像档案</span></button>}
           <button type="button" onClick={() => jumpTo("editor-memory")}>04 <span>现场回忆</span></button>
         </nav>
         <div className="editor-grid-v2">
@@ -324,21 +326,21 @@ export function RecordEditor({
           <EditorField className="is-wide" label="票务链接 / 来源" asGroup>
             <div className="editor-source-import-v2">
               <input value={draft.sourceUrl || ""} onChange={(event) => setDraft({ ...draft, sourceUrl: event.target.value })} placeholder="粘贴大麦、纷玩岛或票星球演出链接" />
-              <button className="button ghost" type="button" disabled={recognizing || !draft.sourceUrl?.trim()} onClick={() => void recognizeSourceLink()}>{recognizing ? <Loader2 className="spin" /> : <Sparkles />}识别链接</button>
-              <label className="button ghost"><ImagePlus />海报 / 截图识别<input type="file" accept="image/*" onChange={(event) => void recognizeScreenshot(event.target.files?.[0])} /></label>
+              {!metadataOnly && <button className="button ghost" type="button" disabled={recognizing || !draft.sourceUrl?.trim()} onClick={() => void recognizeSourceLink()}>{recognizing ? <Loader2 className="spin" /> : <Sparkles />}识别链接</button>}
+              {!metadataOnly && <label className="button ghost"><ImagePlus />海报 / 截图识别<input type="file" accept="image/*" onChange={(event) => void recognizeScreenshot(event.target.files?.[0])} /></label>}
             </div>
             {recognitionStatus && <small className="editor-recognition-status-v2">{recognitionStatus}</small>}
           </EditorField>
 
           </EditorSection>
-          <EditorSection id="editor-media" number="03" title="影像档案" description="上传海报、票根、座位图与现场照片；支持本地保存。">
+{!metadataOnly && <EditorSection id="editor-media" number="03" title="影像档案" description="上传海报、票根、座位图与现场照片；支持本地保存。">
           <div className="media-upload-grid-v2 is-wide">
             <MediaEditorCard label="主海报" kind="poster" items={mediaFor("poster")} state={mediaStates.poster} error={mediaErrors.poster} cloudMediaSyncEnabled={cloudMediaSyncEnabled} onFiles={addFiles} onRemove={removeMedia} />
             <MediaEditorCard label="电子票根" kind="ticket" items={mediaFor("ticket")} state={mediaStates.ticket} error={mediaErrors.ticket} cloudMediaSyncEnabled={cloudMediaSyncEnabled} onFiles={addFiles} onRemove={removeMedia} />
             <MediaEditorCard label="座位图" kind="seatMap" items={mediaFor("seatMap")} state={mediaStates.seatMap} error={mediaErrors.seatMap} cloudMediaSyncEnabled={cloudMediaSyncEnabled} onFiles={addFiles} onRemove={removeMedia} />
             <MediaEditorCard label="现场精选" kind="livePhoto" items={mediaFor("livePhoto")} state={mediaStates.livePhoto} error={mediaErrors.livePhoto} cloudMediaSyncEnabled={cloudMediaSyncEnabled} multiple onFiles={addFiles} onRemove={removeMedia} />
           </div>
-          </EditorSection>
+          </EditorSection>}
           <EditorSection id="editor-memory" number="04" title="现场回忆" description="标签、曲目和感受属于你，日后回顾更容易找到。">
           {draft.category==="concert"&&<EditorField className="is-wide" label="巡演主题（人工确认）"><input value={draft.tags.filter(tag=>/^主题\s*[:：]/.test(tag)).map(tag=>tag.replace(/^主题\s*[:：]\s*/,"")).join(" / ")} placeholder="留空自动识别；填写后优先使用此主题" maxLength={48} onChange={event=>setDraft({...draft,tags:[...draft.tags.filter(tag=>!/^主题\s*[:：]/.test(tag)),...(event.target.value?["主题："+event.target.value]:[])]})}/></EditorField>}
           <EditorField className="is-wide" label="标签"><input value={draft.tags.filter(tag=>draft.category!=="concert"||!/^主题\s*[:：]/.test(tag)).join(" / ")} onChange={(event) => setDraft({ ...draft, tags: [...(draft.category==="concert"?draft.tags.filter(tag=>/^主题\s*[:：]/.test(tag)):[]),...splitTextList(event.target.value)] })} /></EditorField>

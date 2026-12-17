@@ -5,6 +5,8 @@ import { RecordEditor } from "./overlays";
 import { blankRecord } from "./seeds";
 import { currentStorageScope, linkedRecord } from "./storage";
 import { readWatch, watchLink, watchPrefix, writeWatch, type WatchItem } from "./ticketWatch";
+import { ticketWatchAccountEnabled } from "./accountTicketWatch";
+import { openAccountTicketWatch } from "./infrastructure/supabase/accountTicketWatchClient";
 
 function archiveDraft(item: WatchItem): EventRecord {
   const first = item.sessions?.[0];
@@ -16,28 +18,32 @@ function archiveDraft(item: WatchItem): EventRecord {
   };
 }
 
-function receive(scope: string) {
+function receive(scope: string, cloud: boolean) {
   try {
     const message = JSON.parse(sessionStorage.getItem(watchPrefix(scope)+"promotion") || "null");
-    const item = readWatch(localStorage,scope).find(i=>i.id===message?.id && i.revision===message.revision);
-    if (item && !item.archivedId) return { item, record: archiveDraft(item) };
+    const item = (cloud ? openAccountTicketWatch(scope.slice(8)).items() : readWatch(localStorage,scope)).find(i=>i.id===message?.id && i.revision===message.revision);
+    if (item && !item.archivedId && !item.closed) return { item, record: archiveDraft(item) };
   } catch { /* Show the recovery link, never open a different record. */ }
   return null;
 }
 
-type Props = { onSave: (record: EventRecord) => Promise<unknown> };
+type Props = { onSave: (record: EventRecord) => Promise<unknown>; cloudWriter?:boolean };
 
-export function WatchPromotion({ onSave }: Props) {
+export function WatchPromotion({ onSave,cloudWriter }: Props) {
   const { mode, user } = useAccess();
   const scope = mode === "account" && user?.id ? "account:" + user.id : mode === "device" ? "device" : "";
-  if (!scope || new URLSearchParams(location.search).get("fromWatch") !== "1") return null;
-  return <PurchaseForm key={scope} scope={scope} onSave={onSave} />;
+  const flow = new URLSearchParams(location.search).get("fromWatch");
+  if (!scope || (flow !== "1" && flow !== "account")) return null;
+  const cloud = flow==="account";
+  if (cloud && (mode!=="account" || !ticketWatchAccountEnabled)) return null;
+  if (cloud && !cloudWriter) return <p role="status">当前账号未取得 V3 档案写入权限。<a href={watchLink(location.href,true)}>返回待抢票</a></p>;
+  return <PurchaseForm key={scope+":"+flow} scope={scope} cloud={cloud} onSave={onSave} />;
 }
 
-function PurchaseForm({ scope, onSave }: Props & { scope: string }) {
-  const [pending,setPending] = useState(()=>receive(scope));
+function PurchaseForm({ scope, cloud, onSave }: Props & { scope: string; cloud:boolean }) {
+  const [pending,setPending] = useState(()=>receive(scope,cloud));
   const url = new URL(location.href);
-  if (url.searchParams.get("fromWatch") !== "1") return null;
+  if (url.searchParams.get("fromWatch") !== (cloud ? "account" : "1")) return null;
   url.searchParams.delete("fromWatch");
   if (!pending) return <p role="alert">待抢记录已更新。<a href={watchLink(url.href,true)}>返回待抢票</a></p>;
   const { item, record } = pending;
@@ -49,6 +55,16 @@ function PurchaseForm({ scope, onSave }: Props & { scope: string }) {
   }
 
   async function submit(next: EventRecord) {
+    if (cloud) {
+      const account=openAccountTicketWatch(scope.slice(8));
+      await account.purchase(item,next);
+      // The mutation has been saved durably. A failed request must not cause
+      // a second purchase submission; subsequent retries use the same receipt ID.
+      try { await account.retry(); }
+      catch { /* Account list distinguishes pending receipts from confirmed ones. */ }
+      location.assign(watchLink(url.href,true));
+      return;
+    }
     const expected = scope === "device" ? "device-local" : scope.slice(8).toLowerCase();
     const guard = () => {
       if (currentStorageScope() !== expected) throw Error("档案账号已切换，请重新打开待抢票。");
@@ -69,5 +85,5 @@ function PurchaseForm({ scope, onSave }: Props & { scope: string }) {
       close();
     });
   }
-  return <RecordEditor record={record} initialOptions={item} onSave={submit} onCancel={close}/>;
+  return <RecordEditor record={record} initialOptions={item} metadataOnly={cloud} onSave={submit} onCancel={close}/>;
 }

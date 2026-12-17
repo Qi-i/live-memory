@@ -15,6 +15,7 @@ export type WatchDraft = {
   tiers?: number[];
   venue?: string;
   archivedId?: string;
+  closed?: true;
   artist: string;
   city: string;
   status: WatchStatus;
@@ -53,7 +54,7 @@ export function beijingSaleTime(value: string) {
 }
 
 export function normalizeOffsets(values: number[]) {
-  if (values.some(n => !Number.isInteger(n) || n < 1 || n > maxOffset)) {
+  if (values.length > 64 || values.some(n => !Number.isInteger(n) || n < 1 || n > maxOffset)) {
     throw new Error("自定义提醒需为 1–10080 分钟内的整数。");
   }
   return [...new Set(values)].sort((a, b) => b - a);
@@ -87,7 +88,8 @@ export function validateWatch(draft: WatchDraft): WatchDraft {
     ...(sessions.length ? {sessions} : {}),
     ...(tiers.length ? {tiers} : {}),
     ...(typeof draft.venue === "string" && draft.venue ? {venue:draft.venue.slice(0,160)} : {}),
-    ...(typeof draft.archivedId === "string" && /^record-[0-9a-f-]{36}$/i.test(draft.archivedId) ? {archivedId:draft.archivedId} : {}),
+    ...(typeof draft.archivedId === "string" && /^(?:record-)?[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$|^[0-9a-f]{32}$/i.test(draft.archivedId) ? {archivedId:draft.archivedId} : {}),
+    ...(draft.closed === true && !draft.archivedId ? {closed:true} : {}),
     name, artist: draft.artist.trim().slice(0, 80), city: draft.city.trim().slice(0, 40),
     status: draft.status, platform: draft.platform, customPlatform,
     sourceKind: draft.sourceKind === "official" ? "official" : "unverified", sourceUrl,
