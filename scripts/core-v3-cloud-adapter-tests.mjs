@@ -233,6 +233,46 @@ assert.equal(hydrateCalls,0);
 assert.equal(nativeFeedClient.calls.filter(call=>call[0]==="select").length,2,
   "Native V3 metadata must verify the full cloud inventory twice");
 
+// A well-formed row is not necessarily the receipt for the attempted write.
+// Keep the adapter boundary identical for normal sync and QiHub's editor.
+const attempted = {...record,media:[],title:"Edited"};
+const before = {record:{...attempted,title:"Original"},serverRevision:"7"};
+let receipt = {id:attempted.id,payload:attempted,v3_revision:8};
+let casCalls = 0;
+const rpc = {async rpc(name,args){
+  if(name==="live_memory_v3_mode_account")return {data:"v3",error:null};
+  assert.equal(name,"live_memory_v3_cas_secure_account");
+  assert.equal(args.p_id,attempted.id);
+  casCalls++;
+  return {data:[structuredClone(receipt)],error:null};
+}};
+const checked = new adapter.SupabaseV3RecordAdapter(
+  rpc,"secure-account","fixture",ACCOUNT_A,undefined,async()=>{},
+);
+for(const write of [
+  previous=>checked.compareAndSwap(attempted,previous?.serverRevision??null),
+  previous=>checked.compareAndSwapQiHubMetadata(attempted,previous),
+]){
+  const valid={id:attempted.id,payload:attempted,v3_revision:8};
+  for(receipt of [
+    {...valid,id:"other",payload:{...attempted,id:"other"}},
+    {...valid,v3_revision:7},
+    {...valid,v3_revision:9},
+    {...valid,payload:before.record},
+  ]){
+    await assert.rejects(write(before),/V3_CAS_RECEIPT_MISMATCH/);
+  }
+  receipt=valid;
+  await assert.rejects(write(null),/V3_CAS_RECEIPT_MISMATCH/);
+  const held=casCalls;
+  await assert.rejects(write({...before,serverRevision:"unsafe"}),/Invalid server revision/);
+  assert.equal(casCalls,held,"Bad baseline must not send a CAS");
+  receipt={...valid,payload:Object.fromEntries(Object.entries(attempted).reverse())};
+  assert.equal((await write(before)).serverRevision,"8","JSON key order is irrelevant");
+  receipt={...valid,v3_revision:1};
+  assert.equal((await write(null)).serverRevision,"1");
+}
+
 // Mutating the SAME response object before the second scan previously
 // tricked a pair of live object references into appearing identical.
 nativeFeedClient.onRange=async()=>{

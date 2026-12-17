@@ -47,6 +47,29 @@ function parseRow(input: unknown): CloudRecordEnvelope {
   return { record: row.payload, serverRevision: String(row.v3_revision) };
 }
 
+function casBaseline(expected: string | null): number | null {
+  if (expected === null) return null;
+  const revision = Number(expected);
+  if (!/^[1-9]\d*$/.test(expected) || !Number.isSafeInteger(revision + 1)) {
+    throw new Error("Invalid server revision, refusing cloud overwrite");
+  }
+  return revision;
+}
+
+// V3 SQL returns the payload stored by this CAS and exactly one revision
+// increment (1 on insert). A valid but unrelated row must not advance the
+// IndexedDB baseline or replace an unrelated event. Never retry the write here.
+function casReceipt(data: unknown, payload: EventRecord, previous: number | null): CloudRecordEnvelope {
+  const row = Array.isArray(data) ? (data.length === 1 ? data[0] : null) : data;
+  const committed = parseRow(row);
+  if (committed.record.id !== payload.id ||
+      committed.serverRevision !== String((previous ?? 0) + 1) ||
+      stableSerialize(committed.record) !== stableSerialize(payload)) {
+    throw new Error("V3_CAS_RECEIPT_MISMATCH");
+  }
+  return committed;
+}
+
 function rpcFailure(message: string): Error {
   if (message.includes("V3_REVISION_CONFLICT") || message.includes("V3_SECURE_REVISION_CONFLICT")) return new RemoteRevisionChanged();
   return new Error("V3 cloud operation failed: " + message);
@@ -202,9 +225,7 @@ export class SupabaseV3RecordAdapter implements CloudRecordAdapter {
   async compareAndSwap(record: EventRecord, expected: string | null): Promise<CloudRecordEnvelope> {
     await this.guardIdentity();
     if (!record.id?.trim()) throw new Error("Record ID is required for V3 CAS");
-    if (expected !== null && (!/^[1-9]\d*$/.test(expected) || !Number.isSafeInteger(Number(expected)))) {
-      throw new Error("Invalid server revision, refusing cloud overwrite");
-    }
+    const baseline = casBaseline(expected);
     let prepared = record;
     if (this.includeMedia && this.mediaTransport) {
       // Stage every local image first. Any failed file prevents the CAS call.
@@ -240,15 +261,14 @@ export class SupabaseV3RecordAdapter implements CloudRecordAdapter {
       : "live_memory_v3_cas_account_scoped";
     const args: Record<string, unknown> = {
       p_id: prepared.id, p_payload: payload,
-      p_expected_revision: expected === null ? null : Number(expected),
+      p_expected_revision: baseline,
     };
     if (this.provider !== "personal") args.p_expected_user = this.accountScope;
     await this.guardIdentity();
     const { data, error } = await this.client.rpc(fn, args);
     await this.guardIdentity();
     if (error) throw rpcFailure(error.message);
-    const row = Array.isArray(data) ? (data.length === 1 ? data[0] : null) : data;
-    const committed = parseRow(row);
+    const committed = casReceipt(data, payload, baseline);
     if (!this.includeMedia || !this.mediaTransport) return committed;
     const localMedia = new Map(prepared.media.map(asset => [asset.id, asset]));
     // Reapply client-side display bytes only if the server acknowledged the
@@ -286,6 +306,7 @@ export class SupabaseV3RecordAdapter implements CloudRecordAdapter {
         (!previous && (next.media.length !== 0 || (next.mediaTombstones?.length ?? 0) !== 0))) {
       throw Error("QIHUB_MEMORY_METADATA_ONLY");
     }
+    const baseline = casBaseline(previous ? previous.serverRevision : null);
     const payload: EventRecord = {
       ...next,
       media: next.media.map(asset => asset.storagePath
@@ -295,12 +316,11 @@ export class SupabaseV3RecordAdapter implements CloudRecordAdapter {
     const {data,error}=await this.client.rpc("live_memory_v3_cas_secure_account",{
       p_id:next.id,
       p_payload:payload,
-      p_expected_revision:previous ? Number(previous.serverRevision) : null,
+      p_expected_revision:baseline,
       p_expected_user:this.accountScope,
     });
     await this.guardIdentity();
     if(error)throw rpcFailure(error.message);
-    const row=Array.isArray(data)?(data.length===1?data[0]:null):data;
-    return parseRow(row);
+    return casReceipt(data, payload, baseline);
   }
 }
