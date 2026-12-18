@@ -620,7 +620,7 @@ function placeGroupMapFingerprint(groups: PlaceGroup[]) {
     const point = group.point ? `${group.point[0].toFixed(5)},${group.point[1].toFixed(5)}` : "none";
     const posters = group.records.slice(0, 3).map((record) => {
       const poster = primaryMedia(record);
-      return `${record.id}:${poster?.storagePath || poster?.id || ""}`;
+      return `${record.id}:${record.title}:${record.date}:${poster?.storagePath || poster?.id || ""}:${poster?.updatedAt || ""}`;
     }).join(",");
     return `${group.key}:${group.count}:${point}:${posters}`;
   }).join("|");
@@ -686,6 +686,50 @@ function buildPosterMarkerContent(group: PlaceGroup, posterSources: Map<string, 
   return markerContent;
 }
 
+type WorkspaceMarkerMode = "counts" | "posters";
+function buildWorkspaceMarkerContent(group:PlaceGroup,select:()=>void,hover:(active:boolean)=>void) {
+  const button=document.createElement("button");
+  button.type="button";
+  button.className="amap-poster-marker amap-workspace-marker";
+  button.dataset.placeKey=group.key;
+  button.dataset.count=String(group.count);
+  button.setAttribute("aria-label",`${group.label} · ${group.count} 场${group.records[0]?.title?" · 最近："+group.records[0].title:""}`);
+  const frame=document.createElement("span");
+  frame.className="amap-workspace-marker-cover";
+  const count=document.createElement("span");
+  count.className="amap-workspace-marker-count";
+  count.textContent=String(group.count);
+  button.append(frame,count);
+  button.addEventListener("click",event=>{event.stopPropagation();select();});
+  button.addEventListener("pointerenter",event=>{if(event.pointerType==="mouse")hover(true);});
+  button.addEventListener("pointerleave",event=>{if(event.pointerType==="mouse"&&document.activeElement!==button)hover(false);});
+  button.addEventListener("focus",()=>hover(true));
+  button.addEventListener("blur",()=>hover(false));
+  return button;
+}
+
+function attachWorkspaceMarkerPoster(
+  group:PlaceGroup,element:HTMLElement,isCurrent:()=>boolean,
+) {
+  const latest=group.records[0];
+  const media=latest&&primaryMedia(latest,["poster"]);
+  if(!media||media.kind!=="poster"||element.dataset.coverReady==="true")return;
+  void resolveMediaSource(media).then(src=>{
+    if(!src||!isCurrent())return;
+    const frame=element.querySelector(".amap-workspace-marker-cover");
+    if(!frame)return;
+    const image=new Image();
+    image.alt="";
+    image.decoding="async";
+    image.onload=()=>{
+      if (!isCurrent())return;
+      frame.replaceChildren(image);
+      element.dataset.coverReady="true";
+    };
+    image.src=src;
+  }).catch(()=>{}); // An unavailable cover keeps the geographic count marker.
+}
+
 export function VenueView({ records, mapSettings, onOpenMapSettings, onOpen, workspaceLayout = false }: { records: EventRecord[]; mapSettings: AppSettings["map"]; onOpenMapSettings: () => void; onOpen: (record: EventRecord) => void; workspaceLayout?: boolean }) {
   const [mode, setMode] = useState<PlaceMode>("city");
   const [selectedPlaceKey, setSelectedPlaceKey] = useState<string | null>(null);
@@ -741,12 +785,13 @@ export function VenueView({ records, mapSettings, onOpenMapSettings, onOpen, wor
       onSelectPlace={selectPlace}
       onHoverPlace={setHoveredPlaceKey}
       onOpen={onOpen}
+      onOpenMapSettings={onOpenMapSettings}
       workspaceLayout={workspaceLayout}
     />;
   } else if (mapSettings.provider === "baidu") {
     mapPanel = <div className="venue-map-state" data-map-mode="baidu-not-ready"><MapIcon /><strong>百度地图尚未接入当前足迹视图</strong><p>为避免“切换了但底图没变化”的假状态，这里不再回退到其他地图。</p><button type="button" onClick={onOpenMapSettings}>切换地图来源</button></div>;
   } else {
-    mapPanel = <div className="venue-map-art venue-offline-summary" data-map-mode="offline-summary"><div className="venue-map-heading"><span>MEMORY PLACES</span><strong>离线城市摘要</strong><small>无需 API · 只显示已记录城市，不模拟行政边界</small></div><div className="venue-offline-grid">{groups.slice(0, 18).map((group) => <button key={group.key} type="button" style={{ "--weight": group.heat, "--heat-color": placeHeatColor(group.heat) } as CSSProperties} onClick={() => selectPlace(group.key)}><b>{group.label}</b><span>{group.count} 场</span></button>)}</div><button className="venue-enable-map" type="button" onClick={onOpenMapSettings}>启用高德地图</button></div>;
+    mapPanel = <div className="venue-map-art venue-offline-summary" data-map-mode="offline-summary"><div className="venue-map-heading"><strong>{mode==="city"?"城市":"场馆"}摘要</strong><small>未启用地图，可直接从地点查看演出</small></div><div className="venue-offline-grid">{groups.slice(0, 18).map((group) => <button key={group.key} type="button" style={{ "--weight": group.heat, "--heat-color": placeHeatColor(group.heat) } as CSSProperties} onClick={() => selectPlace(group.key)}><b>{group.label}</b><span>{group.count} 场</span></button>)}</div><button className="venue-enable-map" type="button" aria-label="高德地图设置" onClick={onOpenMapSettings}>启用地图</button></div>;
   }
 
   const recordsAtPlace = selectedGroup && <section className="venue-selected-records" aria-label="地点演出">
@@ -784,7 +829,7 @@ export function VenueView({ records, mapSettings, onOpenMapSettings, onOpen, wor
   );
 }
 
-function AmapFootprintMap({ groups, mode, mapSettings, selectedPlaceKey, hoveredPlaceKey, focusPlaceKey, onSelectPlace, onHoverPlace, onOpen, workspaceLayout }: {
+function AmapFootprintMap({ groups, mode, mapSettings, selectedPlaceKey, hoveredPlaceKey, focusPlaceKey, onSelectPlace, onHoverPlace, onOpen, onOpenMapSettings, workspaceLayout }: {
   groups: PlaceGroup[];
   mode: PlaceMode;
   mapSettings: AppSettings["map"];
@@ -794,6 +839,7 @@ function AmapFootprintMap({ groups, mode, mapSettings, selectedPlaceKey, hovered
   onSelectPlace: (key: string | null) => void;
   onHoverPlace: (key: string | null) => void;
   onOpen: (record: EventRecord) => void;
+  onOpenMapSettings: () => void;
   workspaceLayout: boolean;
 }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -802,7 +848,10 @@ function AmapFootprintMap({ groups, mode, mapSettings, selectedPlaceKey, hovered
   groupsRef.current = groups;
   const markerElementsRef = useRef(new Map<string, HTMLElement>());
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [markerMode,setMarkerMode]=useState<WorkspaceMarkerMode>("counts");
   const selectedGroup = groups.find((group) => group.key === selectedPlaceKey) || null;
+  const preview=workspaceLayout&&groups.find(g=>g.key===hoveredPlaceKey&&g.point);
+  const unlocated=workspaceLayout?groups.filter(g=>!g.point).length:0;
   const mapFingerprint = useMemo(() => placeGroupMapFingerprint(groups), [groups]);
 
   useEffect(() => {
@@ -825,11 +874,14 @@ function AmapFootprintMap({ groups, mode, mapSettings, selectedPlaceKey, hovered
         // Marker posters use the exact same media cache as every archive/share view.
         // Resolve them in parallel before mounting markers, so entering the map does
         // not trigger a second progressive image download sequence.
-        const posterSources = await resolveMarkerPosterSources(mapGroups);
+        const posterSources = workspaceLayout ? new Map<string,string>() : await resolveMarkerPosterSources(mapGroups);
         if (disposed || !mapRef.current) return;
         const markers = mapGroups.flatMap((group) => {
           if (!group.point) return [];
-          const markerContent = buildPosterMarkerContent(group, posterSources);
+          const choose=()=>onSelectPlace(group.key);
+          const markerContent = workspaceLayout
+            ? buildWorkspaceMarkerContent(group,choose,active=>onHoverPlace(active?group.key:null))
+            : buildPosterMarkerContent(group, posterSources);
           markerElementsRef.current.set(group.key, markerContent);
           const marker = new AMap.Marker({
             position: group.point,
@@ -841,10 +893,12 @@ function AmapFootprintMap({ groups, mode, mapSettings, selectedPlaceKey, hovered
           marker.on?.("click", (event) => {
             const original = (event as { originalEvent?: { stopPropagation?: () => void } } | undefined)?.originalEvent;
             original?.stopPropagation?.();
-            onSelectPlace(group.key);
+            choose();
           });
-          marker.on?.("mouseover", () => onHoverPlace(group.key));
-          marker.on?.("mouseout", () => onHoverPlace(null));
+          if(!workspaceLayout){
+            marker.on?.("mouseover", () => onHoverPlace(group.key));
+            marker.on?.("mouseout", () => onHoverPlace(null));
+          }
           return [marker];
         });
         map.add?.(markers);
@@ -861,23 +915,50 @@ function AmapFootprintMap({ groups, mode, mapSettings, selectedPlaceKey, hovered
     };
   }, [mapFingerprint, mapSettings.amapKey, mapSettings.amapSecurityCode, onHoverPlace, onSelectPlace, workspaceLayout]);
 
+  useEffect(()=>{
+    if(!workspaceLayout||status!=="ready"||markerMode!=="posters")return;
+    let live=true;
+    for(const group of groupsRef.current){
+      const element=markerElementsRef.current.get(group.key);
+      if(element)attachWorkspaceMarkerPoster(group,element,()=>live&&markerElementsRef.current.get(group.key)===element);
+    }
+    return ()=>{live=false;};
+  },[mapFingerprint,markerMode,status,workspaceLayout]);
+
   useEffect(() => {
     markerElementsRef.current.forEach((element, key) => {
       element.classList.toggle("is-selected", key === selectedPlaceKey);
       element.classList.toggle("is-hovered", key === hoveredPlaceKey);
+      if(workspaceLayout)element.setAttribute("aria-pressed",String(key===selectedPlaceKey));
     });
-  }, [hoveredPlaceKey, selectedPlaceKey]);
+  }, [hoveredPlaceKey, selectedPlaceKey,status,workspaceLayout]);
 
   useEffect(() => {
     if (!focusPlaceKey || !mapRef.current) return;
     const group = groupsRef.current.find((item) => item.key === focusPlaceKey);
-    if (group?.point) mapRef.current.setZoomAndCenter?.(6.8, group.point, false, 420);
+    if (group?.point) {
+      const reduce=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      mapRef.current.setZoomAndCenter?.(6.8, group.point, reduce, reduce?0:420);
+    }
   }, [focusPlaceKey]);
 
-  return <div className="amap-map-shell" data-map-mode="amap">
-    <div className="venue-map-heading"><strong>{mode === "city" ? "城市海报足迹" : "场馆海报足迹"}</strong><small>{status === "ready" ? (mode==="city"?"未记录场馆坐标时使用城市中心位置":"显示有坐标的场馆") : status === "error" ? "地图加载失败，请检查地图设置" : "正在载入高德地图…"}</small></div>
+  return <div className="amap-map-shell" data-map-mode="amap" data-workspace-markers={workspaceLayout?markerMode:undefined}>
+    <div className="venue-map-heading">
+      <strong>{mode==="city"?"城市":"场馆"}{workspaceLayout?"足迹":"海报足迹"}</strong>
+      <small>{status === "ready" ? (mode==="city"?"城市中心用作缺少实测坐标时的参考位置":"只标注有坐标的场馆") : status === "error" ? "地图加载失败，请检查地图设置" : "正在载入高德地图…"}</small>
+      {status==="ready"&&unlocated>0&&<small data-unlocated-places>{unlocated} 个地点仅在列表显示</small>}
+    </div>
     <div ref={hostRef} className="amap-map-host" data-amap-status={status} />
-    <div className="map-heat-legend"><span>低频</span><i /><span>高频</span></div>
+    {workspaceLayout?<>
+      {status==="ready"&&unlocated<groups.length&&<div className="amap-workspace-marker-options" role="group" aria-label="地图标记样式">
+        <button type="button" aria-pressed={markerMode==="counts"} onClick={()=>setMarkerMode("counts")}>场次</button>
+        <button type="button" aria-pressed={markerMode==="posters"} onClick={()=>setMarkerMode("posters")}>海报</button>
+      </div>}
+      {preview&&<div className="amap-workspace-preview" data-marker-preview>
+        <strong>{preview.label}<small>{preview.count} 场</small></strong>
+        {preview.records[0]&&<span>{preview.records[0].date} · {preview.records[0].title}</span>}
+      </div>}
+    </>:<div className="map-heat-legend"><span>低频</span><i /><span>高频</span></div>}
     {selectedGroup && !workspaceLayout && <div className="venue-place-picker" data-place-key={selectedGroup.key}>
       <header><div><span>{mode === "city" ? "城市" : "场馆"}</span><strong>{selectedGroup.label}</strong><small>{selectedGroup.count} 场 · 选择海报打开详情</small></div><button type="button" aria-label="关闭地点演出选择" onClick={() => onSelectPlace(null)}>×</button></header>
       <div className={selectedGroup.count === 1 ? "is-single" : "is-multiple"}>
@@ -887,7 +968,7 @@ function AmapFootprintMap({ groups, mode, mapSettings, selectedPlaceKey, hovered
         </button>)}
       </div>
     </div>}
-    {status === "error" ? <button className="venue-enable-map" type="button" onClick={() => window.location.reload()}>重新载入</button> : null}
+    {status === "error" ? <button className="venue-enable-map" type="button" onClick={onOpenMapSettings}>高德地图设置</button> : null}
   </div>;
 }
 

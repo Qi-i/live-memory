@@ -1,4 +1,4 @@
-import { Map as MapIcon, RotateCcw, SlidersHorizontal } from "lucide-react";
+import { RotateCcw, SlidersHorizontal } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { categoryLabels, statusLabels, type AppSettings, type EventRecord } from "../../domain";
 import { VenueView } from "../../archive";
@@ -21,20 +21,19 @@ function selectionSummary(f: ArchiveFacets, facets: InsightFiltersProps["facets"
     f.artist && (facets.artists.find(a => a.key === f.artist)?.name || f.artist)].filter(Boolean).join(" · ");
 }
 
-export function InsightHeader({title, summary, selection, facets, onChange, onMap}: InsightFiltersProps & {
-  title: string; summary: string; onMap?: () => void;
+export function InsightHeader({title, summary, selection, facets, onChange, compact}: InsightFiltersProps & {
+  title: string; summary: string; compact?:boolean;
 }) {
   const id = useId();
   const [expanded, setExpanded] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const chosen = selectionSummary(selection, facets);
   const update = (key: keyof ArchiveFacets, value: string) => onChange({...selection, [key]:value});
-  return <header className="v3-insight-header" data-insight-header>
+  return <header className="v3-insight-header" data-insight-header data-inline={compact||undefined}>
     <div className="v3-insight-title"><h1>{title}</h1><small aria-live="polite">{summary}</small></div>
     <div className="v3-insight-actions">
       <button ref={trigger} type="button" data-chosen={Boolean(chosen)} aria-expanded={expanded}
         aria-controls={id} onClick={() => setExpanded(!expanded)}><SlidersHorizontal size={15}/>筛选{chosen && <b>{countArchiveFacets(selection)}</b>}</button>
-      {onMap && <button type="button" onClick={onMap} aria-label="高德地图设置"><MapIcon size={15}/>地图设置</button>}
     </div>
     {expanded && <div className="v3-insight-facets" id={id} role="group" aria-label={title+"筛选条件"} onKeyDown={e=>{
       if(e.key === "Escape"){e.stopPropagation();setExpanded(false);trigger.current?.focus();}
@@ -64,7 +63,7 @@ export function FilteredCityWorkspace({data, selection, facets, onChange, mapRev
 }) {
   return <section className="v3-city-workspace" aria-label="城市与场馆">
     <InsightHeader title="城市与场馆" summary={data.cities.length+" 座城市 · "+data.records.length+" 场演出"}
-      selection={selection} facets={facets} onChange={onChange} onMap={onMap}/>
+      selection={selection} facets={facets} onChange={onChange} compact/>
     {data.records.length ? <VenueView key={mapRevision} records={data.records} mapSettings={mapSettings} workspaceLayout
       onOpenMapSettings={onMap} onOpen={onOpen}/> : <InsightEmpty filtered={countArchiveFacets(selection)>0}/>}
   </section>;

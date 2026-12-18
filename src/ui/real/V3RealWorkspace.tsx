@@ -6,7 +6,8 @@ import type { SyncPhase } from "../../core/application/synchronizeRecords";
 import { isHistoricalImportInstruction } from "../../core/application/importInstructionNote";
 import { archiveArtistOptions, compareArchiveRecords, type ArchiveSortDirection, type ArchiveSortField } from "../../core/application/archiveBrowse";
 import { countArchiveFacets, emptyArchiveFacets, matchesArchiveFacets, type ArchiveFacets } from "../../core/application/archiveFacets";
-import { FilteredCityWorkspace, InsightEmpty, InsightHeader, type InsightFiltersProps } from "./InsightFilters";
+import { FilteredCityWorkspace } from "./InsightFilters";
+import { RealStatistics } from "./ArchiveStatistics";
 import { archiveFieldLabels, normalizeArchiveFields, concertCountdown, type ArchiveFields, type ArchiveField, type ArchiveCardFields, type ArchiveCardMode } from "./archiveCardFields";
 import { groupConcertThemes } from "../../core/application/concertThemes";
 import { describeSyncAudit, describeSyncRun, type SyncStatusMessage } from "../../core/application/auditSyncReadOnly";
@@ -20,7 +21,7 @@ import { primaryMedia, mediaKindLabels, sourceLabels, statusLabels, categoryLabe
 import { currentStorageScope, listRecords, normalizeRecord, readSettings, writeSettings, storageScopeKey } from "../../storage";
 import type { V3SyncRuntime } from "../../infrastructure/createV3SyncRuntime";
 import { resolveMediaSource, useCachedMediaSrc } from "../../mediaCache";
-import { describeRealArchive, isWatchedRealRecord, type RealArchiveReadModel } from "../../core/application/describeRealArchive";
+import { describeRealArchive } from "../../core/application/describeRealArchive";
 import { saveRecordDraft } from "../../core/application/saveRecordDraft";
 import { rememberLocalWriter, knownLocalWriter, canSaveLocalAccountDraft } from "../../core/application/localWriterMode";
 import { confirmedThemeDraft } from "../../core/application/concertThemes";
@@ -257,55 +258,6 @@ function RecordIndexCard({record,onOpen,onOpenMenu,frameRatio,fields,theme}:{
       </button>
     </div>
   </article>;
-}
-function RealStatistics({ data, selection, facets, onChange }: InsightFiltersProps & { data: RealArchiveReadModel }) {
-  const year = selection.year;
-  const watched=data.records.filter(r=>isWatchedRealRecord(r));
-  const priced=watched.filter(r=>typeof r.price==="number"&&Number.isFinite(r.price));
-  const total=priced.reduce((sum,r)=>sum+(r.price??0),0);
-  const artists=new Map<string,number>();
-  for(const row of watched)for(const artist of archiveArtistOptions([row]))artists.set(artist.key,(artists.get(artist.key)||0)+1);
-  const ranked=facets.artists.filter(a=>artists.has(a.key)).map(a=>({name:a.name,count:artists.get(a.key)!})).sort((a,b)=>b.count-a.count).slice(0,10);
-  const months=Array.from({length:12},(_,i)=>({label:String(i+1)+"月",total:watched.filter(r=>r.date.slice(5,7)===String(i+1).padStart(2,"0")).length}));
-  return (
-    <section className="v3-real-panel">
-      <InsightHeader title="观演统计" summary={data.records.length+" 场演出"}
-        selection={selection} facets={facets} onChange={onChange}/>
-      {!data.records.length ? <InsightEmpty filtered={countArchiveFacets(selection)>0}/> : <>
-      <div className="v3-real-metrics">
-        <article><strong>{data.records.length}</strong><span>有效档案</span></article>
-        <article><strong>{data.watchedCount}</strong><span>已看演出</span></article>
-        <article><strong>{data.cities.length}</strong><span>涉及城市</span></article>
-        <article><strong>¥{total.toLocaleString("zh-CN",{maximumFractionDigits:2})}</strong><span>已看演出票价</span><small>{priced.length} 场有票价记录</small></article>
-      </div>
-      <div className="v3-real-breakdown">
-        <div className="v3-breakdown-column">
-        <div><h2>{year||"历年"}月度观演</h2><div className="v3-stats-months">
-          {months.map(m=><div key={m.label}><b>{m.total}</b><span><i style={{height:100*m.total/Math.max(1,...months.map(x=>x.total))+"%"}}/></span><small>{m.label}</small></div>)}
-        </div></div>
-        <div><h2>年度分布</h2>
-          {data.years.map(item => <div className="v3-real-bar-row" key={item.year}>
-            <span>{item.year}</span>
-            <div><i style={{width:100*item.total/Math.max(1,...data.years.map(r=>r.total))+"%"}} /></div>
-            <b>{item.total}</b></div>)}
-          {!data.years.length && <p>暂无有效日期记录。</p>}
-        </div>
-        </div>
-        <div className="v3-breakdown-column">
-        <div><h2>城市分布</h2>
-          {data.cities.slice(0,20).map(item => <div className="v3-real-bar-row" key={item.city}>
-            <span title={item.city}>{item.city}</span>
-            <div><i style={{width:100*item.total/Math.max(1,...data.cities.map(r=>r.total))+"%"}} /></div>
-            <b>{item.total}</b></div>)}
-          {!data.cities.length && <p>暂无城市数据。</p>}
-        </div>
-        <div><h2>常看艺人</h2>{ranked.map(({name:label,count})=><div className="v3-real-bar-row" key={label}>
-          <span title={label}>{label}</span><div><i style={{width:100*count/Math.max(1,...ranked.map(r=>r.count))+"%"}}/></div><b>{count}</b>
-        </div>)}{!ranked.length&&<p>暂无已看艺人记录</p>}</div>
-        </div>
-      </div></>}
-    </section>
-  );
 }
 export function V3RealWorkspace() {
   const [collectionToolbar,setCollectionToolbar]=useState<HTMLDivElement|null>(null);

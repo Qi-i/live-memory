@@ -101,7 +101,9 @@ try {
     if(width>900){
       assert(Math.abs(left.y-right.y)<=1,"Desktop tops aligned");
       assert(Math.abs(left.y+left.height-right.y-right.height)<=1,"Desktop bottoms aligned");
-      assert((await measure()).bottom-(left.y+left.height)<=18,"Panel uses available height");
+      const free=(await measure()).bottom-(left.y+left.height);
+      const gutter=await main.evaluate(el=>parseFloat(getComputedStyle(el).paddingBottom));
+      assert(Math.abs(free-gutter)<=2,`Panel uses available height, reserving only the ${gutter}px page gutter (got ${free}px)`);
     } else {
       assert(right.y>=left.y+left.height+8,"Mobile stack");
       assert(left.height>=300&&left.height<=423,"Mobile map has independent height");

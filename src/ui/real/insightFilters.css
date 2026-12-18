@@ -24,6 +24,13 @@
 .v3-insight-chosen {flex:1 0 100%;justify-content:flex-start;gap:10px}
 .v3-insight-chosen strong {font-weight:550;overflow-wrap:anywhere}
 .v3-insight-chosen button {border:0;background:none;text-decoration:underline;text-underline-offset:3px;min-height:30px;padding:0 4px}
+.v3-insight-header[data-inline] .v3-insight-title {display:flex;align-items:baseline}
+.v3-insight-header[data-inline] .v3-insight-actions {order:1}
+.v3-insight-header[data-inline] .v3-insight-facets {order:3}
+@media(min-width:701px) {
+  .v3-insight-header[data-inline] .v3-insight-chosen {flex:0 1 auto;margin-inline-start:auto}
+  .v3-insight-header[data-inline]:has(.v3-insight-chosen) .v3-insight-actions {margin-inline-start:0}
+}
 .v3-insight-empty {padding:clamp(20px,6vw,80px) 10px;text-align:center;align-self:start;color:var(--v3-ink)}
 .v3-insight-empty p {font-size:14px;color:var(--v3-muted);margin:8px 0 0}
 .v3-city-workspace .venue-offline-summary.venue-map-art {
@@ -39,6 +46,65 @@
 .v3-city-workspace .venue-offline-summary .venue-map-heading small {color:var(--v3-muted);font-size:12px;font-weight:450}
 .v3-city-workspace .venue-offline-summary .venue-offline-grid {margin:0}
 .v3-city-workspace .venue-offline-summary .venue-enable-map {justify-self:start}
+.v3-city-workspace {--city-map-paper:#fff;--city-map-rule:#cdd7d0;--city-map-accent:#195546;--city-map-active:#e1eee8}
+:root[data-appearance=dark] .v3-city-workspace {--city-map-paper:#1b2926;--city-map-rule:#516761;--city-map-accent:#c2e6d2;--city-map-active:#2b463d}
+.v3-city-workspace .amap-map-shell[data-workspace-markers] .venue-map-heading {
+  left:10px;top:10px;pointer-events:none;max-width:calc(100% - 124px);padding:7px 9px;
+  border-radius:8px;background:var(--city-map-paper);border-color:var(--city-map-rule);color:var(--v3-ink);
+}
+.v3-city-workspace .amap-map-shell[data-workspace-markers] .venue-map-heading small {color:var(--v3-muted);font-size:11px;font-weight:500}
+.amap-workspace-marker-options {
+  position:absolute;right:10px;top:10px;z-index:5;display:flex;gap:1px;
+  border:1px solid var(--city-map-rule);border-radius:8px;padding:2px;
+  color:var(--v3-ink);background:var(--city-map-paper);
+}
+.amap-workspace-marker-options button {
+  background:none;border:0;border-radius:5px;color:inherit;min-height:36px;padding:0 9px;font:inherit;font-size:13px;
+  cursor:pointer;white-space:nowrap;touch-action:manipulation;
+}
+.amap-workspace-marker-options button[aria-pressed=true] {background:var(--city-map-active);color:var(--city-map-accent);font-weight:650}
+.amap-workspace-marker-options button:focus-visible,.amap-workspace-marker:focus-visible {outline:2px solid var(--v3-accent);outline-offset:2px}
+.amap-map-shell[data-workspace-markers] .amap-workspace-marker {
+  width:46px;height:64px;transform:none;filter:none;border-radius:8px;touch-action:manipulation;
+  color:var(--v3-ink);transition:transform .14s ease;
+}
+.amap-map-shell[data-workspace-markers] .amap-workspace-marker:is(:hover,:focus-visible,.is-hovered,.is-selected) {
+  transform:translateY(-3px);z-index:10;
+}
+.amap-map-shell[data-workspace-markers] .amap-workspace-marker.is-selected::after {content:none}
+.amap-workspace-marker-count {
+  position:absolute;display:grid;place-items:center;inset:auto 0 0;margin:auto;width:max-content;
+  min-width:34px;height:32px;padding:0 6px;border:1px solid var(--city-map-rule);border-radius:9px;
+  color:var(--v3-ink);background:var(--city-map-paper);box-shadow:0 2px 7px #14263738;font-size:13px;font-weight:750;z-index:1;
+}
+.amap-workspace-marker:is(.is-selected,.is-hovered,:focus-visible) .amap-workspace-marker-count {
+  border-color:var(--city-map-accent);background:var(--city-map-active);color:var(--city-map-accent);
+}
+.amap-workspace-marker-cover {
+  position:absolute;inset:0 2px 1px;display:none;overflow:hidden;
+  border-radius:7px;border:1px solid var(--v3-card-border);background:var(--v3-card-bg);box-shadow:0 3px 8px #14263736;
+}
+.amap-workspace-marker-cover img {display:block;width:100%;height:100%;object-fit:cover}
+[data-workspace-markers=posters] .amap-workspace-marker[data-cover-ready=true] .amap-workspace-marker-cover {display:block}
+[data-workspace-markers=posters] .amap-workspace-marker[data-cover-ready=true] .amap-workspace-marker-count {
+  margin:0;inset:auto -3px -3px auto;min-width:23px;height:22px;border-radius:99px;padding:0 5px;font-size:11px;
+}
+.amap-workspace-preview {
+  position:absolute;z-index:5;left:10px;bottom:16px;max-width:calc(100% - 24px);
+  display:grid;gap:3px;padding:8px 11px;pointer-events:none;
+  border:1px solid var(--city-map-rule);border-radius:8px;background:var(--city-map-paper);color:var(--v3-ink);
+  box-shadow:0 3px 12px #14263726;
+}
+.amap-workspace-preview strong {font-size:14px}
+.amap-workspace-preview :is(small,span) {color:var(--v3-muted);font-size:12px;font-weight:500}
+.amap-workspace-preview span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.amap-workspace-preview small {margin-inline-start:8px}
+@media(prefers-reduced-motion:reduce) {
+  .amap-map-shell[data-workspace-markers] .amap-workspace-marker,
+  .amap-map-shell[data-workspace-markers] .amap-workspace-marker:is(:hover,:focus-visible,.is-hovered,.is-selected) {
+    transition:none;transform:none;
+  }
+}
 @media (max-width:680px) {
   .v3-insight-facets {grid-template-columns:repeat(2,minmax(0,1fr))}
   .v3-insight-header .v3-insight-actions button,.v3-insight-facets select {min-height:40px}
