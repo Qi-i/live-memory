@@ -23,6 +23,8 @@ export type WatchDraft = {
   customPlatform: string;
   sourceKind: "official" | "unverified";
   sourceUrl: string;
+  /** Public CDN poster from the last listing read; browser-only in account v1. */
+  posterUrl?: string;
   assistance: string;
   saleTime: string;
   offsets: number[];
@@ -69,6 +71,15 @@ export function safeSource(value: string) {
   } catch { return ""; }
 }
 
+export function safeWatchPoster(value?: string) {
+  if (typeof value !== "string") return "";
+  const src = safeSource(value);
+  if (!src) return "";
+  const url = new URL(src);
+  return !url.port && !url.hash && ["img.alicdn.com", "img1.tking.cn"].includes(url.hostname)
+    && /\.(?:jpe?g|png|webp)$/i.test(url.pathname) ? url.href : "";
+}
+
 export function validateWatch(draft: WatchDraft): WatchDraft {
   const name = draft.name.trim().slice(0, 100);
   if (!name) throw new Error("请填写演出名称。");
@@ -84,7 +95,9 @@ export function validateWatch(draft: WatchDraft): WatchDraft {
     .filter(s => s && typeof s.date === "string" && typeof s.time === "string" && beijingSaleTime(s.date+"T"+(s.time || "00:00")))
     .map(({date,time})=>({ date, time })) : [];
   const tiers = Array.isArray(draft.tiers) ? draft.tiers.filter(n=>Number.isFinite(n) && n > 0 && n < 100000).slice(0,80) : [];
+  const posterUrl = sourceUrl ? safeWatchPoster(draft.posterUrl) : "";
   return {
+    ...(posterUrl ? {posterUrl} : {}),
     ...(sessions.length ? {sessions} : {}),
     ...(tiers.length ? {tiers} : {}),
     ...(typeof draft.venue === "string" && draft.venue ? {venue:draft.venue.slice(0,160)} : {}),

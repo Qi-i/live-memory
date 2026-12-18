@@ -1,10 +1,10 @@
-import { validateWatch, type WatchDraft, type WatchItem } from "./ticketWatch";
+import { safeWatchPoster, validateWatch, type WatchDraft, type WatchItem } from "./ticketWatch";
 import type { EventRecord } from "./domain";
 
-export type WatchPayload = Omit<WatchDraft, "assistance">;
+export type WatchPayload = Omit<WatchDraft, "assistance" | "posterUrl">;
 export type WatchRow = { id: string; revision: string; payload: WatchPayload | null };
 type Mutation = WatchRow & { expected: string | null; conflict?: boolean; purchase?:EventRecord };
-type State = { rows: WatchRow[]; queue: Mutation[]; verified: boolean; notes: Record<string,string> };
+type State = { rows: WatchRow[]; queue: Mutation[]; verified: boolean; notes: Record<string,string>; posters: Record<string,{source: string; url: string}> };
 type Failure = { code?: string; message?: string };
 type Rpc = (name: string, args: Record<string,unknown>) => PromiseLike<{ data:unknown; error:Failure | null }>;
 
@@ -25,7 +25,7 @@ const json = (value:unknown):string => {
 };
 
 export function watchPayload(value: WatchDraft): WatchPayload {
-  const { assistance: _private, ...fields } = validateWatch(value);
+  const { assistance: _private, posterUrl: _browserPoster, ...fields } = validateWatch(value);
   return fields;
 }
 
@@ -73,12 +73,13 @@ export class AccountTicketWatch {
   state(): State {
     this.assertOwner();
     const raw = this.storage.getItem(this.key);
-    if (!raw) return {rows:[],queue:[],verified:false,notes:{}};
+    if (!raw) return {rows:[],queue:[],verified:false,notes:{},posters:{}};
     const parsed = JSON.parse(raw) as State;
     return {
       verified:parsed.verified === true,
       rows:parseList(parsed.rows),
       notes:parsed.notes || {},
+      posters:parsed.posters || {},
       queue:parsed.queue.map(input=>({
         ...parseRow(input),
         expected:input.expected === null ? null : UUID.test(input.expected) ? input.expected : (()=>{throw Error("本机待发版本无效。");})(),
@@ -94,9 +95,14 @@ export class AccountTicketWatch {
   }
 
   items(): WatchItem[] {
-    const {rows,queue,notes} = this.state();
+    const {rows,queue,notes,posters} = this.state();
     const overlay = queue.filter(op=>!op.conflict).reduce<WatchRow[]>((list,op)=>merge(list,op),rows);
-    return overlay.flatMap(r=>r.payload?[{...r.payload,id:r.id,revision:r.revision,assistance:notes[r.id]||""}]:[])
+    return overlay.flatMap(r=>{
+      if (!r.payload) return [];
+      const art=posters[r.id];
+      const posterUrl=art?.source===r.payload.sourceUrl ? safeWatchPoster(art?.url) : "";
+      return [{...r.payload,id:r.id,revision:r.revision,assistance:notes[r.id]||"",...(posterUrl?{posterUrl}:{})}];
+    })
       .sort((a,b)=>(a.saleTime||"9999").localeCompare(b.saleTime||"9999")||a.name.localeCompare(b.name,"zh"));
   }
 
@@ -142,6 +148,9 @@ export class AccountTicketWatch {
       if (next && (next.archivedId || (remote?.payload?.archivedId || remote?.payload?.closed))) {
         throw Error("已结束的待抢记录不支持再次编辑。");
       }
+      const url=safeWatchPoster(next?.posterUrl);
+      if(url && payload?.sourceUrl) state.posters[id]={source:payload.sourceUrl,url};
+      else delete state.posters[id];
       if(remote && json(remote.payload) === json(payload)) {this.write(state);return;}
       state.queue.push({id,expected,revision:next?.revision || this.newRevision(),payload});
       this.write(state);

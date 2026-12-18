@@ -44,6 +44,28 @@ their own rollout toggle and should follow the tested Live Memory destination.
   any RPC. Send/retry only removes pending after the exact receipt. Conflicts
   remain available locally until explicitly discarded; never rebase silently.
   Browser-only notes do not travel in RPCs, calendar exports, or sharing.
+- The Web also retains a poster URL read from the public listing in an
+  account-local browser sidecar keyed by watch ID and source URL. Only known
+  HTTPS static image hosts are used; no automatic listing requests run when
+  opening the watch page. Older apps can change a row's other fields without
+  overwriting this browser's poster. A source change does not show the previous
+  image. No poster is implied when a listing returns none or the link fails.
+  Older watch entries can be edited and reread from the source if available;
+  they are not migrated or overwritten in bulk.
+
+### Cross-device poster rollout (separate from v1)
+
+Keep v1 JSON and receipts fixed: installed clients reject additions to that
+payload. An optional first-party artwork extension can use a separate
+owner-and-watch-ID scoped relation, versioned independently of the watch
+payload. Bind the artwork to the exact source observed in the same owner's
+active watch item; do not serve it when the source changes or the row is
+tombstoned. Limit writes to authenticated owner-checked CAS operations and
+allowlisted public artwork references. Do not transport private notes or add
+server URL fetching. Deploy the extension in staging with old/new App and Web
+clients before enabling both new clients; a v1 write must leave the extension
+intact. Fallback to the browser-local poster when the optional endpoint is not
+deployed. This release requires no database migration.
 - Rollout test: `node scripts/ticket-watch-account-tests.mjs`; run
   `scripts/ticket-watch-db-acceptance.mjs` in disposable PGlite as documented in
   its header. Do not point fixtures at a live Supabase project.
