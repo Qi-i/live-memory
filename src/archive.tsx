@@ -968,7 +968,7 @@ function AmapFootprintMap({ groups, mode, mapSettings, selectedPlaceKey, hovered
         </button>)}
       </div>
     </div>}
-    {status === "error" ? <button className="venue-enable-map" type="button" onClick={onOpenMapSettings}>高德地图设置</button> : null}
+    {status === "error" ? <button className="venue-enable-map" data-amap-error-action type="button" onClick={onOpenMapSettings}>高德地图设置</button> : null}
   </div>;
 }
 

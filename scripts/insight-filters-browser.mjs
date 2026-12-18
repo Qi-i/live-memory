@@ -25,7 +25,7 @@ try {
       localStorage.setItem("echoArchiveSettingsV2:device-local",JSON.stringify({map:sessionStorage.fixtureOffline ? {provider:"sample"} : {provider:"amap",amapKey:"offline-fixture"}}));
       globalThis.__amapMaps=0;
       globalThis.AMap={
-        Map:class{constructor(host){this.host=host;globalThis.__amapMaps++;}
+        Map:class{constructor(host){if(sessionStorage.fixtureMapError)throw new Error("fixture SDK unavailable");this.host=host;globalThis.__amapMaps++;}
           add(markers){markers.forEach(({content},i)=>{
             Object.assign(content.style,{position:"absolute",left:(27+i*12)+"%",top:"53%"});
             this.host.append(content);
@@ -134,6 +134,13 @@ try {
     });
     assert.equal(geometry,true,"Offline title overlaps neither first nor second place");
     assert.equal(await offline.getByRole("button",{name:"高德地图设置",exact:true}).count(),1);
+    if(width===390){
+      await page.evaluate(()=>{delete sessionStorage.fixtureOffline;sessionStorage.fixtureMapError="1";});
+      await page.reload();await page.locator("[data-ui-system=v3]").waitFor();await nav("城市");
+      await page.locator(".amap-map-host[data-amap-status=error]").waitFor();
+      await page.locator("[data-amap-error-action]").click();
+      await page.getByRole("dialog",{name:"地图设置",exact:true}).waitFor();
+    }
     assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);console.log(width+": stats distributions and price coverage, map markers/modes, hover and activation, no invented coordinates, offline overlap and shared filters PASS");
     await ctx.close();
   }

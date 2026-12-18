@@ -53,6 +53,11 @@
   border-radius:8px;background:var(--city-map-paper);border-color:var(--city-map-rule);color:var(--v3-ink);
 }
 .v3-city-workspace .amap-map-shell[data-workspace-markers] .venue-map-heading small {color:var(--v3-muted);font-size:11px;font-weight:500}
+.v3-city-workspace .amap-map-shell [data-amap-error-action] {
+  position:absolute;inset:auto 10px 16px;z-index:5;width:max-content;max-width:calc(100% - 20px);
+  border:1px solid var(--city-map-rule);background:var(--city-map-paper);color:var(--v3-ink);
+  font-size:13px;font-weight:650;
+}
 .amap-workspace-marker-options {
   position:absolute;right:10px;top:10px;z-index:5;display:flex;gap:1px;
   border:1px solid var(--city-map-rule);border-radius:8px;padding:2px;

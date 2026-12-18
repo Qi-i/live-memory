@@ -300,9 +300,6 @@ export function V3RealWorkspace() {
       if(!(event.target instanceof Node))return;
       const layout=document.querySelector<HTMLDetailsElement>(".v3-archive-display-menu[open]");
       if(layout&&!layout.contains(event.target))layout.open=false;
-      const panel=document.getElementById("v3-archive-filters");
-      const inFilterChip=event.target instanceof Element&&Boolean(event.target.closest(".v3-active-archive-filters"));
-      if(panel&&!panel.contains(event.target)&&!filterTrigger.current?.contains(event.target)&&!inFilterChip)setAdvancedFilters(false);
     };
     document.addEventListener("pointerdown",closeInactive);
     return ()=>document.removeEventListener("pointerdown",closeInactive);
