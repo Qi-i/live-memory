@@ -1,4 +1,5 @@
-import {useEffect,useMemo,useState,type CSSProperties} from "react";
+import {useEffect,useMemo,useRef,useState,type CSSProperties,type ReactNode} from "react";
+import {createPortal} from "react-dom";
 import {CalendarDays,MapPin,Music2,Ticket,ArrowUpRight,MoreHorizontal} from "lucide-react";
 import type {EventRecord,WorkspacePreferences} from "../../domain";
 import {categoryLabels,primaryMedia,statusLabels,effectiveStatus} from "../../domain";
@@ -11,6 +12,7 @@ export type CollectionMode="画报"|"票夹"|"票根"|"日历"|"城市/场馆"|"
 export const collectionModes:CollectionMode[]=["画报","票夹","票根","日历","城市/场馆","票价","汇总","回忆","行程","巡演主题"];
 
 interface Props {
+  toolbarHost?:HTMLElement|null;
   mode:CollectionMode;
   records:EventRecord[];
   onOpen:(id:string)=>void;
@@ -103,8 +105,21 @@ function readWalletLayout():{ratio:WalletRatio;columns:WalletColumns}{
       columns:walletColumns.includes(saved?.columns)?saved.columns:"auto"};
   }catch{return {ratio:"4/5",columns:"auto"};}
 }
+function DisplayMenu({children,onCapture}:{children?:ReactNode;onCapture:()=>void}){
+  const ref=useRef<HTMLDetailsElement>(null);
+  useEffect(()=>{
+    const close=(e:PointerEvent)=>{if(ref.current?.open&&!ref.current.contains(e.target as Node))ref.current.open=false;};
+    document.addEventListener("pointerdown",close);return()=>document.removeEventListener("pointerdown",close);
+  },[]);
+  return <details ref={ref} className="v3-collection-display-menu" onKeyDown={e=>{if(e.key==="Escape"&&ref.current?.open){e.stopPropagation();ref.current.open=false;ref.current.querySelector("summary")?.focus();}}}>
+    <summary aria-label="显示选项">显示</summary>
+    <div className="v3-collection-display-panel">{children}
+      <button type="button" aria-label="纯净截图展示" onClick={()=>{if(ref.current)ref.current.open=false;onCapture();}}>隐藏工具栏截图</button>
+    </div>
+  </details>;
+}
 /** Vertical Digital Pass Deck (Apple Wallet metaphor — clearly distinct from horizontal Stubs). */
-function Wallet({records,onOpen,onOpenMenu,onEdit,onShare,presentation=false,walletLayout,onWalletLayout}:Omit<Props,"mode">&{presentation?:boolean}){
+function Wallet({records,onOpen,onOpenMenu,onEdit,onShare,presentation=false,walletLayout,onWalletLayout,toolbarHost,onCapture}:Omit<Props,"mode">&{presentation?:boolean;onCapture:()=>void}){
   const [localLayout,setLocalLayout]=useState(readWalletLayout);
   const [compact,setCompact]=useState(()=>{try{return localStorage.getItem("live-memory-wallet-compact")==="1"}catch{return false}});
   function setCompactView(next:boolean){setCompact(next);try{localStorage.setItem("live-memory-wallet-compact",next?"1":"0")}catch{/* storage optional */}}
@@ -118,18 +133,20 @@ function Wallet({records,onOpen,onOpenMenu,onEdit,onShare,presentation=false,wal
   const style={"--v3-wallet-cover-ratio":layout.ratio,
     "--v3-wallet-track-min":columns?`max(168px, calc((100% - ${(columns-1)*16}px) / ${columns}))`:"228px"} as CSSProperties;
   return <section className="v3-collection v3-wallet-deck" aria-label="票夹视图">
-    {!presentation&&<div className="v3-wallet-layout-controls" aria-label="票夹布局">
+    {!presentation&&toolbarHost&&createPortal(<div className="v3-wallet-layout-controls" aria-label="票夹布局">
       <div className="v3-wallet-view-switch" role="group" aria-label="票夹样式">
         <button type="button" aria-label="海报票夹" aria-pressed={!compact} onClick={()=>setCompactView(false)}>海报</button>
         <button type="button" aria-label="紧凑票夹" aria-pressed={compact} onClick={()=>setCompactView(true)}>紧凑</button>
       </div>
-      <label>封面比例<select disabled={compact} aria-label="票夹封面比例" value={layout.ratio} onChange={e=>setLayout(current=>({...current,ratio:e.target.value as WalletRatio}))}>
+      <DisplayMenu onCapture={onCapture}>
+      {!compact&&<><label>封面比例<select aria-label="票夹封面比例" value={layout.ratio} onChange={e=>setLayout(current=>({...current,ratio:e.target.value as WalletRatio}))}>
         {walletRatios.map(ratio=><option key={ratio} value={ratio}>{ratio.replace("/",":")}</option>)}
       </select></label>
-      <label>每行数量<select disabled={compact} aria-label="票夹每行数量" value={layout.columns} onChange={e=>setLayout(current=>({...current,columns:e.target.value as WalletColumns}))}>
+      <label>每行数量<select aria-label="票夹每行数量" value={layout.columns} onChange={e=>setLayout(current=>({...current,columns:e.target.value as WalletColumns}))}>
         {walletColumns.map(count=><option key={count} value={count}>{count==="auto"?"自动":count+" 张"}</option>)}
-      </select></label>
-    </div>}
+      </select></label></>}
+      </DisplayMenu>
+    </div>,toolbarHost)}
     {compact?<div className="v3-wallet-compact-list">{records.map(record=><button type="button" key={record.id} data-v3-record-id={record.id} className="v3-wallet-compact-row" style={{"--ticket-a":record.colors[0]} as CSSProperties} onClick={()=>{if(!presentation)onOpen(record.id)}}>
       <strong>{record.title}</strong>
       <span className="v3-wallet-row-time">{[record.date,record.time].filter(Boolean).join(" · ")}</span>
@@ -404,7 +421,7 @@ function TourThemes({records,onOpen,onEdit,onShareGroup,themeEvidence,onConfirmT
     </section>)}
   </section>;
 }
-export function V3ArchiveCollections({mode,records,onOpen,onOpenMenu,onEdit,onShare,onShareGroup,themeEvidence,onConfirmTheme,walletLayout,onWalletLayout}:Props){
+export function V3ArchiveCollections({mode,records,onOpen,onOpenMenu,onEdit,onShare,onShareGroup,themeEvidence,onConfirmTheme,walletLayout,onWalletLayout,toolbarHost}:Props){
   const [presentation,setPresentation]=useState(false);
   useEffect(()=>{
     if(!presentation)return;
@@ -416,7 +433,7 @@ export function V3ArchiveCollections({mode,records,onOpen,onOpenMenu,onEdit,onSh
   },[presentation]);
   const props={records,onOpen,onOpenMenu,onEdit,onShare};
   const content=mode==="画报"?<Showcase {...props}/>:
-    mode==="票夹"?<Wallet {...props} presentation={presentation} walletLayout={walletLayout} onWalletLayout={onWalletLayout}/>:
+    mode==="票夹"?<Wallet {...props} presentation={presentation} toolbarHost={toolbarHost} onCapture={()=>setPresentation(true)} walletLayout={walletLayout} onWalletLayout={onWalletLayout}/>:
     mode==="票根"?<Stubs {...props}/>:
     mode==="日历"?<Calendar records={records} onOpen={onOpen}/>:
     mode==="城市/场馆"?<Places records={records} onOpen={onOpen}/>:
@@ -425,15 +442,9 @@ export function V3ArchiveCollections({mode,records,onOpen,onOpenMenu,onEdit,onSh
     mode==="行程"?<Itinerary records={records} onOpen={onOpen}/>:
     mode==="巡演主题"?<TourThemes records={records} themeEvidence={themeEvidence} onOpen={onOpen} onEdit={onEdit} onShareGroup={onShareGroup} onConfirmTheme={onConfirmTheme}/>:
     <Summary records={records} onOpen={onOpen}/>;
-  return <div className={`v3-collection-presentation${presentation?" is-presentation":""}`}>
-    <div className="v3-collection-presentation-tools">
-      <span>{records.length} 条现场记录 · {mode}</span>
-      <button type="button" onClick={()=>setPresentation(current=>!current)}
-        aria-pressed={presentation} aria-label={presentation?"退出纯净展示":"纯净截图展示"}
-        title={presentation?"返回正常视图":"隐藏操作按钮，便于手机和电脑截图"}>
-        {presentation?"退出纯净展示":"纯净截图"}
-      </button>
-    </div>
+  return <div className="v3-collection-presentation" data-capture={presentation||undefined}>
+    {mode!=="票夹"&&!presentation&&toolbarHost&&createPortal(<DisplayMenu onCapture={()=>setPresentation(true)}/>,toolbarHost)}
+    {presentation&&<button type="button" autoFocus className="v3-capture-exit" aria-label="退出纯净展示" onClick={()=>setPresentation(false)}>退出截图</button>}
     {content}
   </div>;
 }

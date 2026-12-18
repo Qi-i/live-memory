@@ -41,6 +41,7 @@ try{
       await photo.click({button:"right"});await page.getByRole("menuitem",{name:"编辑档案",exact:true}).waitFor();await page.keyboard.press("Escape");
     }
     await selectMode("票夹");
+    await page.getByLabel("显示选项").click();
     const ratio=page.getByLabel("票夹封面比例"),columns=page.getByLabel("票夹每行数量");
     await ratio.selectOption("1/1");await columns.selectOption("2");
     const grid=page.locator(".v3-collection-wallet-grid");
@@ -50,8 +51,9 @@ try{
     const count2=await gridCount();assert.ok(count2<=2&&count2>=1);
     await columns.selectOption("4");const count4=await gridCount();assert.ok(count4>=count2&&count4<=4);
     if(width===1440)assert.equal(count4,4);
-    await page.reload();await page.getByLabel("票夹封面比例").waitFor();
+    await page.reload();await page.getByLabel("显示选项").click();await page.getByLabel("票夹封面比例").waitFor();
     assert.equal(await ratio.inputValue(),"1/1");assert.equal(await columns.inputValue(),"4");
+    await page.keyboard.press("Escape");
     assert.equal(await page.locator(".v3-collection-wallet").count(),8);
     if(width===1440){
       await page.locator('[data-v3-record-id="wallet-fixture-0"]').click({button:"right"});

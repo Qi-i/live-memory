@@ -81,20 +81,14 @@ assert.match(shareCSS,/\.share-studio-stage\.is-v3 \.share-preview-area\s*\{[^}]
 assert.match(share,/setFormat\("adaptive-portrait"\)/,
   "Poster wall presets must offer a portrait-oriented, readable default");
 
-assert.match(ui,/aria-label=\{presentation\?"退出纯净展示":"纯净截图展示"\}/,
-  "All seven collections should expose the same screenshot presentation action");
+assert.match(ui,/aria-label="纯净截图展示"/);
+assert.match(ui,/aria-label="退出纯净展示"/);
 assert.match(ui,/v3-collection-calendar-agenda/,
   "Mobile calendar must offer a date/title/venue agenda instead of tiny cells");
 assert.match(viewCSS,/@container\(max-width:570px\)[\s\S]*?\.v3-collection-calendar-grid\{display:none\}/,
   "Mobile width must display the readable agenda instead of a 660px-wide grid");
-assert.match(viewCSS,/\.v3-collection-presentation\.is-presentation \.v3-collection-actions/,
-  "Screenshot mode hides redundant edit/detail action rows");
-assert.match(viewCSS,/\.v3-collection-presentation\.is-presentation\{[\s\S]*?position:fixed;inset:0;z-index:10000/,
-  "Screenshot view must cover the app navigation and toolbar, not only hide buttons");
-assert.match(viewCSS,/\.v3-collection-presentation\.is-presentation>\.v3-collection/,
-  "Screenshot mode must render the same real collection without a second poster cache");
-
-assert.match(viewCSS,/@media \(hover:none\), \(pointer:coarse\)[\s\S]*?v3-collection-presentation-tools/,
-  "Collection screenshots must have an accessible touch exit");
+assert.match(ui,/data-capture=\{presentation\|\|undefined\}/,"Capture uses the live gallery");
+assert.doesNotMatch(ui,/\bis-presentation\b/,"Do not repaint or reframe the gallery in screenshot mode");
+assert.match(ui,/event\.key==="Escape"/,"Desktop capture exits with Escape");
 
 console.log("V3 native views, persisted display choice, readable mobile collections and preview-first sharing passed.");

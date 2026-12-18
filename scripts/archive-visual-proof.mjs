@@ -69,7 +69,7 @@ try {
     await page.locator('.v3-wallet-layout-controls').waitFor();await page.screenshot({path:resolve(output,'wallet-'+width+'-'+theme+'.png'),animations:'disabled'});
     await page.getByRole('button',{name:'紧凑票夹',exact:true}).click();await page.locator('.v3-wallet-compact-row').first().waitFor();
     assert.equal(await view.getByRole('button',{name:'紧凑票夹'}).getAttribute('aria-pressed'),'true');
-    assert.equal(await page.getByLabel('票夹封面比例').isDisabled(),true);
+    assert.equal(await page.getByLabel('票夹封面比例').count(),0,'Compact tickets have no cover settings');
     const compact=page.locator('.v3-wallet-compact-row').first(), rowBox=await compact.boundingBox(), priceBox=await compact.locator('.v3-wallet-row-price').boundingBox();
     assert.ok(priceBox.x+priceBox.width<=rowBox.x+rowBox.width+1,'Price stays inside its ticket row');
     await page.screenshot({path:resolve(output,'compact-'+width+'-'+theme+'.png'),animations:'disabled'});

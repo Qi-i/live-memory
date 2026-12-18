@@ -288,6 +288,7 @@ function RealStatistics({ records }: { records: EventRecord[] }) {
   );
 }
 export function V3RealWorkspace() {
+  const [collectionToolbar,setCollectionToolbar]=useState<HTMLDivElement|null>(null);
   const access=useAccess();
   const { appearance, setAppearance } = useExperienceTheme();
   const [page,setPage]=useState<Page>("档案");
@@ -1214,6 +1215,7 @@ export function V3RealWorkspace() {
               {collectionModes.map(label=>
                 <option key={label} value={label}>{label}</option>)}
             </select></>}/>
+        {collectionModes.includes(mode as CollectionMode)&&<div className="v3-collection-toolbar-slot" ref={setCollectionToolbar}/>}
         <nav className="v3-view-library" aria-label="全部档案视图">
           {viewGroups.map(group=><div key={group.label}><span>{group.label}</span>{group.items.map(([label,Icon])=><button key={label} type="button" aria-pressed={mode===label} onClick={()=>setMode(label)}><Icon size={15}/>{label}</button>)}</div>)}
         </nav>
@@ -1280,7 +1282,7 @@ export function V3RealWorkspace() {
         {!active.length?<div className="v3-real-panel"><h2>{filterApplied?"没有符合条件的记录":"尚无演出档案"}</h2>
           <p>{filterApplied?"当前筛选下没有演出。":"添加演出后，即可在所有收藏、浏览与分析视图中查看。"}</p>{filterApplied?<button type="button" onClick={clearArchiveFilters}>显示全部档案</button>:canEdit&&<button type="button" onClick={()=>startEdit(null)}>添加演出</button>}</div>:
         collectionModes.includes(mode as CollectionMode)?
-          <V3ArchiveCollections key={actualScope} mode={mode as CollectionMode} records={active} themeEvidence={records} walletLayout={sharedSettings.workspacePreferences?.wallet} onWalletLayout={layout=>savePreferences({wallet:layout})}
+          <V3ArchiveCollections key={actualScope} toolbarHost={collectionToolbar} mode={mode as CollectionMode} records={active} themeEvidence={records} walletLayout={sharedSettings.workspacePreferences?.wallet} onWalletLayout={layout=>savePreferences({wallet:layout})}
             onConfirmTheme={canEdit?confirmTourTheme:undefined}
             onOpen={setSelectedId}
             onOpenMenu={(record,pos)=>openRecordMenu(record,pos.x,pos.y)}
