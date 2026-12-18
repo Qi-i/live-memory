@@ -49,7 +49,7 @@ for(const pattern of [
   /createPortableBackup\(original/,
   /verifyPortableBackupDocument\(archive\)/,
   /V3_BACKUP_LOCAL_CHANGED/,
-  /导出可恢复本机备份/,
+  /导出完整备份/,
   /deleteCandidate[\s\S]*<ConfirmDialog/,
 ]) assert.match(workspace,pattern);
 

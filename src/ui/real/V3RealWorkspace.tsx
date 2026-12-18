@@ -11,7 +11,7 @@ import { archiveFieldLabels, normalizeArchiveFields, concertCountdown, type Arch
 import { groupConcertThemes } from "../../core/application/concertThemes";
 import { describeSyncAudit, describeSyncRun, type SyncStatusMessage } from "../../core/application/auditSyncReadOnly";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Pencil, MapPin, Images, Sparkles, Ticket, Wallet, CalendarDays, List, Clock3, ChartBar, CircleDollarSign, CalendarCheck, MoreHorizontal, Eye, Share2, Copy, Trash2, Sun, Moon, Map as MapIcon, Upload, ShieldCheck, ExternalLink, Settings } from "lucide-react";
+import { Pencil, MapPin, Images, Sparkles, Ticket, Wallet, CalendarDays, List, Clock3, ChartBar, CircleDollarSign, CalendarCheck, MoreHorizontal, Eye, Share2, Copy, Trash2, Sun, Moon, Map as MapIcon, Upload, ExternalLink, RefreshCw, Settings } from "lucide-react";
 import { BrandMark } from "../../brand";
 import { useAccess } from "../../access";
 import { useExperienceTheme, type AppearanceMode } from "../../experience";
@@ -312,6 +312,8 @@ export function V3RealWorkspace() {
   const access=useAccess();
   const { appearance, setAppearance } = useExperienceTheme();
   const [page,setPage]=useState<Page>("档案");
+  const settingsHeading=useRef<HTMLHeadingElement>(null);
+  useEffect(()=>{if(page==="数据")settingsHeading.current?.focus();},[page]);
   const [insightSelections,setInsightSelections]=useState<{scope:string;stats:ArchiveFacets;city:ArchiveFacets}>({
     scope:"",stats:emptyArchiveFacets,city:emptyArchiveFacets,
   });
@@ -1108,10 +1110,7 @@ export function V3RealWorkspace() {
     toolbar={<div className="v3-real-topbar">
       <div className="v3-real-context">
         <strong>{page==="档案"?"演出档案":page==="数据"?"数据与设置":page}</strong>
-        <small>{canEditLocal?"本机档案"
-          : canEditAccount?"账号档案"
-          : canEditLegacyAccount?"本机待同步"
-          : "正在连接"}</small></div>
+        {canEditLocal&&<small>本机档案</small>}</div>
       {accountScope&&<SyncInbox key={accountScope} issue={connection?.issue??syncIssue} revision={syncRevision} busy={syncBusy} blockedMedia={blockedMedia}
         ready={runtimeReady} connecting={!connection||connection.phase==="connecting"} reconnect={()=>reconnectCloud(true)} sync={safeSync}
         inspect={async(offset)=>{
@@ -1148,53 +1147,44 @@ export function V3RealWorkspace() {
           {canEditLocal?"新增本机演出":"新增演出"}</button>}
         {canEditAccount && <button className="v3-real-sync-trigger" type="button" onClick={()=>void safeSync()} disabled={!runtimeReady||syncBusy||snapshot.busy}>
           {syncBusy?"同步中…":transferApproval?"确认同步":"同步"}</button>}
-        <button className="v3-secondary-archive-action" type="button" onClick={()=>{setShareRecord(null);setShareGroup(null);setSharing(true);}}
-          disabled={!shareCandidates.length}>制作分享图</button>
-        {canEdit && <button className="v3-secondary-archive-action" type="button" onClick={()=>setImportOpen(true)}
-          disabled={snapshot.busy||syncBusy||restoreBusy}>批量导入</button>}
+        {page==="档案"&&<>
+          <button className="v3-secondary-archive-action" type="button" onClick={()=>{setShareRecord(null);setShareGroup(null);setSharing(true);}}
+            disabled={!shareCandidates.length}>制作分享图</button>
+          {canEdit && <button className="v3-secondary-archive-action" type="button" onClick={()=>setImportOpen(true)}
+            disabled={snapshot.busy||syncBusy||restoreBusy}>批量导入</button>}
+        </>}
+        <button type="button" className="v3-refresh-archive" aria-label="刷新档案" title="刷新档案"
+          disabled={snapshot.busy||syncBusy} onClick={()=>{setReload(n=>n+1);reconnectCloud(true);}}>
+          <RefreshCw size={16} aria-hidden="true"/>
+        </button>
         <button type="button" className="v3-theme-cycle-btn"
           title={`当前外观：${appearance==="system"?"跟随系统":appearance==="dark"?"深色":"浅色"}（点击切换）`}
           aria-label="切换浅色或深色主题"
           disabled={profilePending} onClick={()=>changeAppearance(appearance==="system"?"light":appearance==="light"?"dark":"system")}>
           {appearance==="dark"?<Moon size={15}/>:appearance==="light"?<Sun size={15}/>:<span className="v3-theme-auto-dot">A</span>}
         </button>
-        <details className="v3-real-more-tools">
+        {page!=="数据"&&<details className="v3-real-more-tools" onKeyDown={e=>{
+          if(e.key==="Escape"&&e.currentTarget.open){e.stopPropagation();e.currentTarget.open=false;e.currentTarget.querySelector("summary")?.focus();}
+        }}>
           <summary aria-label="更多工具">更多</summary>
           <div className="v3-real-more-menu">
             {page==="档案"&&<div className="v3-narrow-archive-actions">
-              <button type="button" disabled={!shareCandidates.length} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setShareRecord(null);setShareGroup(null);setSharing(true);}}>制作分享图</button>
-              {canEdit&&<button type="button" disabled={snapshot.busy||syncBusy||restoreBusy} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setImportOpen(true);}}>批量导入</button>}
+              <button type="button" disabled={!shareCandidates.length} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setShareRecord(null);setShareGroup(null);setSharing(true);}}><Share2 size={15} aria-hidden="true"/> 制作分享图</button>
+              {canEdit&&<button type="button" disabled={snapshot.busy||syncBusy||restoreBusy} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setImportOpen(true);}}><Upload size={15} aria-hidden="true"/> 批量导入</button>}
             </div>}
-        <button type="button" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");setReload(n=>n+1);reconnectCloud(true);}}
-          disabled={snapshot.busy||syncBusy}>刷新</button>
-        {canEdit && <button type="button" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");void exportVerifiedLocalBackup();}}
-          disabled={exportBusy||restoreBusy||snapshot.busy}>
-          {exportBusy?"备份中…":"导出可恢复本机备份"}</button>}
-            <button type="button" onClick={event=>{
-              event.currentTarget.closest("details")?.removeAttribute("open");
-              openMapModal();
-            }}><MapIcon size={15}/> 高德地图设置</button>
             <button type="button" onClick={event=>{
               event.currentTarget.closest("details")?.removeAttribute("open");
               setPage("数据");
-            }}><Settings size={15}/> 数据与设置</button>
-            {canEditAccount&&<button type="button" disabled={profilePending} onClick={toggleAutoSync}><ShieldCheck size={15}/> {autoSyncEnabled?"关闭联网自动同步":"开启联网自动同步"}</button>}
-            <button type="button" disabled={!canEdit||snapshot.busy||syncBusy}
-              onClick={event=>{
-                event.currentTarget.closest("details")?.removeAttribute("open");
-                void exportAndroidConcertReminders();
-              }}>导出安卓演出／座位提醒 JSON</button>
-            <a href="https://qiledger.pages.dev/" target="_blank" rel="noopener noreferrer" title="在 Qi-Ledger 中关联场次并记录实际消费">演出消费 · Qi-Ledger <ExternalLink size={13}/></a>
-            <a href="https://qihub.pages.dev/" target="_blank" rel="noopener noreferrer">QiHub 工作台 <ExternalLink size={13}/></a>
+            }}><Settings size={15} aria-hidden="true"/> 数据与设置</button>
           </div>
-        </details>
+        </details>}
       </div>
     </div>}
     overlay={mapEditor&&mapEditor.scope===actualScope
       ? <div className="v3-real-modal-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setMapEditor(null);}}>
           <section className="v3-real-modal v3-map-settings" role="dialog" aria-label="地图设置" aria-modal="true">
             <header>
-              <div><small>AMAP · FOOTPRINT SETTINGS</small><h2>高德地图与城市足迹设置</h2><span>配置高德 Web 端 JS API Key 与安全密钥，用于城市足迹与分享图路线绘制。</span></div>
+              <div><h2>高德地图</h2><span>用于城市足迹和分享图中的路线。</span></div>
               <button type="button" aria-label="关闭地图设置" onClick={()=>setMapEditor(null)}>×</button>
             </header>
             <div className="v3-map-settings-fields">
@@ -1381,8 +1371,9 @@ export function V3RealWorkspace() {
             <label>字号<select value={mode==="列表"?display.listCaptionSize:display.captionSize} onChange={e=>updateDisplay(mode==="列表"?{listCaptionSize:Number(e.target.value)}:{captionSize:Number(e.target.value)})}><option value={.85}>小</option><option value={1}>标准</option><option value={1.15}>大</option></select></label>
           </div></details>}
         </div>
-        {!active.length?<div className="v3-real-panel"><h2>{filterApplied?"没有符合条件的记录":"尚无演出档案"}</h2>
-          <p>{filterApplied?"当前筛选下没有演出。":"添加演出后，即可在所有收藏、浏览与分析视图中查看。"}</p>{filterApplied?<button type="button" onClick={clearArchiveFilters}>显示全部档案</button>:canEdit&&<button type="button" onClick={()=>startEdit(null)}>添加演出</button>}</div>:
+        {!active.length?<div className="v3-real-panel v3-archive-empty"><h2>{filterApplied?"没有符合条件的记录":"尚无演出档案"}</h2>
+          <p>{filterApplied?"当前筛选下没有演出。":canEdit?"用顶部的新增演出或批量导入，开始整理观演记录。":"已保存的演出会显示在这里。"}</p>
+          {filterApplied&&<button type="button" onClick={clearArchiveFilters}>显示全部档案</button>}</div>:
         collectionModes.includes(mode as CollectionMode)?
           <V3ArchiveCollections key={actualScope} toolbarHost={collectionToolbar} mode={mode as CollectionMode} records={active} themeEvidence={records} walletLayout={sharedSettings.workspacePreferences?.wallet} onWalletLayout={layout=>savePreferences({wallet:layout})}
             onConfirmTheme={canEdit?confirmTourTheme:undefined}
@@ -1424,16 +1415,19 @@ export function V3RealWorkspace() {
       </>}
       {page==="统计" && <RealStatistics data={pageModel} facets={facets} selection={insightSelection.stats} onChange={s=>changeInsightSelection("stats",s)}/>}
       {page==="数据" && <div className="v3-settings-room" aria-label="数据与设置">
-        <header className="settings-room-title"><h1>数据与设置</h1><button type="button" onClick={()=>setPage("档案")}>返回档案</button></header>
+        <header className="settings-room-title"><h1 ref={settingsHeading} tabIndex={-1}>数据与设置</h1><button type="button" onClick={()=>setPage("档案")}>返回档案</button></header>
 
         <section className="settings-chapter" aria-labelledby="settings-data-title">
           <h2 id="settings-data-title">档案管理</h2>
           <div className="settings-ledger">
             {canEdit && <section className="settings-entry" aria-label="完整备份恢复">
-              <div className="settings-row"><div><h3>导入完整备份</h3><p>校验原图后补入缺少的演出，保留已有记录。</p></div>
-                <label className="settings-file-action"><Upload size={15} aria-hidden="true"/><span>{restoreBusy?"正在校验…":"选择备份"}</span>
+              <h3>完整档案备份</h3><p>备份包含原图。导入时补齐缺少的演出，保留已有记录。</p>
+              <div className="settings-actions">
+                <label className="settings-file-action"><Upload size={15} aria-hidden="true"/><span>{restoreBusy?"正在校验…":"导入完整备份"}</span>
                   <input type="file" accept=".json,application/json" aria-label="选择原图完整备份" disabled={restoreBusy} onChange={event=>void inspectRestore(event.currentTarget.files?.[0])}/>
                 </label>
+                <button type="button" onClick={()=>void exportVerifiedLocalBackup()} disabled={exportBusy||restoreBusy||snapshot.busy||syncBusy}>
+                  {exportBusy?"正在导出…":"导出完整备份"}</button>
               </div>
               {restorePreview&&restorePreview.scope===actualScope&&<div className="settings-form settings-restore-review" aria-live="polite">
                 <strong>{restorePreview.name}</strong><span>{restorePreview.records} 条演出 · {restorePreview.assets} 份原图</span>
@@ -1473,13 +1467,14 @@ export function V3RealWorkspace() {
           <div className="settings-ledger">
             {profileUnsynced&&<section className="settings-entry settings-wide settings-row"><p>账号设置已保存在本机，尚未上传。</p><button type="button" disabled={profilePending} onClick={()=>void saveSharedSettings(readSettings()).catch(error=>setNotice(error.message))}>重试设置同步</button></section>}
             {profilePending?<p role="status">正在同步账号设置…</p>:<AccountSettingsCard key={actualScope} settings={sharedSettings} deviceOnly={access.mode==="device"} onSave={saveSharedSettings} onExit={access.signOutAndReturn}/>}
+            {canEditAccount&&<section className="settings-entry"><div className="settings-row"><div><h3>联网自动同步</h3><p>{autoSyncEnabled?"已开启":"已关闭"}</p></div><button type="button" disabled={profilePending} onClick={toggleAutoSync}>{autoSyncEnabled?"关闭联网自动同步":"开启联网自动同步"}</button></div></section>}
           </div>
         </section>
 
         <section className="settings-chapter" aria-labelledby="settings-tools-title"><h2 id="settings-tools-title">跨端工具</h2><div className="settings-ledger">
-          <section className="settings-entry"><h3>手机提醒</h3><div className="settings-actions"><button type="button" disabled={!canEdit||snapshot.busy||syncBusy} onClick={()=>void exportAndroidConcertReminders()}>导出安卓演出／座位提醒 JSON</button></div></section>
+          <section className="settings-entry"><h3>安卓演出提醒</h3><p>导出场次与座位提醒，供安卓端导入。</p><div className="settings-actions"><button type="button" disabled={!canEdit||snapshot.busy||syncBusy} onClick={()=>void exportAndroidConcertReminders()}>导出安卓提醒</button></div></section>
           <section className="settings-entry"><h3>关联应用</h3><div className="settings-links"><a href="https://qiledger.pages.dev/" target="_blank" rel="noopener noreferrer">Qi-Ledger <ExternalLink size={13}/></a><a href="https://qihub.pages.dev/" target="_blank" rel="noopener noreferrer">QiHub 工作台 <ExternalLink size={13}/></a></div></section>
-          {canEditAccount&&<section className="settings-entry"><div className="settings-row"><div><h3>联网自动同步</h3><p>{autoSyncEnabled?"已开启":"已关闭"}</p></div><button type="button" disabled={profilePending} onClick={toggleAutoSync}>{autoSyncEnabled?"关闭联网自动同步":"开启联网自动同步"}</button></div></section>}
+
           {canEditAccount&&<details className="settings-entry settings-disclosure"><summary><strong>历史导入备注</strong><span>管理</span></summary>
             <ImportInstructionCleanup key={actualScope}
                 disabled={syncBusy||snapshot.busy}

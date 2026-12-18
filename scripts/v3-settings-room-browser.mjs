@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {chromium} from "playwright";
-import {mkdir} from "node:fs/promises";
+import {mkdir,readFile} from "node:fs/promises";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 
@@ -30,9 +30,64 @@ try{
     const page=await context.newPage();page.setDefaultTimeout(7500);
     const errors=[];page.on("pageerror",e=>errors.push(e.message));
     await page.goto(target.href);
-    await page.locator('summary[aria-label="更多工具"]').click();
-    await page.getByRole("button",{name:/数据与设置|数据与备份/}).click();
+    const top=page.locator(".v3-real-topbar");
+    const refresh=top.getByRole("button",{name:"刷新档案",exact:true});
+    await refresh.waitFor({state:"visible"});
+    assert.equal(await top.getByText("账号档案",{exact:true}).count(),0);
+    assert.equal(await page.getByRole("button",{name:"添加演出",exact:true}).count(),0);
+    if(mode==="device"){
+      await page.evaluate(async()=>{
+        const db=await new Promise((resolve,reject)=>{const req=indexedDB.open("echo-archive-v2:device-local",1);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
+        await new Promise((resolve,reject)=>{
+          const tx=db.transaction("records","readwrite");
+          tx.objectStore("records").put({schemaVersion:2,id:"settings-export-fixture",title:"刷新验证合成演出",city:"北京",venue:"测试场馆",
+            date:"2028-05-10",time:"19:30",status:"planned",recordState:"normal",category:"concert",artists:["测试艺人"],lineup:[],companions:[],tags:[],setlist:[],
+            media:[],sourceChannel:"",favorite:false,colors:["#6671ab","#d2e2f2"],createdAt:"2026-11-15T00:00:00.000Z",updatedAt:"2026-11-15T00:00:00.000Z"});
+          tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
+        });
+        db.close();
+      });
+      assert.equal(await page.getByText("刷新验证合成演出",{exact:true}).count(),0);
+      await refresh.click();
+      await page.getByText("刷新验证合成演出",{exact:true}).waitFor();
+    }else{
+      const inbox=top.locator(".v3-inbox-trigger");await inbox.waitFor({state:"visible"});
+      await inbox.click();await page.getByRole("dialog",{name:"档案同步"}).waitFor();
+      await page.getByRole("button",{name:"关闭同步明细"}).click();
+    }
+    const more=top.getByLabel("更多工具");await more.click();
+    const menu=top.locator(".v3-real-more-menu");await menu.waitFor();
+    assert.equal(await menu.getByRole("link").count(),0);
+    assert.equal(await menu.getByRole("button",{name:/刷新|同步|导出|地图设置/}).count(),0);
+    assert.equal(await menu.getByRole("button").count(),width===390?3:1);
+    const box=await menu.boundingBox();assert.ok(box.x>=0&&box.x+box.width<=width+1);
+    await page.screenshot({path:join(out,mode+"-"+width+"-menu.png")});
+    await menu.getByRole("button",{name:"数据与设置",exact:true}).focus();
+    await page.keyboard.press("Escape");
+    await menu.waitFor({state:"hidden"});
+    assert.ok(await more.evaluate(el=>document.activeElement===el));
+    await more.click();
+    await menu.getByRole("button",{name:"数据与设置",exact:true}).click();
     const settings=page.locator(".v3-settings-room");await settings.waitFor();
+    await page.waitForFunction(()=>document.activeElement?.matches(".settings-room-title h1"));
+    const backup=settings.getByRole("button",{name:"导出完整备份",exact:true});
+    const reminder=settings.getByRole("button",{name:"导出安卓提醒",exact:true});
+    const map=settings.getByRole("button",{name:"地图设置",exact:true});
+    for(const control of [backup,reminder,map,settings.getByRole("link",{name:"Qi-Ledger"}),settings.getByRole("link",{name:"QiHub 工作台"})])assert.equal(await control.count(),1);
+    await map.click();await page.getByRole("dialog",{name:"地图设置"}).waitFor();
+    await page.getByRole("button",{name:"关闭地图设置"}).click();
+    if(mode==="device"){
+      for(const [control,prefix] of [[backup,"live-memory-local-"],[reminder,"live-memory-concert-reminders-"]]){
+        const response=page.waitForEvent("download");
+        await control.click();const file=await response;
+        assert.ok(file.suggestedFilename().startsWith(prefix),file.suggestedFilename());
+        const json=JSON.parse(await readFile(await file.path(),"utf8"));
+        assert.equal(json.records[0].id,"settings-export-fixture");
+      }
+    }else{
+      const auto=settings.getByRole("button",{name:/^(开启|关闭)联网自动同步$/});
+      await auto.waitFor();assert.equal(await auto.count(),1);
+    }
     await settings.getByText("个人资料",{exact:true}).waitFor();
     assert.equal(await settings.getByLabel("昵称",{exact:true}).count(),0);
     assert.equal(await settings.getByLabel("项目 URL",{exact:true}).count(),0);
