@@ -4,6 +4,8 @@ import {mkdir} from "node:fs/promises";
 import path from "node:path";
 import {chromium} from "playwright";
 import {createServer} from "vite";
+// Test the production shell, including when no preconfigured server is running.
+process.env.VITE_V3_PRODUCTION="1";
 const server=process.env.ARCHIVE_TEST_ORIGIN?null:await createServer({configLoader:"runner",server:{host:"127.0.0.1",port:0}});
 if(server)await server.listen();
 const origin=process.env.ARCHIVE_TEST_ORIGIN||"http://127.0.0.1:"+server.httpServer.address().port;
