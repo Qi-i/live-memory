@@ -81,7 +81,7 @@ function guestSettings(value: Partial<AppSettings> = {}): AppSettings {
     ...defaultSettings,
     ...value,
     defaultView: value.defaultView || defaultSettings.defaultView,
-    posterColumns: Math.min(6, Math.max(2, Number(value.posterColumns || defaultSettings.posterColumns))),
+    posterColumns: Math.min(12, Math.max(2, Number(value.posterColumns || defaultSettings.posterColumns))),
     storageMode: "local",
     onboardingComplete: true,
     account: {
@@ -505,7 +505,7 @@ function normalizeSettings(value: Partial<AppSettings>): AppSettings {
   delete (supabase as typeof supabase & { email?: string }).email;
   const savedView = value.defaultView as string | undefined;
   const defaultView = savedView === "masonry" ? "poster" : value.defaultView || defaultSettings.defaultView;
-  const posterColumns = Math.min(6, Math.max(2, Number(value.posterColumns || defaultSettings.posterColumns)));
+  const posterColumns = Math.min(12, Math.max(2, Number(value.posterColumns || defaultSettings.posterColumns)));
   const storageMode = value.storageMode || (supabase.url && supabase.anonKey ? "supabase" : defaultSettings.storageMode);
   return {
     ...defaultSettings,

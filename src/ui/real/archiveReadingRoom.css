@@ -114,11 +114,20 @@
 
 /* Put collection settings on the action rail. Only the active peer views
    occupy space; panel options do not reserve a second row above the artwork. */
-#v3-real-archive-controls:has(.v3-collection-toolbar-slot:not(:empty)) {
+#v3-real-archive-controls:has(.v3-collection-toolbar-slot:not(:empty),.v3-archive-display-menu) {
   grid-template-columns:auto auto auto minmax(0,1fr) auto auto;
   grid-template-areas:"search filter modes other display results";
 }
 #v3-real-archive-controls .v3-collection-toolbar-slot {grid-area:display;justify-self:end;min-width:0}
+#v3-real-archive-controls > .v3-archive-display-menu {grid-area:display;justify-self:end;white-space:nowrap}
+#v3-real-archive-controls .v3-archive-display-menu > .v3-collection-display-panel {
+  width:min(320px,calc(100vw - 32px));white-space:normal;
+}
+#v3-real-archive-controls .v3-archive-display-menu .v3-poster-size-narrow {display:none}
+@media(max-width:680px){
+  #v3-real-archive-controls .v3-archive-display-menu .v3-poster-size-wide{display:none}
+  #v3-real-archive-controls .v3-archive-display-menu .v3-poster-size-narrow{display:flex}
+}
 #v3-real-archive-controls .v3-collection-toolbar-slot:empty {display:none}
 #v3-real-archive-controls .v3-wallet-layout-controls {display:flex;flex-wrap:nowrap;align-items:center;gap:8px;border:0;background:none;padding:0;margin:0}
 #v3-real-archive-controls .v3-collection-display-menu {position:relative;color:var(--paper-ink)}
@@ -142,13 +151,13 @@
 #v3-real-archive-controls .v3-collection-display-panel button {min-height:36px;padding:5px 1px;border:0;background:transparent;color:var(--paper-ink);font:inherit;font-size:13px;text-align:left}
 #v3-real-archive-controls .v3-collection-display-panel label+button {border-top:1px solid var(--paper-rule);padding-top:10px}
 @media(min-width:1320px){
-  #v3-real-archive-controls:has(.v3-collection-toolbar-slot:not(:empty)) {
+  #v3-real-archive-controls:has(.v3-collection-toolbar-slot:not(:empty),.v3-archive-display-menu) {
     grid-template-columns:auto auto minmax(0,1fr) auto auto;
     grid-template-areas:"search filter views display results";
   }
 }
 @media(max-width:680px){
-  #v3-real-archive-controls:has(.v3-collection-toolbar-slot:not(:empty)){
+  #v3-real-archive-controls:has(.v3-collection-toolbar-slot:not(:empty),.v3-archive-display-menu){
     grid-template-columns:auto auto minmax(0,1fr) auto;
     grid-template-areas:"search filter display results" "modes modes modes other";
   }

@@ -39,3 +39,10 @@ assert.equal(groupConcertThemes([other],[seed,other])[0].themes[0].key,"unknown"
 assert.equal(groupConcertThemes([short],[{...seed,deletedAt:"2026-01-01"},short])[0].themes[0].key,"unknown");
 assert.equal(groupConcertThemes([{...short,tags:["主题：未知"]}],[seed])[0].themes[0].key,"unknown");
 assert.equal(groupConcertThemes([record("conflict","周深","周深 9.29Hz 深深的")],[rows[0]])[0].themes[0].key,"unknown");
+const bill=record("bill","甲","潮流天后演唱会 · 乌鲁木齐站",{artists:["甲","乙","丙","丁"]});
+const shared=groupConcertThemes([bill,bill,record("solo","甲","甲《个人主题》巡演"),record("untitled","甲","北京场",{artists:["甲","乙"]})]);
+assert.equal(shared.flatMap(g=>g.records).filter(r=>r.id==="bill").length,1);
+assert.equal(shared.find(g=>g.shared).themes.find(t=>t.records[0].id==="bill").name,"潮流天后");
+assert.ok(shared.find(g=>g.shared).themes.some(t=>t.key==="unknown:untitled"));
+assert.equal(shared.find(g=>g.artist==="甲").records.length,1);
+assert.equal(groupConcertThemes([{...bill,title:"无主题",tags:["主题：夏夜"]}])[0].themes[0].name,"夏夜");

@@ -95,7 +95,7 @@ function Showcase({records,onOpen,onOpenMenu,onEdit,onShare}:Omit<Props,"mode">)
 }
 const walletRatios=["2/3","3/4","4/5","1/1","3/2"] as const;
 type WalletRatio=typeof walletRatios[number];
-const walletColumns=["auto","2","3","4","5","6"] as const;
+const walletColumns=["auto","2","3","4","5","6","7","8","9","10","11","12"] as const;
 type WalletColumns=typeof walletColumns[number];
 const walletLayoutKey="live-memory-v3-wallet-layout";
 function readWalletLayout():{ratio:WalletRatio;columns:WalletColumns}{
@@ -131,7 +131,7 @@ function Wallet({records,onOpen,onOpenMenu,onEdit,onShare,presentation=false,wal
   };
   const columns=layout.columns==="auto"?0:Number(layout.columns);
   const style={"--v3-wallet-cover-ratio":layout.ratio,
-    "--v3-wallet-track-min":columns?`max(168px, calc((100% - ${(columns-1)*16}px) / ${columns}))`:"228px"} as CSSProperties;
+    "--v3-wallet-track-min":columns?`max(144px, calc((100% - ${(columns-1)*16}px) / ${columns}))`:"228px"} as CSSProperties;
   return <section className="v3-collection v3-wallet-deck" aria-label="票夹视图">
     {!presentation&&toolbarHost&&createPortal(<div className="v3-wallet-layout-controls" aria-label="票夹布局">
       <div className="v3-wallet-view-switch" role="group" aria-label="票夹样式">
@@ -364,20 +364,22 @@ function Itinerary({records,onOpen}:Pick<Props,"records"|"onOpen">){
   </section>;
 }
 function TourThemes({records,onOpen,onEdit,onShareGroup,themeEvidence,onConfirmTheme}:Omit<Props,"mode"|"onShare"|"onOpenMenu">){
-  const groups=useMemo(()=>groupConcertThemes(records,themeEvidence||records),[records,themeEvidence]);
   const [artist,setArtist]=useState("");
+  const concertArtists=useMemo(()=>[...new Set(records.filter(r=>r.category==="concert"&&!r.deletedAt).flatMap(r=>r.artists.map(a=>a.trim()).filter(Boolean)))].sort((a,b)=>a.localeCompare(b,"zh")),[records]);
+  const selectedArtist=concertArtists.includes(artist)?artist:"";
+  const groups=useMemo(()=>groupConcertThemes(selectedArtist?records.filter(r=>r.artists.some(a=>a.trim()===selectedArtist)):records,themeEvidence||records),[records,themeEvidence,selectedArtist]);
   const [pendingOnly,setPendingOnly]=useState(false);
   const [correction,setCorrection]=useState<{key:string;name:string;rows:EventRecord[];artist:string}|null>(null);
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState("");
-  const selected=groups.find(g=>g.artist===artist);
-  const shown=(selected?[selected]:groups).filter(group=>!pendingOnly||group.themes.some(t=>t.key==="unknown"));
+  const pending=(key:string)=>key==="unknown"||key.startsWith("unknown:");
+  const shown=groups.filter(group=>!pendingOnly||group.themes.some(t=>pending(t.key)));
   return <section className="v3-collection v3-tour-collection" aria-label="巡演主题视图">
     <div className="v3-tour-topbar">
       <div className="v3-tour-filters">
-        <label className="v3-collection-local-filter">艺人<select aria-label="巡演艺人" value={selected?.artist||""} onChange={e=>setArtist(e.target.value)}><option value="">全部艺人</option>{groups.map(g=><option key={g.artist}>{g.artist}</option>)}</select></label>
+        <label className="v3-collection-local-filter">艺人<select aria-label="巡演艺人" value={selectedArtist} onChange={e=>setArtist(e.target.value)}><option value="">全部艺人</option>{concertArtists.map(name=><option key={name}>{name}</option>)}</select></label>
         <button className="v3-tour-button" type="button" aria-pressed={pendingOnly} onClick={()=>setPendingOnly(value=>!value)}>待确认</button>
-        <span className="v3-tour-result">{shown.length} 位艺人</span>
+        <span className="v3-tour-result">{new Set(shown.flatMap(g=>g.themes.filter(t=>!pendingOnly||pending(t.key)).flatMap(t=>t.records.map(r=>r.id)))).size} 场演出</span>
       </div>
     </div>
     {error&&<p role="alert">{error}</p>}
@@ -385,14 +387,14 @@ function TourThemes({records,onOpen,onEdit,onShareGroup,themeEvidence,onConfirmT
     <div className="v3-tour-catalog">{shown.map(group=><section className={`v3-tour-artist${!pendingOnly&&(group.records.length>3||group.themes.length>1)?" has-extended":""}`} key={group.artist}>
       <div className="v3-tour-artist-heading"><h3>{group.artist}</h3><small>{group.records.length} 场</small>
         {onShareGroup&&group.themes.length>1&&<button className="v3-tour-button" type="button" onClick={()=>onShareGroup(group.records,group.artist+" · 我的现场")}>分享全部</button>}</div>
-      <div className="v3-tour-grid">{group.themes.filter(t=>!pendingOnly||t.key==="unknown").map(theme=>{
+      <div className="v3-tour-grid">{group.themes.filter(t=>!pendingOnly||pending(t.key)).map(theme=>{
         const lead=theme.records.find(record=>Boolean(primaryMedia(record,["poster"])))||theme.records[0];
         const multiple=theme.records.length>1;
         const cities=[...new Set(theme.records.map(record=>record.city).filter(Boolean))];
         const shortPlace=[lead.city,lead.venue].filter(Boolean).join(" · ");
         const correctionKey=JSON.stringify([group.artist,theme.key]);
         const editingTheme=correction?.key===correctionKey;
-        const canConfirm=Boolean(onConfirmTheme&&theme.key!=="unknown"&&theme.records.every(r=>r.artists.length===1));
+        const canConfirm=Boolean(onConfirmTheme&&!group.shared&&!pending(theme.key)&&theme.records.every(r=>r.artists.length===1));
         const chooseCorrection=()=>{
           setError("");
           setCorrection({key:correctionKey,name:theme.name,rows:theme.records,artist:group.artist});
@@ -404,7 +406,8 @@ function TourThemes({records,onOpen,onEdit,onShareGroup,themeEvidence,onConfirmT
             {multiple?<p>{theme.records.length} 场{cities.length>0&&" · "+cities.length+" 座城市"}</p>:
               <button className="v3-tour-show v3-tour-single" type="button" data-v3-record-id={lead.id} aria-label={"查看场次 "+lead.title} onClick={()=>onOpen(lead.id)}><span>{shortPlace||"地点待补"}</span><time dateTime={lead.date}>{lead.date||"日期待补"}</time></button>}
             <div className="v3-tour-actions">
-              {theme.key==="unknown"&&<small className="v3-tour-pending">待确认</small>}
+              {pending(theme.key)&&<small className="v3-tour-pending">待确认</small>}
+              {group.shared&&<small>{[...new Set(theme.records.flatMap(r=>r.artists))].join(" · ")}</small>}
               {onShareGroup&&<button className="v3-tour-button" type="button" onClick={()=>onShareGroup(theme.records,group.artist+" · "+theme.name)}>分享主题</button>}
               {onEdit&&!multiple&&<button className="v3-tour-button" type="button" onClick={()=>onEdit(lead)}>编辑</button>}
               {!multiple&&canConfirm&&!editingTheme&&<button className="v3-tour-button" type="button" disabled={saving} onClick={chooseCorrection}>更改主题</button>}

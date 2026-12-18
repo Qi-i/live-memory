@@ -2,7 +2,7 @@ import type {EventRecord} from "../../domain";
 
 export type ConcertTheme={name:string;source:"manual"|"alias"|"title"|"learned"|"unknown"};
 export type ThemeGroup={key:string;name:string;records:EventRecord[];sources:Set<ConcertTheme["source"]>};
-export type ArtistCollection={artist:string;records:EventRecord[];themes:ThemeGroup[]};
+export type ArtistCollection={artist:string;records:EventRecord[];themes:ThemeGroup[];shared?:boolean};
 // These seed aliases come from the requested examples. They are artist-scoped,
 // not a universal list of tour names. More names can be learned from explicit
 // titles or corrected through the existing synchronized tags.
@@ -59,10 +59,25 @@ export function confirmedThemeDraft(record:EventRecord,artist:string,value:strin
     throw Error("请为同一位歌手的有效演唱会填写明确主题（2–48字）");
   return {...record,tags:[...record.tags.filter(t=>!/^主题\s*[:：]/u.test(clean(t))),"主题："+name],updatedAt:new Date().toISOString()};
 }
+const sharedMarker=/拼盘|群星|联合演唱会|潮流天后/u;
+const isShared=(r:EventRecord)=>new Set(r.artists.map(a=>themeKey(a)).filter(Boolean)).size>1||[r.title,...r.tags].some(s=>sharedMarker.test(s));
+function sharedConcertTheme(r:EventRecord):ConcertTheme{
+  const usableName=(name:string)=>usable(name,r,"")&&!/^(?:联合|拼盘|群星)$/u.test(name)&&!r.artists.some(a=>themeKey(a)===themeKey(name));
+  const title=clean(r.title), manual=[...new Map(r.tags.map(t=>clean(t).match(themeTag)?.[1]).filter((t):t is string=>!!t).map(t=>[themeKey(t),clean(t)])).values()];
+  if(manual.length)return manual.length===1&&usableName(manual[0])?{name:manual[0],source:"manual"}:{name:"主题待确认",source:"unknown"};
+  const quotes=[...new Map([...title.matchAll(/[《「『“"]([^》」』”"]{2,48})[》」』”"]/gu)].map(m=>clean(m[1])).filter(usableName).map(n=>[themeKey(n),n])).values()];
+  if(quotes.length===1)return {name:quotes[0],source:"title"};
+  if(quotes.length===0&&title.includes("潮流天后"))return {name:"潮流天后",source:"title"};
+  if(quotes.length===0&&usableName(title)&&![r.city,r.venue,...r.artists].some(a=>a&&title.includes(a))){
+    const simple=title.match(/^(.{2,36}?)\s*(?:群星演唱会|联合演唱会|拼盘演唱会|演唱会)$/u)?.[1];
+    if(simple&&usableName(simple)&&!sharedMarker.test(simple))return {name:simple,source:"title"};
+  }
+  return {name:"主题待确认",source:"unknown"};
+}
 export function groupConcertThemes(records:readonly EventRecord[],evidence:readonly EventRecord[]=records):ArtistCollection[]{
   const known=new Map<string,Map<string,string>>();
   for(const r of evidence){
-    if(r.deletedAt||r.category!=="concert")continue;
+    if(r.deletedAt||r.category!=="concert"||isShared(r))continue;
     for(const artist of new Set(r.artists.map(s=>s.trim()).filter(Boolean))){
       const theme=identifyConcertTheme(r,artist);
       if(theme.source==="unknown")continue;
@@ -75,6 +90,17 @@ export function groupConcertThemes(records:readonly EventRecord[],evidence:reado
   const groups=new Map<string,ArtistCollection>();
   for(const r of records){
     if(r.deletedAt||r.category!=="concert")continue;
+    if(isShared(r)){
+      const group=groups.get("shared:")||{artist:"联合与拼盘演唱会",records:[],themes:[],shared:true};
+      if(group.records.some(row=>row.id===r.id))continue;
+      group.records.push(r);
+      const theme=sharedConcertTheme(r);
+      const key=theme.source==="unknown"?"unknown:"+r.id:themeKey(theme.name);
+      let existing=group.themes.find(t=>t.key===key);
+      if(!existing){existing={key,name:theme.name,records:[],sources:new Set()};group.themes.push(existing)}
+      existing.records.push(r);existing.sources.add(theme.source);groups.set("shared:",group);
+      continue;
+    }
     for(const artist of new Set(r.artists.map(s=>s.trim()).filter(Boolean))){
       const group=groups.get(artist)||{artist,records:[],themes:[]};
       if(group.records.some(row=>row.id===r.id))continue;

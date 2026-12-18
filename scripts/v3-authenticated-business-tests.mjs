@@ -84,7 +84,7 @@ assert.match(archive,/export function VenueView/);
 assert.match(archive,/mode === "city" \? cityCenter\(/,
   "Only city-level markers may use the existing approximate city-center fallback");
 assert.match(archive,/className="venue-selected-records"/);
-assert.match(component,/<V3FeaturedHero posters=\{posters\}/);
+assert.doesNotMatch(component,/<V3FeaturedHero|精选现场/);
 assert.match(component,/knownLocalWriter\(localStorage,scope,accountEndpoint\)/,
   "A previously verified owner can edit local records when WAN is unavailable");
 assert.match(component,/canSaveLocalAccountDraft\(scope,currentStorageScope\(\),access\.user\?\.id/,

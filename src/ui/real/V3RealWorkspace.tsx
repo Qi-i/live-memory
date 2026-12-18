@@ -38,8 +38,6 @@ import { ImportInstructionCleanup } from "../system/ImportInstructionCleanup";
 import { AccountSettingsCard } from "./AccountSettingsCard";
 import { ActionToolbar, WorkspaceShell } from "../system/WorkspaceShell";
 import { useDialogBehavior } from "../useDialogBehavior";
-import { curateFeaturedRecords } from "./curateFeaturedRecords";
-import { V3FeaturedHero } from "./V3FeaturedHero";
 import { AdaptivePoster } from "./AdaptivePoster";
 import { dominantPosterRatio } from "./posterFraming";
 import {V3ArchiveCollections,collectionModes,type CollectionMode} from "./V3ArchiveCollections";
@@ -311,7 +309,6 @@ export function V3RealWorkspace() {
   const [mode,setMode]=useState<Mode>(savedArchiveMode);
   const [display,setDisplay]=useState(readArchiveDisplay);
   const updateDisplay=(patch:Partial<ArchiveDisplay>)=>setDisplay(current=>{const next={...current,...patch};try{localStorage.setItem(displayKey,JSON.stringify(next));}catch{}return next;});
-  const [featuredOpen,setFeaturedOpen]=useState(false);
   useEffect(()=>{
     try{window.localStorage.setItem(viewPreferenceKey,mode);window.localStorage.setItem(sharedViewMarkerKey,sharedSettings.defaultView);}catch{ /* private browsing */ }
   },[mode,sharedSettings.defaultView]);
@@ -373,7 +370,6 @@ export function V3RealWorkspace() {
   const [transferApproval,setTransferApproval]=useState<{
     scope:string;push:number;pull:number;
   }|null>(null);
-  const [posters,setPosters]=useState<Array<{id:string;title:string;city:string;src?:string}>>([]);
   const [posterRatios,setPosterRatios]=useState<Record<string,number>>({});
   const actualScope=currentStorageScope();
   const cardFieldsKey=actualScope ? `live-memory-v3-card-fields:${actualScope}` : "";
@@ -574,7 +570,6 @@ export function V3RealWorkspace() {
     setImportOpen(false);
     setSharing(false);
     setShareGroup(null);
-    setPosters([]);
     setSnapshot({scope,records:[],error:"",busy:true});
     if (!validScope) {
       setSnapshot({scope,records:[],error:"当前尚无匹配的私有档案身份。",busy:false});
@@ -663,23 +658,6 @@ export function V3RealWorkspace() {
     sortMode!=="date"||sortDirection!=="desc"?{key:"sort",label:sortLabels[sortMode]+(sortDirection==="asc"?"升序":"降序"),clear:()=>{setSortMode("date");setSortDirection("desc");}}:null,
   ];
   const visibleModel=useMemo(()=>describeRealArchive(records),[records]);
-  const firstPosters=useMemo(()=>curateFeaturedRecords(
-    describeRealArchive(records).records, record=>Boolean(primaryMedia(record)),5,
-  ),[records]);
-  useEffect(()=>{
-    if(!featuredOpen)return;
-    let alive=true;
-    const scope=currentStorageScope();
-    setPosters(firstPosters.map(record=>({id:record.id,title:record.title,city:record.city})));
-    void Promise.all(firstPosters.map(async record=>{
-      const asset=primaryMedia(record) as MediaAsset;
-      const src=await resolveMediaSource(asset,true).catch(()=>"");
-      return {id:record.id,title:record.title,city:record.city,src};
-    })).then(rows=>{
-      if(alive && currentStorageScope()===scope)setPosters(rows);
-    });
-    return ()=>{alive=false;};
-  },[firstPosters,featuredOpen]);
   const selected=records.find(row=>row.id===selectedId);
   const canEditLocal=validScope && access.mode==="device" && actualScope==="device-local";
   const canEditAccount=validScope && access.mode==="account" &&
@@ -1315,16 +1293,10 @@ export function V3RealWorkspace() {
         {activeArchiveTags.some(Boolean)&&<div className="v3-active-archive-filters" role="group" aria-label="已选筛选与排序">
           {activeArchiveTags.map(tag=>tag&&<button key={tag.key} type="button" aria-label={"清除 "+tag.label} onClick={tag.clear}>{tag.label}<span aria-hidden="true">×</span></button>)}
         </div>}
-        <div className="v3-real-refine-bar v3-archive-display-bar" aria-label="档案显示设置">
-          {mode==="海报"&&firstPosters.length>0&&<button type="button"
-            aria-expanded={featuredOpen} className={featuredOpen?"is-active":""}
-            onClick={()=>setFeaturedOpen(value=>!value)}>精选现场 {featuredOpen?"收起":"展开"}</button>}
-          {filterApplied&&<button type="button" className="v3-real-refine-clear"
-            onClick={clearArchiveFilters}>清除筛选</button>}
+          {(mode==="海报"||mode==="列表")&&<details className="v3-display-options v3-collection-display-menu v3-archive-display-menu"><summary>布局{mode==="海报"&&<span className="v3-poster-size-wide"> · {sharedSettings.posterColumns} 列</span>}</summary><div className="v3-display-options-body v3-collection-display-panel">
           {mode==="海报"&&<><label className="v3-poster-size v3-poster-size-wide">每行<select aria-label="海报每行数量" disabled={profilePending} value={sharedSettings.posterColumns} onChange={e=>void saveSharedSettings({...readSettings(),posterColumns:Number(e.target.value)}).catch(error=>setNotice(error.message))}>
-            {[2,3,4,5,6].map(count=><option key={count} value={count}>{count} 张</option>)}
+            {Array.from({length:11},(_,i)=>i+2).map(count=><option key={count} value={count}>{count} 张</option>)}
           </select></label><label className="v3-poster-size v3-poster-size-narrow">每行<select aria-label="窄屏每行海报数量" value={display.mobileColumns} onChange={e=>updateDisplay({mobileColumns:Number(e.target.value) as ArchiveDisplay["mobileColumns"]})}>{([1,2,3,4] as const).map(n=><option key={n} value={n}>{n} 张</option>)}</select></label></>}
-          {(mode==="海报"||mode==="列表")&&<details className="v3-display-options"><summary>布局</summary><div className="v3-display-options-body">
             <label><input type="checkbox" checked={mode==="列表"?display.listTint:display.tint} onChange={e=>updateDisplay(mode==="列表"?{listTint:e.target.checked}:{tint:e.target.checked})}/>海报配色</label>
             <fieldset className="v3-card-fields">
               <legend>卡片信息</legend>
@@ -1338,9 +1310,6 @@ export function V3RealWorkspace() {
             <label>字号<select value={mode==="列表"?display.listCaptionSize:display.captionSize} onChange={e=>updateDisplay(mode==="列表"?{listCaptionSize:Number(e.target.value)}:{captionSize:Number(e.target.value)})}><option value={.85}>小</option><option value={1}>标准</option><option value={1.15}>大</option></select></label>
           </div></details>}
         </div>
-        </div>
-        {mode==="海报"&&featuredOpen&&!filterApplied&&<V3FeaturedHero posters={posters} frameRatio={frameRatio}
-          onNaturalRatio={measurePoster} onBrowse={()=>setFeaturedOpen(false)}/>}
         {!active.length?<div className="v3-real-panel"><h2>{filterApplied?"没有符合条件的记录":"尚无演出档案"}</h2>
           <p>{filterApplied?"当前筛选下没有演出。":"添加演出后，即可在所有收藏、浏览与分析视图中查看。"}</p>{filterApplied?<button type="button" onClick={clearArchiveFilters}>显示全部档案</button>:canEdit&&<button type="button" onClick={()=>startEdit(null)}>添加演出</button>}</div>:
         collectionModes.includes(mode as CollectionMode)?

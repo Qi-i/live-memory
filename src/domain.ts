@@ -143,7 +143,7 @@ export interface AppSettings {
 export interface WorkspacePreferences {
   appearance?: "system" | "light" | "dark";
   autoSync?: boolean;
-  wallet?: {ratio: "2/3" | "3/4" | "4/5" | "1/1" | "3/2"; columns: "auto" | "2" | "3" | "4" | "5" | "6"};
+  wallet?: {ratio: "2/3" | "3/4" | "4/5" | "1/1" | "3/2"; columns: "auto" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "10" | "11" | "12"};
 }
 
 export function normalizeWorkspacePreferences(value: unknown): WorkspacePreferences {
@@ -152,7 +152,7 @@ export function normalizeWorkspacePreferences(value: unknown): WorkspacePreferen
   return {
     ...(["system","light","dark"].includes(input.appearance||"")?{appearance:input.appearance}:{}),
     ...(typeof input.autoSync==="boolean"?{autoSync:input.autoSync}:{}),
-    ...(wallet&&["2/3","3/4","4/5","1/1","3/2"].includes(wallet.ratio)&&["auto","2","3","4","5","6"].includes(wallet.columns)?{wallet:{ratio:wallet.ratio,columns:wallet.columns}}:{}),
+    ...(wallet&&["2/3","3/4","4/5","1/1","3/2"].includes(wallet.ratio)&&["auto","2","3","4","5","6","7","8","9","10","11","12"].includes(wallet.columns)?{wallet:{ratio:wallet.ratio,columns:wallet.columns}}:{}),
   };
 }
 

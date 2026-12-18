@@ -18,9 +18,8 @@ assert.match(workspace,/<V3ArchiveCollections\b[^>]*\bmode=/);
 assert.doesNotMatch(workspace,/<ArchivePage records=/);
 assert.match(workspace,/canEditLegacyAccount/);
 assert.match(workspace,/await requireAuthorizedWriter\(editing.scope\)/);
+assert.doesNotMatch(workspace,/<V3FeaturedHero|精选现场/);
 for(const pattern of [
-  /<V3FeaturedHero posters=\{posters\}/,
-  /curateFeaturedRecords\(/,
   /<PosterCard key=\{record.id\}/,
   /mode==="时间线"/,
   /mode==="海报"/,

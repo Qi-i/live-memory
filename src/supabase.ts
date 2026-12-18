@@ -1454,7 +1454,7 @@ export function settingsFromProfileBinding(settings: AppSettings, profile: UserP
   return {
     ...settings,
     defaultView: preferences.defaultView || settings.defaultView,
-    posterColumns: Math.min(6, Math.max(2, Number(preferences.posterColumns || settings.posterColumns || 4))),
+    posterColumns: Math.min(12, Math.max(2, Number(preferences.posterColumns || settings.posterColumns || 4))),
     workspacePreferences: {...settings.workspacePreferences,...preferences.workspacePreferences},
     storageMode: preferences.storageMode || (hasLinkedSupabase ? "supabase" : settings.storageMode),
     account: {
@@ -1490,7 +1490,7 @@ function profilePreferencesFromSettings(settings: AppSettings): AccountProfilePr
   return {
     schemaVersion: 1,
     defaultView: settings.defaultView,
-    posterColumns: Math.min(6, Math.max(2, Number(settings.posterColumns || 4))),
+    posterColumns: Math.min(12, Math.max(2, Number(settings.posterColumns || 4))),
     workspacePreferences: normalizeWorkspacePreferences(settings.workspacePreferences),
     storageMode: settings.storageMode,
     accountBackup: {
@@ -1520,7 +1520,7 @@ function normalizeProfilePreferences(value: unknown): AccountProfilePreferences 
   return {
     schemaVersion: 1,
     ...(defaultView ? { defaultView } : {}),
-    ...(Number.isFinite(posterColumns) ? { posterColumns: Math.min(6, Math.max(2, posterColumns)) } : {}),
+    ...(Number.isFinite(posterColumns) ? { posterColumns: Math.min(12, Math.max(2, posterColumns)) } : {}),
     workspacePreferences: normalizeWorkspacePreferences(raw.workspacePreferences),
     ...(storageMode ? { storageMode } : {}),
     accountBackup: {

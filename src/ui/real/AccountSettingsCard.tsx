@@ -59,7 +59,7 @@ export function AccountSettingsCard({settings,deviceOnly,onSave,onExit}:Props){
     <section className="v3-settings-card v3-common-settings">
       <div className="v3-settings-card-head"><strong>档案显示</strong></div>
       <div className="v3-common-fields"><label>默认视图<select value={draft.defaultView} onChange={e=>setDraft(v=>({...v,defaultView:e.target.value as AppSettings["defaultView"]}))}>{Object.entries(viewLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
-        <label>海报每行数量<select value={draft.posterColumns} onChange={e=>setDraft(v=>({...v,posterColumns:Number(e.target.value)}))}>{[2,3,4,5,6].map(n=><option key={n} value={n}>{n} 张</option>)}</select></label></div>
+        <label>海报每行数量<select value={draft.posterColumns} onChange={e=>setDraft(v=>({...v,posterColumns:Number(e.target.value)}))}>{Array.from({length:11},(_,i)=>i+2).map(n=><option key={n} value={n}>{n} 张</option>)}</select></label></div>
       <button type="button" disabled={busy} onClick={()=>void saveDisplay()}>保存显示设置</button>
     </section>
   </>;

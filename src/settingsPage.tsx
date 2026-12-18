@@ -255,7 +255,7 @@ export function SettingsPage({
           <section className="settings-module compact-settings-v2">
             <ModuleHeader eyebrow="显示" title="默认档案视图" description="进入档案页时采用的默认阅读方式。" />
             <label>默认视图<select value={draft.defaultView} onChange={(event) => setDraft({ ...draft, defaultView: event.target.value as ArchiveView })}>{(Object.keys(viewLabels) as ArchiveView[]).map((view) => <option key={view} value={view}>{viewLabels[view]}</option>)}</select></label>
-            <label>海报密度<select value={draft.posterColumns} onChange={(event) => setDraft({ ...draft, posterColumns: Number(event.target.value) })}>{[2, 3, 4, 5, 6].map((count) => <option key={count} value={count}>{count} 列</option>)}</select></label>
+            <label>海报密度<select value={draft.posterColumns} onChange={(event) => setDraft({ ...draft, posterColumns: Number(event.target.value) })}>{Array.from({length:11},(_,i)=>i+2).map((count) => <option key={count} value={count}>{count} 列</option>)}</select></label>
             <button className="button primary" type="button" onClick={() => void onSave(draft)}><Check />保存显示设置</button>
           </section>
 

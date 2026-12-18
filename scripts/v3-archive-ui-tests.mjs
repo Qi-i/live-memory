@@ -136,7 +136,8 @@ assert.match(workspace,/compareArchiveRecords\(a,b,sortMode,sortDirection\)/);
 for(const label of ["画报","票夹","票根","日历","城市/场馆","票价","汇总"]){
   assert.ok(collections.includes('"' + label + '"'),"Missing native collection view: "+label);
 }
-assert.match(workspace,/describeRealArchive\(records\)\.records, record=>Boolean\(primaryMedia\(record\)\),5/);
+assert.doesNotMatch(workspace,/<V3FeaturedHero|精选现场|v3-archive-display-bar/);
+assert.match(workspace,/v3-archive-display-menu/);
 assert.match(hero,/posters\.slice\(0,5\)/);
 assert.doesNotMatch(hero,/scrollBy|上一组海报|下一组海报/);
 assert.match(css,/\.v3-real-featured-gallery\s*\{[^}]*grid-template-columns:repeat\(5/);
