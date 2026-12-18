@@ -20,7 +20,10 @@ try{
       if(file!==root&&!file.startsWith(root+sep))return route.abort();
       try{await route.fulfill({body:await readFile(file),contentType:mime[extname(file)]||'application/octet-stream'});}catch{await route.fulfill({status:404,body:''});}
     });
-    await context.addInitScript(()=>localStorage.setItem('live-memory-device-only-v1','1'));
+    await context.addInitScript(()=>{
+      localStorage.setItem('live-memory-device-only-v1','1');
+      if(!localStorage.getItem('live-memory-v3-archive-view'))localStorage.setItem('live-memory-v3-archive-view','回忆');
+    });
     const page=await context.newPage();
     const errors=[];page.on('pageerror',error=>errors.push(error.message));
     await page.goto(origin+'/live-memory/?v3-real-workspace=1');
@@ -44,6 +47,8 @@ try{
       await new Promise((resolve,reject)=>{const tx=db.transaction('records','readwrite');for(let i=0;i<6;i++){const id=`display-${i}`;tx.objectStore('records').put({schemaVersion:2,id,title:i===0?'一个相对较长的演唱会测试标题':'演出 '+i,city:'北京',venue:'测试场馆',date:'2026-09-27',time:'19:30',status:'watched',recordState:'normal',category:'concert',artists:['测试艺人'],lineup:[],companions:[],tags:[],setlist:[],seat:'A区',price:380,media:[{id:'poster-'+i,recordId:id,kind:'poster',src:i===0?legacy:i===1?'':src,...(i===1?{storagePath:cachedPath}:{}),width:240,height:360,source:i===0?'damai':i===1?'supabase':'local',createdAt:date,updatedAt:date}],sourceChannel:'',favorite:false,colors:['#6554AE','#94A3B8'],createdAt:date,updatedAt:date});}tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});db.close();
     });
     await page.reload();await page.locator('.v3-real-poster-card').first().waitFor();
+    assert.equal(await page.evaluate(()=>localStorage.getItem('live-memory-v3-archive-view')),'海报');
+    assert.equal(await page.locator('.v3-view-library button, select option').filter({hasText:/^回忆$/}).count(),0);
     if(width===390||width===1440){
       for(const id of ['display-0','display-1']){
         const card=page.locator('.v3-real-poster-card[data-record-id="'+id+'"]');

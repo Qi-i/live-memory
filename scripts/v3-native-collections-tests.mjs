@@ -40,9 +40,12 @@ const share=await readFile(new URL("../src/shareStudio.tsx",import.meta.url),"ut
 const migration=await readFile(new URL("../src/ui/system/V3MigrationPanel.tsx",import.meta.url),"utf8");
 const viewCSS=await readFile(new URL("../src/ui/real/v3Collections.css",import.meta.url),"utf8");
 const shareCSS=await readFile(new URL("../src/ui/real/v3ShareStudio.css",import.meta.url),"utf8");
-for(const mode of ["画报","票夹","票根","日历","城市/场馆","票价","回忆","行程","巡演主题"]){
+for(const mode of ["画报","票夹","票根","日历","城市/场馆","票价","行程","巡演主题"]){
   assert.match(ui,new RegExp('mode==="'+mode.replace("/","\\/")+'"'));
 }
+assert.doesNotMatch(ui,/回忆视图|mode==="回忆"/);
+assert.doesNotMatch(workspace,/\["回忆",/);
+assert.match(workspace,/record\.note.*isHistoricalImportInstruction.*record\.setlist/,"Personal notes and setlists remain available inside archive details");
 assert.match(ui,/<Summary records=\{records\} onOpen=\{onOpen\}/,
   "The final collection mode must render the summary rather than disappearing");
 for(const keyword of [".map(", "onOpen(record.id)", "onShare", "onEdit"])assert.ok(ui.includes(keyword));

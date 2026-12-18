@@ -1,11 +1,12 @@
 import { CardCloudReviewAction, RecordSyncCheck, type RecordSyncAcceptance } from "./RecordSyncCheck";
 import type { MigrationReviewItem } from "../../core/application/reviewMigrationReadOnly";
 import type { SyncPhase } from "../../core/application/synchronizeRecords";
+import { isHistoricalImportInstruction } from "../../core/application/importInstructionNote";
 import { archiveFieldLabels, normalizeArchiveFields, concertCountdown, type ArchiveFields, type ArchiveField, type ArchiveCardFields, type ArchiveCardMode } from "./archiveCardFields";
 import { groupConcertThemes } from "../../core/application/concertThemes";
 import { describeSyncAudit, describeSyncRun, type SyncStatusMessage } from "../../core/application/auditSyncReadOnly";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Pencil, MapPin, CloudAlert, CloudDownload, Images, Sparkles, Ticket, Wallet, CalendarDays, List, Clock3, ChartBar, CircleDollarSign, BookOpen, CalendarCheck, MoreHorizontal, Eye, Share2, Copy, Trash2, Sun, Moon, Map as MapIcon, Upload, ShieldCheck, ExternalLink, Settings } from "lucide-react";
+import { Pencil, MapPin, CloudAlert, CloudDownload, Images, Sparkles, Ticket, Wallet, CalendarDays, List, Clock3, ChartBar, CircleDollarSign, CalendarCheck, MoreHorizontal, Eye, Share2, Copy, Trash2, Sun, Moon, Map as MapIcon, Upload, ShieldCheck, ExternalLink, Settings } from "lucide-react";
 import { BrandMark } from "../../brand";
 import { useAccess } from "../../access";
 import { useExperienceTheme, type AppearanceMode } from "../../experience";
@@ -56,7 +57,7 @@ type Page = "档案" | "统计" | "城市" | "数据";
 type Mode = "海报"|"时间线"|"列表"|CollectionMode;
 const navigation: Array<Exclude<Page,"数据">> = ["档案", "统计", "城市"];
 const archiveModes:Mode[]=["海报","时间线","列表"];
-const viewGroups=[{label:"收藏",items:[["海报",Images],["画报",Sparkles],["票夹",Wallet],["票根",Ticket],["回忆",BookOpen],["巡演主题",Ticket]]},{label:"浏览",items:[["时间线",Clock3],["日历",CalendarDays],["城市/场馆",MapPin],["行程",CalendarCheck],["列表",List]]},{label:"分析",items:[["票价",CircleDollarSign],["汇总",ChartBar]]}] as const;
+const viewGroups=[{label:"收藏",items:[["海报",Images],["画报",Sparkles],["票夹",Wallet],["票根",Ticket],["巡演主题",Ticket]]},{label:"浏览",items:[["时间线",Clock3],["日历",CalendarDays],["城市/场馆",MapPin],["行程",CalendarCheck],["列表",List]]},{label:"分析",items:[["票价",CircleDollarSign],["汇总",ChartBar]]}] as const;
 const viewPreferenceKey="live-memory-v3-archive-view";
 const sharedViewMarkerKey="live-memory-shared-default-view";
 const autoSyncPreferenceKey="live-memory-v3-auto-sync";
@@ -194,8 +195,8 @@ function RecordDetail({record,onClose,onEdit,onDuplicate,onTrash,onShare,onZoom,
         </div>
       </div>
       {recordSync&&<RecordSyncCheck key={record.id} {...recordSync}/>}
-      {(record.note||record.setlist.length>0)&&<section className="v3-detail-memories">
-        {record.note&&<div><h3>现场回忆</h3><p className="v3-real-detail-note">{record.note}</p></div>}
+      {((record.note&&!isHistoricalImportInstruction(record.note))||record.setlist.length>0)&&<section className="v3-detail-memories">
+        {record.note&&!isHistoricalImportInstruction(record.note)&&<div><h3>备注</h3><p className="v3-real-detail-note">{record.note}</p></div>}
         {record.setlist.length>0&&<div><h3>演出歌单 <small>{record.setlist.length} 首</small></h3><ol>{record.setlist.map((song,i)=><li key={i}>{song}</li>)}</ol></div>}
       </section>}
       {record.media.length>0&&<section className="v3-real-detail-media">

@@ -8,8 +8,8 @@ import {AdaptivePoster} from "./AdaptivePoster";
 import {groupByCity,groupByArtist,summarizeRecordedPrices,groupCalendarDays} from "./collectionMetrics";
 import {groupConcertThemes} from "../../core/application/concertThemes";
 
-export type CollectionMode="画报"|"票夹"|"票根"|"日历"|"城市/场馆"|"票价"|"汇总"|"回忆"|"行程"|"巡演主题";
-export const collectionModes:CollectionMode[]=["画报","票夹","票根","日历","城市/场馆","票价","汇总","回忆","行程","巡演主题"];
+export type CollectionMode="画报"|"票夹"|"票根"|"日历"|"城市/场馆"|"票价"|"汇总"|"行程"|"巡演主题";
+export const collectionModes:CollectionMode[]=["画报","票夹","票根","日历","城市/场馆","票价","汇总","行程","巡演主题"];
 
 interface Props {
   toolbarHost?:HTMLElement|null;
@@ -341,24 +341,6 @@ function Summary({records,onOpen}:Pick<Props,"records"|"onOpen">){
     </div>
   </section>;
 }
-function Memories({records,onOpen,onOpenMenu,onEdit,onShare}:Omit<Props,"mode">){
-  const entries=records.filter(r=>effectiveStatus(r)==="watched"&&(r.note?.trim()||r.setlist.length||r.favorite));
-  return <section className="v3-collection v3-memory-journal" aria-label="回忆视图">
-    <header><h2>现场回忆</h2><p>{entries.length} 篇 · 已看演出中的回忆、歌单与收藏</p></header>
-    {!entries.length&&<p className="v3-collection-empty">还没有回忆条目。为已看演出添加备注、歌单或收藏，即可在这里回顾。</p>}
-    <div className="v3-memory-journal-grid">{entries.map(record=><article key={record.id} className="v3-interactive-card"
-      data-v3-record-id={record.id}
-      style={{"--ticket-a":record.colors[0],"--ticket-b":record.colors[1]} as CSSProperties}
-      onClick={()=>onOpen(record.id)}>
-      <Actions mode="回忆" records={records} record={record} onOpen={onOpen} onOpenMenu={onOpenMenu} onEdit={onEdit} onShare={onShare}/>
-      <button type="button" className="v3-memory-journal-art" onClick={e=>{e.stopPropagation();onOpen(record.id);}} aria-label={"查看 "+record.title}><Artwork record={record}/></button>
-      <div><Meta record={record}/><h3>{record.title}</h3><p className="v3-memory-journal-artists">{record.artists.join(" · ")}</p>
-        {record.note&&<p className="v3-memory-journal-note">{record.note}</p>}
-        {!!record.setlist.length&&<details onClick={e=>e.stopPropagation()}><summary>演出歌单 · {record.setlist.length} 首</summary><ol>{record.setlist.map((song,i)=><li key={i}>{song}</li>)}</ol></details>}
-      </div>
-    </article>)}</div>
-  </section>;
-}
 function Itinerary({records,onOpen}:Pick<Props,"records"|"onOpen">){
   const [tab,setTab]=useState<"planned"|"wish">("planned");
   const today=new Date();const dateKey=[today.getFullYear(),String(today.getMonth()+1).padStart(2,"0"),String(today.getDate()).padStart(2,"0")].join("-");
@@ -438,7 +420,6 @@ export function V3ArchiveCollections({mode,records,onOpen,onOpenMenu,onEdit,onSh
     mode==="日历"?<Calendar records={records} onOpen={onOpen}/>:
     mode==="城市/场馆"?<Places records={records} onOpen={onOpen}/>:
     mode==="票价"?<Costs records={records} onOpen={onOpen}/>:
-    mode==="回忆"?<Memories {...props}/>:
     mode==="行程"?<Itinerary records={records} onOpen={onOpen}/>:
     mode==="巡演主题"?<TourThemes records={records} themeEvidence={themeEvidence} onOpen={onOpen} onEdit={onEdit} onShareGroup={onShareGroup} onConfirmTheme={onConfirmTheme}/>:
     <Summary records={records} onOpen={onOpen}/>;
