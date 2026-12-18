@@ -2,14 +2,16 @@ import type { EventRecord } from "../../domain";
 import type { RecordRepository } from "../ports/RecordRepository";
 import type { CloudRecordAdapter } from "../ports/CloudRecordAdapter";
 import type { RevisionBaselineStore } from "../sync/baselines";
-import { canonicalRecord, recordRevision, recordContentEqual, stableSerialize } from "../sync/revision";
-import { decideRecordSync, webEditClock, type RecordSyncAction } from "../sync/policy";
+import { canonicalRecord, recordRevision, canUseWebEditClock, stableSerialize } from "../sync/revision";
+import { decideRecordSync, trustedEditGap, webEditClock, type RecordSyncAction } from "../sync/policy";
 
 /** Private in-browser inspection, never a public analytics or server log. */
 export interface MigrationReviewItem {
   id: string;
   title: string;
   action: Exclude<RecordSyncAction, "unchanged">;
+  reason?: string;
+  evidence?: "media" | "deletion" | "near" | "local-newer" | "clock-unknown";
   localPresent: boolean;
   remotePresent: boolean;
   /** Field NAMES only: never serialized field contents or media bytes. */
@@ -69,6 +71,7 @@ export async function reviewMigrationReadOnly(
   baseline: Pick<RevisionBaselineStore, "read">,
   recordId?: string,
   webClock?:number,
+  offset = 0,
 ): Promise<MigrationReview> {
   if (!local.scope || cloud.accountScope !== local.scope || !cloud.identity.trim()) {
     throw new Error("V3 migration review identity mismatch");
@@ -84,22 +87,30 @@ export async function reviewMigrationReadOnly(
     const there = remote.get(id)?.record;
     const localRevision=here?await recordRevision(here,cloud.includeMedia):undefined;
     const remoteRevision=there?await recordRevision(there,cloud.includeMedia):undefined;
+    const clockEligible=webClock!==undefined&&here&&there&&canUseWebEditClock(here,there);
+    const editClock=clockEligible?webEditClock(cloud.provider,here,there,webClock):undefined;
+    const gap=trustedEditGap(editClock);
     const decision = decideRecordSync({
       localRevision,
       remoteRevision,
       acknowledgedRevision: baseline.read(id),
-      editClock:webClock!==undefined&&here&&there&&!recordContentEqual(here,there,false)
-        ? webEditClock(cloud.provider,here,there,webClock):undefined,
+      editClock,
     });
     if (decision.action === "unchanged") continue;
     total += 1;
-    if (items.length >= MAX_ITEMS) continue;
+    if (total <= offset || items.length >= MAX_ITEMS) continue;
     const title = (here?.title || there?.title || "未命名记录").trim().slice(0, 160) || "未命名记录";
     const differingFields=here&&there?differenceNames(here,there,cloud.includeMedia):[];
     items.push({
       id,
       title,
       action: decision.action,
+      reason: decision.reason,
+      ...(here&&there&&webClock!==undefined&&decision.needsUserReview?{
+        evidence:here.deletedAt!==there.deletedAt?"deletion" as const:!clockEligible?"media" as const:
+          gap===undefined?"clock-unknown" as const:
+          Math.abs(gap)<=300000000?"near" as const:gap<0?"local-newer" as const:"clock-unknown" as const,
+      }:{}),
       localPresent: Boolean(here),
       remotePresent: Boolean(there),
       differingFields,
@@ -109,5 +120,5 @@ export async function reviewMigrationReadOnly(
       ...(here&&there?{differences:differingFields.map(field=>({field,local:displayValue(here,field),cloud:displayValue(there,field)}))}:{}),
     });
   }
-  return { total, displayed: items.length, truncated: total > items.length, items };
+  return { total, displayed: items.length, truncated: total > offset + items.length, items };
 }

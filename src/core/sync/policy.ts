@@ -46,6 +46,12 @@ function validEditClock(value:string|undefined,now:number){
   return micros<=now*1000?micros:undefined;
 }
 
+export function trustedEditGap(editClock:RecordSyncInput["editClock"]){
+  const localTime=editClock&&validEditClock(editClock.local,editClock.now);
+  const remoteTime=editClock&&validEditClock(editClock.remote,editClock.now);
+  return localTime!==undefined&&remoteTime!==undefined ? remoteTime-localTime : undefined;
+}
+
 export function decideRecordSync({
   localRevision: local,
   remoteRevision: remote,
@@ -65,9 +71,7 @@ export function decideRecordSync({
 
   // Missing history is not proof of concurrent edits and never allows
   // guessing that a local version should be uploaded.
-  const localTime=editClock&&validEditClock(editClock.local,editClock.now);
-  const remoteTime=editClock&&validEditClock(editClock.remote,editClock.now);
-  const gap=localTime!==undefined&&remoteTime!==undefined ? remoteTime-localTime : 0;
+  const gap=trustedEditGap(editClock)??0;
   if(!base&&gap>EDIT_GAP_US)return {action:"pull",needsUserReview:false,reason:"cloud-edit-clearly-newer-no-baseline"};
   if (!base) return { action: "unbased-divergence", needsUserReview: true, reason: "baseline-migration-required" };
 

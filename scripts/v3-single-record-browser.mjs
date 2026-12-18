@@ -54,13 +54,14 @@ assert.deepEqual(await page.evaluate(async()=>window.proof()),{checks:1,writes:0
 await page.getByRole("button",{name:"关闭对照"}).click();
 await page.getByRole("button",{name:"核对云端版本"}).click();
 await page.getByRole("button",{name:"确认用云端更新本条"}).click();
-await page.getByText("已用云端内容更新这条网页档案，原版已保存在本浏览器。").waitFor();
+await page.getByText("已用云端内容更新这条网页档案。").waitFor();
 await card.getByRole("heading",{name:"新版 App"}).waitFor();
 await page.reload();
 await card.getByRole("heading",{name:"新版 App"}).waitFor();
 await page.getByRole("heading",{name:"无关演出"}).waitFor();
-assert.deepEqual(await page.evaluate(async()=>window.proof()),{checks:0,writes:0,cloud:"新版 App",title:"新版 App",backup:["旧版网页"]});
-console.log("Edge wallet card review: explicit preview reads once; one record adopted in real IndexedDB, original backed up, cloud untouched.");
+assert.deepEqual(await page.evaluate(async()=>window.proof()),{checks:0,writes:0,cloud:"新版 App",title:"新版 App",backup:undefined});
+console.log("Edge wallet card review: one verified record adopted in IndexedDB, no cloud write or backup.");
+// The following fixture covers the separate, explicit legacy recovery/backup tool.
 await page.route("**/live-memory/test-batch-sync.html",r=>r.fulfill({contentType:"text/html; charset=utf-8",body:`<div id="app"></div><script type="module">
 import React from "/live-memory/node_modules/.vite/deps/react.js";
 import ReactDOM from "/live-memory/node_modules/.vite/deps/react-dom_client.js";

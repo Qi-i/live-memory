@@ -174,3 +174,28 @@ assert.deepEqual(subsequent.uploadedIds,[]);
 assert.equal(browserRow.title,serverRow.record.title);
 assert.equal(baselines.get(browserRow.id),await revision.exports.recordRevision(serverRow.record));
 console.log("After one-time migration, another device edit pulls and records the new common version without review.");
+
+// Same authenticated fixture through review, count-only audit, and real transfer.
+// No credentials, servers, original archives, or backup files are used.
+const deltaNow=Date.parse("2026-12-18T12:00:00Z");
+const image={id:"poster",recordId:"fixture",kind:"poster",src:"",storagePath:"account/fixture/poster",title:"旧标题"};
+const orig={...record("fixture","演出样本"),createdAt:"2026-12-01T00:00:00Z",updatedAt:"2026-12-10T08:00:00+08:00",media:[image]};
+const fresh={...orig,updatedAt:"2026-12-17T08:01:00+08:00",media:[{...image,title:"新标题"}]};
+const [modelLocal,modelCloud,noHistory]=fixture([orig],[fresh]);
+modelCloud.provider="secure-account";
+const inspectAccount=(l,c)=>review.exports.reviewMigrationReadOnly(l,c,noHistory,undefined,deltaNow);
+const aud=await load("../src/core/application/auditSyncReadOnly.ts",{"../sync/revision":revision.exports,"../sync/policy":policy.exports});
+const inspect=await inspectAccount(modelLocal,modelCloud);
+assert.deepEqual([inspect.items[0].action,inspect.items[0].reason],["pull","cloud-edit-clearly-newer-no-baseline"]);
+assert.equal((await aud.exports.auditSyncReadOnly(modelLocal,modelCloud,noHistory,deltaNow)).actions.pull,1);
+const transferred=await sync.exports.synchronizeRecords({...modelLocal,applyRemoteIfUnchanged:async(_before,incoming)=>({acceptedIds:incoming.map(i=>i.id),deferredIds:[]})},modelCloud,{...noHistory,acknowledge(){}},{webClock:deltaNow});
+assert.deepEqual(transferred.downloadedIds,["fixture"]);
+const untouched={...orig,title:"尚未确认的编辑",media:[{...image,storagePath:"",src:"data:image/png;base64,LOCAL"}]};
+const withDraft=await inspectAccount({...modelLocal,list:async()=>[untouched]},modelCloud);
+assert.deepEqual([withDraft.items[0].action,withDraft.items[0].evidence],["unbased-divergence","media"]);
+const nearCloud={...fresh,title:"另一设备编辑",updatedAt:"2026-12-10T00:05:00Z"};
+const near=await inspectAccount(modelLocal,{...modelCloud,list:async()=>[{record:nearCloud,serverRevision:"1"}]});
+assert.deepEqual([near.items[0].action,near.items[0].evidence],["unbased-divergence","near"]);
+const beyond=await review.exports.reviewMigrationReadOnly(...fixture(all,[]),undefined,deltaNow,100);
+assert.equal(beyond.items.length,25);assert.equal(beyond.items[0].id,all[100].id);assert.equal(beyond.truncated,false);
+console.log("Account inbox regression: metadata same original pulls; mixed unsent photo & title survives; five-minute boundary and items beyond first hundred visible.");

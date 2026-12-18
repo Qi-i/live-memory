@@ -63,6 +63,12 @@ export class V3SyncRuntime {
     }, recordId, Date.now());
   }
 
+  async reviewPage(offset:number):Promise<MigrationReview>{
+    if(!Number.isSafeInteger(offset)||offset<0)throw Error("V3_REVIEW_INVALID_OFFSET");
+    const baseline=await this.ledger.snapshot();
+    return reviewMigrationReadOnly(this.local,this.remote,{read:id=>baseline.get(id)},undefined,Date.now(),offset);
+  }
+
   async recoverCloudHistory(selected:readonly import("../core/application/recoverUnbasedHistory").HistoryApproval[]){
     if(await this.remote.writerMode()!=="v3")throw Error("V3_HISTORY_RECOVERY_UNAVAILABLE");
     const {recoverUnbasedHistory}=await import("../core/application/recoverUnbasedHistory");
@@ -97,14 +103,8 @@ export class V3SyncRuntime {
   async acceptRecordCloudVersion(item:MigrationReviewItem){
     const {id,localRevision,remoteRevision}=item;
     if(!localRevision||!remoteRevision)throw Error("V3_RECORD_REVIEW_STALE");
-    if(item.action==="unbased-divergence"){
-      const result=await this.recoverCloudHistory([{id,localRevision,remoteRevision}]);
-      if(!result.updated)return "pending" as const;
-      return result.pending ? "updated-pending" as const : "backed-up" as const;
-    }
-    const backup=item.action==="push"||item.action==="conflict";
-    await this.resolveRecordConflict(id,"cloud",localRevision,remoteRevision,backup);
-    return backup ? "backed-up" as const : "updated" as const;
+    await this.resolveRecordConflict(id,"cloud",localRevision,remoteRevision);
+    return "updated" as const;
   }
 
   /** A deliberate per-record choice, fenced by the exact content the user saw. */
@@ -122,13 +122,13 @@ export class V3SyncRuntime {
       if(!current||await recordRevision(current,true)!==expectedLocal)throw Error("本机档案已变化，请重新读取");
       accepted=await this.remote.compareAndSwap(here,there.serverRevision);
     }else{
-      await this.remote.prepareIncoming(there.record);
+      accepted={...there,record:await this.remote.prepareIncoming(there.record)};
       if(backupLocal){
         const {saveHistoryRecoveryBackup}=await import("./indexedDb/historyRecoveryBackup");
         await saveHistoryRecoveryBackup(this.local.scope,[here]);
       }
       const current=(await this.remote.listForSync()).find(row=>row.record.id===id);
-      if(!current||current.serverRevision!==there.serverRevision)throw Error("云端档案已变化，请重新读取");
+      if(!current||current.serverRevision!==there.serverRevision||await recordRevision(current.record,true)!==expectedCloud)throw Error("云端档案已变化，请重新读取");
     }
     const applied=await this.local.applyRemoteIfUnchanged(snapshot,[accepted.record],{includeMedia:true});
     if(!applied.acceptedIds.includes(id))throw Error("本机出现新修改，请重新读取差异");

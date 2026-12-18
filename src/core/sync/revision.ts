@@ -62,7 +62,13 @@ export function recordContentEqual(
  * originals and deletion history are identical. New, replaced or local-only
  * bytes still need an acknowledged revision or an explicit decision. */
 export function canUseWebEditClock(local:EventRecord,remote:EventRecord):boolean{
-  if(!recordContentEqual(local,remote,false))return true;
+  // A newer text edit must not disguise an unsent photo or a different original.
+  // Identical transport-free media can accompany any ordinary field update.
+  const signature=(r:EventRecord)=>stableSerialize({
+    media:r.media.map(canonicalMedia).sort((a,b)=>a.id.localeCompare(b.id)),
+    tombstones:[...(r.mediaTombstones??[])].sort((a,b)=>a.id.localeCompare(b.id)),
+  });
+  if(signature(local)===signature(remote))return true;
   if(local.media.length!==remote.media.length)return false;
   const paths=new Map(local.media.map(asset=>[asset.id,asset.storagePath]));
   if(paths.size!==local.media.length||

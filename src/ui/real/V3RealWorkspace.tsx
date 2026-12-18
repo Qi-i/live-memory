@@ -1,4 +1,5 @@
 import { CardCloudReviewAction, RecordSyncCheck, type RecordSyncAcceptance } from "./RecordSyncCheck";
+import { SyncInbox } from "./SyncInbox";
 import type { MigrationReviewItem } from "../../core/application/reviewMigrationReadOnly";
 import type { SyncPhase } from "../../core/application/synchronizeRecords";
 import { isHistoricalImportInstruction } from "../../core/application/importInstructionNote";
@@ -9,7 +10,7 @@ import { archiveFieldLabels, normalizeArchiveFields, concertCountdown, type Arch
 import { groupConcertThemes } from "../../core/application/concertThemes";
 import { describeSyncAudit, describeSyncRun, type SyncStatusMessage } from "../../core/application/auditSyncReadOnly";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Pencil, MapPin, CloudAlert, CloudDownload, Images, Sparkles, Ticket, Wallet, CalendarDays, List, Clock3, ChartBar, CircleDollarSign, CalendarCheck, MoreHorizontal, Eye, Share2, Copy, Trash2, Sun, Moon, Map as MapIcon, Upload, ShieldCheck, ExternalLink, Settings } from "lucide-react";
+import { Pencil, MapPin, Images, Sparkles, Ticket, Wallet, CalendarDays, List, Clock3, ChartBar, CircleDollarSign, CalendarCheck, MoreHorizontal, Eye, Share2, Copy, Trash2, Sun, Moon, Map as MapIcon, Upload, ShieldCheck, ExternalLink, Settings } from "lucide-react";
 import { BrandMark } from "../../brand";
 import { useAccess } from "../../access";
 import { useExperienceTheme, type AppearanceMode } from "../../experience";
@@ -373,6 +374,10 @@ export function V3RealWorkspace() {
     return ()=>window.clearTimeout(timer);
   },[notice]);
   const [syncIssue,setSyncIssue]=useState<SyncStatusMessage | null>(null);
+  const [syncRevision,setSyncRevision]=useState(0);
+  const [blockedMedia,setBlockedMedia]=useState<readonly string[]>([]);
+  const [runtimeReady,setRuntimeReady]=useState(false);
+  const statusGeneration=useRef(0);
   const [mapEditor,setMapEditor]=useState<{scope:string;map:AppSettings["map"]}|null>(null);
   const [mapRevision,setMapRevision]=useState(0);
   const [cloudMode,setCloudMode]=useState<{scope:string;mode:"v2"|"v3";error:string}>({
@@ -481,6 +486,9 @@ export function V3RealWorkspace() {
     let alive=true;
     const scope=currentStorageScope();
     accountRuntime.current=null;
+    const initialStatus=++statusGeneration.current;
+    setBlockedMedia([]);
+    setRuntimeReady(false);
     setSyncIssue(null);
     const cached=access.mode==="account"&&validScope&&knownLocalWriter(localStorage,scope,accountEndpoint);
     setCloudMode(cached?{scope,mode:"v3",error:""}:{scope:"",mode:"v2",error:""});
@@ -524,23 +532,25 @@ export function V3RealWorkspace() {
               }
               const review=await runtime.audit();
               if(!alive||currentStorageScope()!==scope)return;
-              setSyncIssue(describeSyncAudit(review));
+              if(statusGeneration.current===initialStatus)setSyncIssue(describeSyncAudit(review));
             }
             readyForRescue=true;
           }catch{
             if(alive&&currentStorageScope()===scope){
               try{
                 const audit=await runtime.audit();
-                if(alive&&currentStorageScope()===scope)
+                if(alive&&currentStorageScope()===scope&&statusGeneration.current===initialStatus)
                   setSyncIssue(describeSyncAudit(audit));
               }catch(error){
-                if(alive&&currentStorageScope()===scope)setSyncIssue(syncStatusUnavailable(error));
+                if(alive&&currentStorageScope()===scope&&statusGeneration.current===initialStatus)setSyncIssue(syncStatusUnavailable(error));
               }
             }
           }
         }
-        if(alive&&currentStorageScope()===scope)
+        if(alive&&currentStorageScope()===scope){
           setCloudMode({scope,mode,error:""});
+          setRuntimeReady(mode==="v3");
+        }
         if(alive&&readyForRescue&&!needsReload&&!rescueStarted.current.has(scope)){
           rescueStarted.current.add(scope);
           void import("../../infrastructure/supabase/rescueHistoricalCdnOriginals")
@@ -982,10 +992,11 @@ export function V3RealWorkspace() {
   };
 
   const safeSync=async()=>{
-    if(!canEditAccount||syncBusy||syncInFlight.current)return;
+    if(!canEditAccount||!runtimeReady||syncBusy||syncInFlight.current)return false;
     const scoped=accountRuntime.current;
     if(!scoped||scoped.scope!==currentStorageScope()){setConnectionReload(n=>n+1);return;}
     syncInFlight.current=true;
+    ++statusGeneration.current;
     setSyncBusy(true);
     let phase:SyncPhase="account";
     try{
@@ -994,22 +1005,26 @@ export function V3RealWorkspace() {
       const result=await scoped.runtime.synchronize({
         v2AutoSyncDisabled:true, initialTransferApproved:true, onPhase:value=>{phase=value;},
       });
-      if(currentStorageScope()!==scoped.scope)throw Error("V3_ACCOUNT_SESSION_CHANGED");
+      if(accountRuntime.current!==scoped||currentStorageScope()!==scoped.scope)throw Error("V3_ACCOUNT_SESSION_CHANGED");
       setTransferApproval(null);
       const pending=describeSyncRun(result);
       setSyncIssue(pending);
+      setBlockedMedia(result.mediaDeferredIds??[]);
       setNotice(`上传 ${result.uploadedIds.length} 条，下载 ${result.downloadedIds.length} 条。${pending?.detail??""}`);
+      setSyncRevision(n=>n+1);
       setReload(n=>n+1);
+      return true;
     }catch(error){
-      if(currentStorageScope()!==scoped.scope)return;
+      if(accountRuntime.current!==scoped||currentStorageScope()!==scoped.scope)return false;
       const status=syncStatusUnavailable(error,phase);
       setSyncIssue(status);
       setNotice(status.detail);
       setReload(n=>n+1);
+      return false;
     }finally{syncInFlight.current=false;setSyncBusy(false);}
   };
   useEffect(()=>{
-    if(!autoSyncEnabled||!canEditAccount||cloudMode.mode!=="v3"||
+    if(!runtimeReady||!autoSyncEnabled||!canEditAccount||cloudMode.mode!=="v3"||
       cloudMode.scope!==currentStorageScope())return;
     let active=true;
     let running=false;
@@ -1021,19 +1036,28 @@ export function V3RealWorkspace() {
       if(!scoped||scoped.scope!==currentStorageScope())return;
       running=true;
       syncInFlight.current=true;
+      ++statusGeneration.current;
       lastAutoSyncAt.current=Date.now();
       try{
         const result=await scoped.runtime.synchronize({
           v2AutoSyncDisabled:true,initialTransferApproved:false,ongoingAutoSync:true,
         });
-        if(active&&currentStorageScope()===scoped.scope)setSyncIssue(describeSyncRun(result));
-        if(active&&currentStorageScope()===scoped.scope&&
+        // Cancelling the next scheduled check does not cancel an already accepted write.
+        if(accountRuntime.current===scoped&&currentStorageScope()===scoped.scope){
+          setSyncIssue(describeSyncRun(result));
+          setBlockedMedia(result.mediaDeferredIds??[]);
+          if(result.uploadedIds.length||result.downloadedIds.length)setSyncRevision(n=>n+1);
+        }
+        if(accountRuntime.current===scoped&&currentStorageScope()===scoped.scope&&
           (result.uploadedIds.length||result.downloadedIds.length)){
-          setReload(n=>n+1);
-          setNotice(`网络恢复后已自动同步：上传 ${result.uploadedIds.length} 条、下载 ${result.downloadedIds.length} 条；尚有 ${result.deferredIds.length} 条待处理。`);
+          const fresh=await listRecords();
+          if(accountRuntime.current!==scoped||currentStorageScope()!==scoped.scope)return;
+          // Publish the committed records without resetting an editor opened meanwhile.
+          setSnapshot({scope:scoped.scope,records:fresh,error:"",busy:false});
+          setNotice(`已自动同步：上传 ${result.uploadedIds.length} 条，下载 ${result.downloadedIds.length} 条。`);
         }
       }catch(error){
-        if(active&&currentStorageScope()===scoped.scope)setSyncIssue(syncStatusUnavailable(error));
+        if(accountRuntime.current===scoped&&currentStorageScope()===scoped.scope)setSyncIssue(syncStatusUnavailable(error));
       }finally{running=false;syncInFlight.current=false;}
     };
     const online=()=>{lastAutoSyncAt.current=0;void check();};
@@ -1050,7 +1074,7 @@ export function V3RealWorkspace() {
       window.removeEventListener("focus",visible);
       window.clearInterval(refreshTimer);
     };
-  },[autoSyncEnabled,canEditAccount,cloudMode.mode,cloudMode.scope,
+  },[runtimeReady,autoSyncEnabled,canEditAccount,cloudMode.mode,cloudMode.scope,
       syncBusy,snapshot.busy,editing,restoreBusy,exportBusy,localMutation,connectionReload]);
   const yearGroups=useMemo(()=>{
     const groups=new Map<string,EventRecord[]>();
@@ -1080,15 +1104,31 @@ export function V3RealWorkspace() {
       <div className="v3-real-context">
         <strong>{page==="档案"?"演出档案":page==="数据"?"数据与设置":page}</strong>
         <small>{canEditLocal?"本机档案"
-          : canEditAccount?"云端同步可用"
+          : canEditAccount?"账号档案"
           : canEditLegacyAccount?"本机待同步"
           : "正在连接"}</small></div>
-      {syncIssue&&<details className="v3-sync-status" data-sync-pending={syncIssue.label==="待同步"?"true":undefined}><summary>{syncIssue.label==="待同步"?<CloudDownload size={15}/>:<CloudAlert size={15}/>} {syncIssue.label}</summary>
-        <div className="v3-glass-popover"><p>{syncIssue.detail}</p><div className="v3-popover-actions">
-          <button type="button" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setPage("数据");setShowLegacyDiagnostics(true);}}>查看待同步档案</button>
-          {canEditAccount&&<button type="button" className="is-accent" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");void safeSync();}} disabled={syncBusy}>{syncIssue.label==="待同步"?"立即同步":"重试同步"}</button>}
-        </div></div>
-      </details>}
+      {canEditAccount&&<SyncInbox key={actualScope} issue={syncIssue} revision={syncRevision} busy={syncBusy} blockedMedia={blockedMedia}
+        ready={runtimeReady} sync={safeSync}
+        inspect={async(offset)=>{
+          const scoped=accountRuntime.current;
+          if(!scoped||scoped.scope!==currentStorageScope())throw Error("V3_ACCOUNT_SESSION_CHANGED");
+          const report=await scoped.runtime.reviewPage(offset);
+          if(accountRuntime.current!==scoped||scoped.scope!==currentStorageScope())throw Error("V3_ACCOUNT_SESSION_CHANGED");
+          return report;
+        }}
+        choose={async(item,side)=>{
+          const scoped=accountRuntime.current;
+          if(!scoped||scoped.scope!==currentStorageScope()||syncInFlight.current||
+            !item.localRevision||!item.remoteRevision||!["conflict","unbased-divergence"].includes(item.action))throw Error("V3_RECORD_REVIEW_STALE");
+          syncInFlight.current=true;setSyncBusy(true);++statusGeneration.current;
+          try{
+            await scoped.runtime.resolveRecordConflict(item.id,side,item.localRevision,item.remoteRevision);
+            if(accountRuntime.current!==scoped||scoped.scope!==currentStorageScope())throw Error("V3_ACCOUNT_SESSION_CHANGED");
+            setReload(n=>n+1);setSyncRevision(n=>n+1);
+            const audit=await scoped.runtime.audit();
+            if(accountRuntime.current===scoped&&scoped.scope===currentStorageScope())setSyncIssue(describeSyncAudit(audit));
+          }finally{syncInFlight.current=false;setSyncBusy(false);}
+        }}/>}
       <div className="v3-real-topbar-stats"><b>{pageModel.records.length}<small>档案</small></b>
         <b>{pageModel.watchedCount}<small>已看</small></b>
         <b>{pageModel.cities.length}<small>城市</small></b></div>
@@ -1096,7 +1136,7 @@ export function V3RealWorkspace() {
         <TicketWatchEntry />
         {canEdit && <button className="v3-real-action-primary" type="button" onClick={()=>startEdit(null)}>
           {canEditLocal?"新增本机演出":"新增演出"}</button>}
-        {canEditAccount && <button className="v3-real-sync-trigger" type="button" onClick={()=>void safeSync()} disabled={syncBusy||snapshot.busy}>
+        {canEditAccount && <button className="v3-real-sync-trigger" type="button" onClick={()=>void safeSync()} disabled={!runtimeReady||syncBusy||snapshot.busy}>
           {syncBusy?"同步中…":transferApproval?"确认同步":"同步"}</button>}
         <button className="v3-secondary-archive-action" type="button" onClick={()=>{setShareRecord(null);setShareGroup(null);setSharing(true);}}
           disabled={!shareCandidates.length}>制作分享图</button>
