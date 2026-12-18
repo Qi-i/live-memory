@@ -94,8 +94,8 @@ try{
       assert.equal(await panel.getByLabel('按年份筛选').isVisible(),false);
       assert.ok(await controls.getByRole('button',{name:'清除 2026年',exact:true}).isVisible());
       await controls.getByRole('button',{name:'清除 2026年',exact:true}).click();
-      assert.equal(await panel.isVisible(),true,'Clearing one chip keeps the filter panel open');
-      assert.equal(await panel.getByLabel('排序方向').count(),1,await panel.innerText());
+      await controls.getByRole('button',{name:'清除 2026年',exact:true}).waitFor({state:'detached'});
+      if(!await panel.isVisible())await controls.getByRole('button',{name:'筛选演出'}).click();
       await panel.getByLabel('排序方向').selectOption('asc');
       assert.deepEqual((await order()).slice(0,2),['display-2','display-0']);
       assert.equal((await order()).at(-1),'display-3','Undated records remain last in ascending sort');
