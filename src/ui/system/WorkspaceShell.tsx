@@ -84,6 +84,7 @@ export function WorkspaceShell({
   demoStatus = false,
   showStatusCenter = true,
   navigationLayout = "sidebar",
+  archivePage = false,
 }: {
   brand: ReactNode;
   navigation: ReactNode;
@@ -98,9 +99,10 @@ export function WorkspaceShell({
   demoStatus?: boolean;
   showStatusCenter?: boolean;
   navigationLayout?: "sidebar" | "top";
+  archivePage?: boolean;
 }) {
   return (
-    <div className="v3-workspace-shell" data-ui-system="v3" data-v3-surface={appearance} data-v3-navigation={navigationLayout}>
+    <div className="v3-workspace-shell" data-ui-system="v3" data-v3-surface={appearance} data-v3-navigation={navigationLayout} data-archive-page={archivePage||undefined}>
       <aside className="v3-sidebar" aria-label="应用导航">
         <div className="v3-sidebar-brand">{brand}</div>
         <nav className="v3-sidebar-navigation" aria-label="主导航">{navigation}</nav>

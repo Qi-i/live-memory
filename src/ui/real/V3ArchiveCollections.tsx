@@ -107,6 +107,7 @@ function readWalletLayout():{ratio:WalletRatio;columns:WalletColumns}{
 function Wallet({records,onOpen,onOpenMenu,onEdit,onShare,presentation=false,walletLayout,onWalletLayout}:Omit<Props,"mode">&{presentation?:boolean}){
   const [localLayout,setLocalLayout]=useState(readWalletLayout);
   const [compact,setCompact]=useState(()=>{try{return localStorage.getItem("live-memory-wallet-compact")==="1"}catch{return false}});
+  function setCompactView(next:boolean){setCompact(next);try{localStorage.setItem("live-memory-wallet-compact",next?"1":"0")}catch{/* storage optional */}}
   const layout=walletLayout||localLayout;
   const setLayout=(update:(current:typeof layout)=>typeof layout)=>{
     const next=update(layout);setLocalLayout(next);
@@ -118,7 +119,10 @@ function Wallet({records,onOpen,onOpenMenu,onEdit,onShare,presentation=false,wal
     "--v3-wallet-track-min":columns?`max(168px, calc((100% - ${(columns-1)*16}px) / ${columns}))`:"228px"} as CSSProperties;
   return <section className="v3-collection v3-wallet-deck" aria-label="票夹视图">
     {!presentation&&<div className="v3-wallet-layout-controls" aria-label="票夹布局">
-      <button type="button" aria-pressed={compact} onClick={()=>{setCompact(v=>{try{localStorage.setItem("live-memory-wallet-compact",v?"0":"1")}catch{}return !v;})}}>{compact?"海报票夹":"紧凑票夹"}</button>
+      <div className="v3-wallet-view-switch" role="group" aria-label="票夹样式">
+        <button type="button" aria-label="海报票夹" aria-pressed={!compact} onClick={()=>setCompactView(false)}>海报</button>
+        <button type="button" aria-label="紧凑票夹" aria-pressed={compact} onClick={()=>setCompactView(true)}>紧凑</button>
+      </div>
       <label>封面比例<select disabled={compact} aria-label="票夹封面比例" value={layout.ratio} onChange={e=>setLayout(current=>({...current,ratio:e.target.value as WalletRatio}))}>
         {walletRatios.map(ratio=><option key={ratio} value={ratio}>{ratio.replace("/",":")}</option>)}
       </select></label>
@@ -126,7 +130,12 @@ function Wallet({records,onOpen,onOpenMenu,onEdit,onShare,presentation=false,wal
         {walletColumns.map(count=><option key={count} value={count}>{count==="auto"?"自动":count+" 张"}</option>)}
       </select></label>
     </div>}
-    {compact?<div className="v3-wallet-compact-list">{records.map(record=><button type="button" key={record.id} data-v3-record-id={record.id} className="v3-wallet-compact-row" style={{"--ticket-a":record.colors[0]} as CSSProperties} onClick={()=>{if(!presentation)onOpen(record.id)}}><span><strong>{record.title}</strong><small>{[record.date,record.time,record.city,record.seat].filter(Boolean).join(" · ")}</small></span><span>{record.price!=null?`¥${record.price}`:""}{!presentation&&" ›"}</span></button>)}</div>:<div className="v3-collection-wallet-grid" style={style}>
+    {compact?<div className="v3-wallet-compact-list">{records.map(record=><button type="button" key={record.id} data-v3-record-id={record.id} className="v3-wallet-compact-row" style={{"--ticket-a":record.colors[0]} as CSSProperties} onClick={()=>{if(!presentation)onOpen(record.id)}}>
+      <strong>{record.title}</strong>
+      <span className="v3-wallet-row-time">{[record.date,record.time].filter(Boolean).join(" · ")}</span>
+      <span className="v3-wallet-row-place">{[record.city,record.venue,record.seat].filter(Boolean).join(" · ")}</span>
+      <span className="v3-wallet-row-price">{record.price!=null?`¥${record.price.toLocaleString("zh-CN")}`:""}{!presentation&&<span aria-hidden="true"> ›</span>}</span>
+    </button>)}</div>:<div className="v3-collection-wallet-grid" style={style}>
       {records.map(record=><article className="v3-collection-wallet v3-wallet-pass v3-interactive-card" key={record.id}
         data-v3-record-id={record.id}
         onClick={()=>onOpen(record.id)}

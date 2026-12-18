@@ -47,6 +47,7 @@ import "./v3LiquidSystem.css";
 import "./archiveDisplay.css";
 import { ArchiveSearchEntry } from "./ArchiveSearchEntry";
 import "./archiveToolbar.css";
+import "./archiveReadingRoom.css";
 
 type Page = "档案" | "统计" | "城市" | "数据";
 type Mode = "海报"|"时间线"|"列表"|CollectionMode;
@@ -56,10 +57,10 @@ const viewGroups=[{label:"收藏",items:[["海报",Images],["画报",Sparkles],[
 const viewPreferenceKey="live-memory-v3-archive-view";
 const sharedViewMarkerKey="live-memory-shared-default-view";
 const autoSyncPreferenceKey="live-memory-v3-auto-sync";
-type ArchiveDisplay = {tint:boolean;inset:boolean;details:boolean;listColumns:1|2;captionSize:number;ratio:number;listTint:boolean;listDetails:boolean;listCaptionSize:number};
+type ArchiveDisplay = {mobileColumns:1|2|3|4;tint:boolean;inset:boolean;details:boolean;listColumns:1|2;captionSize:number;ratio:number;listTint:boolean;listDetails:boolean;listCaptionSize:number};
 const displayKey="live-memory-v3-display-layout";
 function readArchiveDisplay():ArchiveDisplay {
-  try{const v=JSON.parse(localStorage.getItem(displayKey)||"{}");const captionSize=[.85,1,1.15].includes(v.captionSize)?v.captionSize:1;return {tint:v.tint!==false,inset:v.inset===true,details:v.details!==false,listColumns:v.listColumns===2?2:1,captionSize,ratio:[0,.5,2/3,.75,.8,1].includes(v.ratio)?v.ratio:0,listTint:(v.listTint??v.tint)!==false,listDetails:(v.listDetails??v.details)!==false,listCaptionSize:[.85,1,1.15].includes(v.listCaptionSize)?v.listCaptionSize:captionSize};}catch{return {tint:true,inset:false,details:true,listColumns:1,captionSize:1,ratio:0,listTint:true,listDetails:true,listCaptionSize:1};}
+  try{const v=JSON.parse(localStorage.getItem(displayKey)||"{}");const captionSize=[.85,1,1.15].includes(v.captionSize)?v.captionSize:1;return {mobileColumns:[1,2,3,4].includes(v.mobileColumns)?v.mobileColumns:2,tint:v.tint!==false,inset:v.inset===true,details:v.details!==false,listColumns:v.listColumns===2?2:1,captionSize,ratio:[0,.5,2/3,.75,.8,1].includes(v.ratio)?v.ratio:0,listTint:(v.listTint??v.tint)!==false,listDetails:(v.listDetails??v.details)!==false,listCaptionSize:[.85,1,1.15].includes(v.listCaptionSize)?v.listCaptionSize:captionSize};}catch{return {mobileColumns:2,tint:true,inset:false,details:true,listColumns:1,captionSize:1,ratio:0,listTint:true,listDetails:true,listCaptionSize:1};}
 }
 const sharedViews:Record<AppSettings["defaultView"],Mode>={poster:"海报",wallet:"票夹",ticket:"票根",timeline:"时间线",price:"票价",summary:"汇总",calendar:"日历",venue:"城市/场馆",list:"列表"};
 function readAutoSyncPreference(){
@@ -95,12 +96,12 @@ function ArchiveCardCopy({record,fields,theme,compact=false}:{record:EventRecord
   const context=[fields.status&&statusLabels[effectiveStatus(record)],fields.countdown&&concertCountdown(record)].filter(Boolean).join(" · ");
   const ticket=[fields.seat&&record.seat,fields.price&&record.price!=null?`¥${record.price}`:""].filter(Boolean);
   return <>
-    {context&&<small>{context}</small>}
+    {context&&<small className="v3-copy-context">{context}</small>}
     {fields.title&&<strong title={record.title}>{record.title}</strong>}
     {fields.artists&&record.artists.length>0&&<small>{record.artists.join(" · ")}</small>}
     {fields.theme&&theme&&<small>{theme}</small>}
-    {date&&<small>{date}</small>}
-    {place&&<small>{place}</small>}
+    {date&&<small className="v3-copy-date">{date}</small>}
+    {place&&<small className="v3-copy-place">{place}</small>}
     {ticket.length>0&&<small className="v3-poster-ticket-line">{ticket.map((value,i)=><span key={i}>{value}</span>)}</small>}
   </>;
 }
@@ -1052,6 +1053,7 @@ export function V3RealWorkspace() {
     navigation={navButtons}
     mobileNavigation={navButtons}
     navigationLayout="top"
+    archivePage={page==="档案"}
     appearance="liquid"
     demoStatus={false}
     showStatusCenter={false}
@@ -1078,9 +1080,9 @@ export function V3RealWorkspace() {
           {canEditLocal?"新增本机演出":"新增演出"}</button>}
         {canEditAccount && <button className="v3-real-sync-trigger" type="button" onClick={()=>void safeSync()} disabled={syncBusy||snapshot.busy}>
           {syncBusy?"同步中…":transferApproval?"确认同步":"同步"}</button>}
-        <button type="button" onClick={()=>{setShareRecord(null);setShareGroup(null);setSharing(true);}}
+        <button className="v3-secondary-archive-action" type="button" onClick={()=>{setShareRecord(null);setShareGroup(null);setSharing(true);}}
           disabled={!records.length}>制作分享图</button>
-        {canEdit && <button type="button" onClick={()=>setImportOpen(true)}
+        {canEdit && <button className="v3-secondary-archive-action" type="button" onClick={()=>setImportOpen(true)}
           disabled={snapshot.busy||syncBusy||restoreBusy}>批量导入</button>}
         <button type="button" className="v3-theme-cycle-btn"
           title={`当前外观：${appearance==="system"?"跟随系统":appearance==="dark"?"深色":"浅色"}（点击切换）`}
@@ -1091,6 +1093,10 @@ export function V3RealWorkspace() {
         <details className="v3-real-more-tools">
           <summary aria-label="更多工具">更多</summary>
           <div className="v3-real-more-menu">
+            {page==="档案"&&<div className="v3-narrow-archive-actions">
+              <button type="button" disabled={!records.length} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setShareRecord(null);setShareGroup(null);setSharing(true);}}>制作分享图</button>
+              {canEdit&&<button type="button" disabled={snapshot.busy||syncBusy||restoreBusy} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setImportOpen(true);}}>批量导入</button>}
+            </div>}
         <button type="button" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");setReload(n=>n+1);if(access.mode==="account"&&cloudMode.mode!=="v3")setConnectionReload(n=>n+1);}}
           disabled={snapshot.busy||syncBusy}>刷新</button>
         {canEdit && <button type="button" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");void exportVerifiedLocalBackup();}}
@@ -1258,9 +1264,9 @@ export function V3RealWorkspace() {
             onClick={()=>setFeaturedOpen(value=>!value)}>精选现场 {featuredOpen?"收起":"展开"}</button>}
           {filterApplied&&<button type="button" className="v3-real-refine-clear"
             onClick={clearArchiveFilters}>清除筛选</button>}
-          {mode==="海报"&&<label className="v3-poster-size">海报每行数量<select aria-label="海报每行数量" disabled={profilePending} value={sharedSettings.posterColumns} onChange={e=>void saveSharedSettings({...readSettings(),posterColumns:Number(e.target.value)}).catch(error=>setNotice(error.message))}>
+          {mode==="海报"&&<><label className="v3-poster-size v3-poster-size-wide">每行<select aria-label="海报每行数量" disabled={profilePending} value={sharedSettings.posterColumns} onChange={e=>void saveSharedSettings({...readSettings(),posterColumns:Number(e.target.value)}).catch(error=>setNotice(error.message))}>
             {[2,3,4,5,6].map(count=><option key={count} value={count}>{count} 张</option>)}
-          </select></label>}
+          </select></label><label className="v3-poster-size v3-poster-size-narrow">每行<select aria-label="窄屏每行海报数量" value={display.mobileColumns} onChange={e=>updateDisplay({mobileColumns:Number(e.target.value) as ArchiveDisplay["mobileColumns"]})}>{([1,2,3,4] as const).map(n=><option key={n} value={n}>{n} 张</option>)}</select></label></>}
           {(mode==="海报"||mode==="列表")&&<details className="v3-display-options"><summary>布局</summary><div className="v3-display-options-body">
             <label><input type="checkbox" checked={mode==="列表"?display.listTint:display.tint} onChange={e=>updateDisplay(mode==="列表"?{listTint:e.target.checked}:{tint:e.target.checked})}/>海报配色</label>
             <fieldset className="v3-card-fields">
@@ -1289,7 +1295,7 @@ export function V3RealWorkspace() {
             onShare={record=>{setShareGroup(null);setShareRecord(record);setSelectedId(null);setSharing(true);}}
             onShareGroup={(rows,title)=>{setShareRecord(null);setShareGroup({scope:actualScope,ids:rows.map(r=>r.id),title});setSelectedId(null);setSharing(true);}}/>:
                 mode==="海报"?<section key={mode} className="v3-real-panel v3-real-gallery-panel v3-view-enter" aria-label="全部演出">
-          <div className="v3-real-poster-grid" data-display-tint={display.tint} data-display-inset={display.inset} style={{"--v3-poster-track-min":`max(72px, calc((100% - ${(sharedSettings.posterColumns-1)*8}px) / ${sharedSettings.posterColumns}))`,"--archive-columns":sharedSettings.posterColumns,"--caption-scale":display.captionSize} as CSSProperties}>
+          <div className="v3-real-poster-grid" data-display-tint={display.tint} data-display-inset={display.inset} style={{"--v3-poster-track-min":`max(72px, calc((100% - ${(sharedSettings.posterColumns-1)*8}px) / ${sharedSettings.posterColumns}))`,"--archive-columns":sharedSettings.posterColumns,"--archive-mobile-columns":display.mobileColumns,"--caption-scale":display.captionSize} as CSSProperties}>
             {active.map(record=><PosterCard key={record.id} record={record}
               onOpen={setSelectedId}
               onOpenMenu={(rec,pos)=>openRecordMenu(rec,pos.x,pos.y)}

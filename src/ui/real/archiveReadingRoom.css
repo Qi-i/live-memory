@@ -1,0 +1,113 @@
+/* The web archive is a contact sheet. Use the ink of the masthead and the
+   artwork itself for emphasis; reserve coloured feedback for real states.
+   Scope to the archive: settings, export sheets and standalone views keep
+   their own surfaces. */
+.v3-workspace-shell[data-ui-system="v3"][data-v3-navigation="top"][data-archive-page] {
+  --paper:#f7f7f3; --paper-ink:#1e2827; --paper-muted:#56605d;
+  --paper-rule:#d1d5ce; --paper-well:#e8ebe5; --paper-raised:#fff;
+  --paper-brand:#195546; --paper-on-brand:#fff;
+  --folio-gutter:clamp(12px,2.1vw,40px); --album-gap:clamp(10px,1.05vw,18px);
+  --v3-card-bg:var(--paper-raised); --v3-muted:var(--paper-muted); --v3-ink:var(--paper-ink);
+  background:var(--paper); color:var(--paper-ink);
+  padding-inline:var(--folio-gutter); padding-top:0;
+
+  & .v3-global-toolbar {
+    padding:10px 0; min-height:55px; border:0; border-bottom:1px solid var(--paper-rule);
+    border-radius:0; background:var(--paper);box-shadow:none;backdrop-filter:none;
+  }
+  & .v3-top-navigation .v3-sidebar-navigation {background:none;border:0;border-radius:0;gap:2px}
+  & .v3-top-navigation .v3-sidebar-navigation button {border:0;border-radius:4px;box-shadow:none;color:var(--paper-muted)}
+  & .v3-top-navigation .v3-sidebar-navigation button[aria-current=page] {background:none;color:var(--paper-ink);box-shadow:inset 0 -2px var(--paper-brand);border-radius:0}
+  & .v3-preview-brand {background:none;border:0;box-shadow:none}
+  & .v3-preview-brand-name {letter-spacing:-.035em}
+  & .v3-narrow-archive-actions {display:none}
+  & .v3-real-topbar-actions>button,& .v3-real-more-tools>summary {
+    background:transparent;border:1px solid transparent;border-radius:6px;box-shadow:none;color:var(--paper-ink);
+  }
+  & .v3-real-topbar-actions>button:not(:disabled):hover,& .v3-real-more-tools>summary:hover {background:var(--paper-well);color:var(--paper-ink);border-color:transparent;transform:none}
+  & .v3-real-topbar-actions>button.v3-real-action-primary,
+  & .v3-real-topbar-actions>button.v3-real-action-primary:not(:disabled):hover {background:var(--paper-brand);color:var(--paper-on-brand);border:1px solid transparent;box-shadow:none}
+  & .v3-real-topbar-actions>button.v3-real-action-primary:hover {text-decoration:underline}
+  & .v3-workspace-content {padding:0 0 20px;gap:14px}
+  & #v3-real-archive-controls {
+    background:transparent;backdrop-filter:none;box-shadow:none;border:0;border-bottom:1px solid var(--paper-rule);border-radius:0;
+    padding:0 0 8px;gap:3px 8px;
+  }
+  & #v3-real-archive-controls .v3-view-library>div {border-color:var(--paper-rule)}
+  & #v3-real-archive-controls :is(.v3-view-library button,.v3-toolbar-modes button,.archive-search-toggle,.v3-filter-trigger,.v3-real-extra-views) {
+    border-radius:5px;background:transparent;color:var(--paper-muted);box-shadow:none;border:1px solid transparent;
+  }
+  & #v3-real-archive-controls :is(.v3-view-library,.v3-toolbar-modes) button[aria-pressed=true] {
+    background:var(--paper-well);color:var(--paper-brand);border-color:transparent;box-shadow:inset 0 -2px var(--paper-brand);
+  }
+  & #v3-real-archive-controls :is(.v3-view-library button,.v3-toolbar-modes button,.archive-search-toggle,.v3-filter-trigger):hover {background:var(--paper-well);color:var(--paper-ink)}
+  & #v3-real-archive-controls .v3-real-results {border-color:var(--paper-rule)}
+  & #v3-real-archive-controls .v3-archive-display-bar {border:0;background:none;box-shadow:none;padding:0;gap:5px 12px}
+  & #v3-real-archive-controls .v3-archive-display-bar :is(button,select,summary) {background:transparent;border:1px solid var(--paper-rule);color:var(--paper-ink);box-shadow:none;border-radius:5px}
+  & #v3-real-archive-controls .v3-display-options-body {background:var(--paper-raised)}
+  & #v3-real-archive-controls .v3-poster-size-narrow {display:none}
+  & :is(.v3-real-gallery-panel,.v3-real-index-panel,.v3-wallet-deck) {padding:0;background:transparent;box-shadow:none;border:0;backdrop-filter:none;border-radius:0}
+  & .v3-real-poster-grid[data-display-tint] {grid-template-columns:repeat(var(--archive-columns,4),minmax(0,1fr));gap:calc(var(--album-gap) + 5px) var(--album-gap)}
+  & .v3-real-poster-grid .v3-real-poster-card {border:1px solid var(--paper-rule);border-radius:7px;box-shadow:none;background:var(--paper-raised);transition:border-color .15s}
+  & .v3-real-poster-grid .v3-real-poster-card:hover {box-shadow:none;border-color:var(--paper-muted);transform:none}
+  & .v3-real-poster-grid .v3-real-poster-card .v3-real-poster-meta {padding:10px 11px 12px;gap:3px;text-align:start;background:var(--paper-raised)}
+  & [data-display-tint=true] .v3-real-poster-card .v3-real-poster-meta {background:color-mix(in srgb,var(--v3-cover-tint,var(--poster-a,var(--paper-brand))) 7%,var(--paper-raised))}
+  & .v3-real-poster-grid .v3-real-poster-meta strong {order:-2;color:var(--paper-ink);font-size:calc(15px * var(--caption-scale,1));line-height:1.43}
+  & .v3-real-poster-grid .v3-real-poster-meta small {color:var(--paper-muted);font-size:calc(12px * var(--caption-scale,1));line-height:1.4}
+  & .v3-real-poster-grid .v3-copy-date {font-variant-numeric:tabular-nums}
+  & .v3-real-poster-grid .v3-copy-context {order:1;letter-spacing:.018em}
+  & .v3-real-poster-grid .v3-poster-ticket-line {order:2;border-top:1px solid var(--paper-rule);padding-top:5px;margin-top:3px}
+  & .v3-wallet-layout-controls {gap:8px 16px;padding-block:1px 5px}
+  & .v3-wallet-view-switch {display:inline-flex;align-items:center;padding:2px;border:1px solid var(--paper-rule);border-radius:6px;background:var(--paper-well)}
+  & .v3-wallet-view-switch button {cursor:pointer;min-height:29px;min-width:43px;padding:3px 10px;border:1px solid transparent;border-radius:4px;background:transparent;box-shadow:none;color:var(--paper-muted);font:inherit;font-size:13px}
+  & .v3-wallet-view-switch button[aria-pressed=true] {border-color:var(--paper-rule);background:var(--paper-raised);color:var(--paper-brand);font-weight:700}
+  & .v3-wallet-layout-controls select {min-height:35px;border:1px solid var(--paper-rule);border-radius:5px;background:var(--paper-raised);color:var(--paper-ink)}
+  & .v3-collection-wallet.v3-wallet-pass,& .v3-collection-wallet.v3-wallet-pass:hover {border:1px solid var(--paper-rule);border-radius:8px;box-shadow:none;transform:none;background:var(--paper-raised)}
+  & .v3-wallet-deck .v3-stub-backdrop {display:none}
+  & .v3-wallet-pass-art::after {display:none}
+  & .v3-wallet-pass-pill {border:0;border-radius:3px;background:#172523e6;color:white;backdrop-filter:none}
+  & .v3-wallet-pass-body {background:var(--paper-raised);color:var(--paper-ink);border-top:2px solid color-mix(in srgb,var(--ticket-a) 52%,var(--paper-rule))}
+  & .v3-wallet-pass-body > h3 {font-size:16px;line-height:1.38}
+  & .v3-wallet-pass-body .v3-collection-wallet-price {color:var(--paper-ink)}
+  & .v3-wallet-compact-list {display:block;gap:0;border-block:1px solid var(--paper-rule)}
+  & .v3-wallet-compact-row {border:0;border-bottom:1px solid var(--paper-rule);border-radius:0;background:transparent;box-shadow:none;padding:12px 5px}
+  & .v3-wallet-compact-row {width:100%;grid-template-columns:minmax(0,1.45fr) minmax(10rem,.74fr) minmax(0,1.15fr) minmax(4rem,.25fr);gap:12px;align-items:baseline;text-align:start}
+  & .v3-wallet-compact-row strong {font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+  & .v3-wallet-row-time,& .v3-wallet-row-place {color:var(--paper-muted);font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+  & .v3-wallet-row-price {text-align:end;font-variant-numeric:tabular-nums;color:var(--paper-ink)}
+  & .v3-wallet-compact-row:last-child {border-bottom:0}
+  & .v3-wallet-compact-row:hover {background:var(--paper-well)}
+  & .v3-wallet-layout-controls :is(button,select):focus-visible {outline:2px solid var(--paper-brand);outline-offset:3px}
+  @media(min-width:1320px){& #v3-real-archive-controls .v3-view-library button svg {display:none}}
+  @media(max-width:800px){
+    & .v3-global-toolbar {padding:8px 0 6px}
+    & .v3-real-topbar-actions {display:flex;justify-content:flex-start;gap:3px;flex-wrap:wrap}
+    & .v3-real-topbar-actions>button,& .v3-real-more-tools>summary {min-height:36px;padding:4px 7px;font-size:12px}
+    & .v3-real-topbar-stats {display:flex;align-items:center}
+    & .v3-mobile-navigation {border:1px solid var(--paper-rule);border-radius:8px;background:var(--paper-raised);box-shadow:none;backdrop-filter:none}
+    & .v3-mobile-navigation button[aria-current=page] {background:var(--paper-well);color:var(--paper-brand)}
+  }
+  @media(max-width:680px){
+    & .v3-wallet-compact-row {grid-template-columns:minmax(0,1fr) max-content;gap:2px 10px}
+    & .v3-wallet-row-time,& .v3-wallet-row-place {grid-column:1}
+    & .v3-wallet-row-price {grid-column:2;grid-row:1/3;align-self:center}
+    & .v3-real-topbar-actions>.v3-secondary-archive-action {display:none}
+    & .v3-narrow-archive-actions {display:grid;gap:3px;border-bottom:1px solid var(--paper-rule);padding-bottom:5px}
+    & .v3-real-topbar-actions .v3-real-more-tools {margin-inline-start:auto}
+    & .v3-real-topbar {gap:4px}
+    & .v3-workspace-content {gap:9px}
+    & #v3-real-archive-controls .v3-poster-size-wide {display:none}
+    & #v3-real-archive-controls .v3-poster-size-narrow {display:inline-flex}
+    & .v3-real-poster-grid[data-display-tint] {grid-template-columns:repeat(var(--archive-mobile-columns,2),minmax(0,1fr))}
+    & .v3-real-poster-grid .v3-real-poster-card .v3-real-poster-meta {padding:8px;gap:2px}
+    & .v3-real-poster-grid .v3-real-poster-meta strong {font-size:calc(14px * var(--caption-scale,1))}
+    & .v3-wallet-layout-controls {gap:6px 10px}
+    & .v3-wallet-layout-controls label {gap:3px}
+  }
+}
+:root[data-appearance=dark] .v3-workspace-shell[data-archive-page][data-ui-system=v3][data-v3-navigation=top] {
+  --paper:#151b1a;--paper-raised:#202826;--paper-well:#2b3733;--paper-rule:#43504a;
+  --paper-ink:#eff2eb;--paper-muted:#b3c1b9;--paper-brand:#a9dbc2;--paper-on-brand:#132d23;
+  --v3-ink:var(--paper-ink);--v3-muted:var(--paper-muted);--v3-card-bg:var(--paper-raised);
+  background:var(--paper);
+}
