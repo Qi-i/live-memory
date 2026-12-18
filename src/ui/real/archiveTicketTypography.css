@@ -1,0 +1,50 @@
+/* Scoped to the web archive. At wide sizes a stub remains ticket-sized;
+   additional room buys another column, rather than an empty strip. */
+.v3-workspace-shell[data-ui-system=v3][data-v3-navigation=top][data-archive-page] {
+  & .v3-stubs-deck {padding:0;border:0;background:none;box-shadow:none;border-radius:0}
+  & .v3-stubs-deck .v3-collection-stubs {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,21.5rem),1fr));gap:12px;align-items:stretch}
+  & .v3-stubs-deck .v3-collection-stub {
+    position:relative;isolation:isolate;display:grid;grid-template-columns:clamp(75px,6vw,94px) minmax(0,1fr);
+    grid-template-rows:auto;min-width:0;height:auto;min-height:0;overflow:hidden;
+    border:1px solid var(--paper-rule);border-radius:7px;background:var(--paper-raised);color:var(--paper-ink);box-shadow:none;
+  }
+  & .v3-stubs-deck .v3-collection-stub:is(:hover,:focus-within) {border-color:var(--paper-muted);transform:none;box-shadow:none}
+  & .v3-stubs-deck .v3-collection-stub-cover {position:relative;align-self:stretch;padding:0;height:auto;border-right:1px dashed var(--paper-rule);overflow:hidden}
+  & .v3-stubs-deck .v3-fullbleed-poster {position:absolute;inset:0}
+  & .v3-stubs-deck .v3-fullbleed-fallback {background:color-mix(in srgb,var(--ticket-a) 12%,var(--paper-well));color:var(--paper-ink);font-size:14px;font-weight:600}
+  & .v3-stubs-deck .v3-collection-stub-main {position:relative;display:flex;flex-direction:column;gap:4px;align-items:stretch;align-self:stretch;justify-content:flex-start;padding:10px 12px;height:auto}
+  & .v3-stubs-deck .v3-card-badge {align-self:start;background:transparent;box-shadow:none;border:0;padding:0;color:var(--paper-muted);letter-spacing:.02em;font-size:11px;font-weight:550}
+  & .v3-stubs-deck .v3-collection-stub-main>h3 {margin:0;color:var(--paper-ink);font-size:15px;line-height:1.4;display:block;overflow:visible}
+  & .v3-stub-open {display:block;max-width:100%;padding:0;border:0;border-radius:2px;box-shadow:none;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer;overflow-wrap:anywhere}
+  & .v3-stub-open:focus-visible {outline:2px solid var(--paper-brand);outline-offset:2px}
+  & .v3-stubs-deck .v3-card-artist {margin:0;font-size:12px;line-height:1.4;color:var(--paper-muted);white-space:normal;overflow-wrap:anywhere}
+  & .v3-stubs-deck .v3-collection-stub-main>dl {display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 7px;margin:2px 0 0}
+  & .v3-stubs-deck .v3-collection-stub-main>dl>div {display:contents}
+  & .v3-stubs-deck .v3-collection-stub-main dt {color:var(--paper-muted);font-size:11px;line-height:1.5}
+  & .v3-stubs-deck .v3-collection-stub-main dd {margin:0;color:var(--paper-ink);font:inherit;font-size:12px;line-height:1.4;white-space:normal;overflow-wrap:anywhere}
+  & .v3-stubs-deck .v3-card-foot-bar {display:flex;align-items:baseline;gap:7px;min-height:0;margin:3px 0 0;padding:5px 0 0;border:0;border-top:1px solid var(--paper-rule);color:var(--paper-ink)}
+  & .v3-stubs-deck .v3-card-seat {white-space:normal;min-width:0;color:var(--paper-muted);font-size:12px;overflow-wrap:anywhere}
+  & .v3-stubs-deck .v3-stub-price {margin-inline-start:auto;color:var(--paper-ink)!important;font-variant-numeric:tabular-nums;font-size:14px}
+  & .v3-stubs-deck .v3-collection-actions.v3-floating-actions {left:5px;right:auto;top:5px}
+  & .v3-real-poster-grid .v3-poster-ticket-line {align-items:baseline;flex-wrap:nowrap}
+  & .v3-poster-ticket-line .v3-ticket-seat {min-width:0;overflow-wrap:anywhere}
+  & .v3-poster-ticket-line .v3-ticket-price {flex:none;margin-inline-start:auto;text-align:end;font-variant-numeric:tabular-nums;font-weight:650;color:var(--paper-ink)}
+  /* Rows are shared only by the cards in one visual row. Missing and
+     disabled fields contribute no height. Titles and venues can wrap. */
+  @supports (grid-template-rows:subgrid) {
+    & .v3-real-poster-grid[data-display-tint] {row-gap:0}
+    & .v3-real-poster-grid .v3-real-poster-card {display:grid;grid-row:span 8;grid-template-rows:subgrid;row-gap:0;margin-block-end:var(--album-gap)}
+    & .v3-real-poster-grid .v3-real-poster-card .v3-real-poster-open {display:grid;grid-row:1/-1;grid-template-rows:subgrid;row-gap:0;align-items:stretch}
+    & .v3-real-poster-grid .v3-real-poster-card .v3-real-poster-image {grid-row:1;align-self:start}
+    & .v3-real-poster-grid .v3-real-poster-card .v3-real-poster-meta {grid-row:2/-1;display:grid;grid-template-rows:subgrid;grid-template-columns:minmax(0,1fr);row-gap:0;align-content:normal}
+    & .v3-real-poster-grid .v3-real-poster-meta>* {grid-column:1;align-self:start;order:0}
+    & .v3-real-poster-grid .v3-real-poster-meta>*+* {margin-block-start:2px}
+    & .v3-real-poster-meta>strong {grid-row:1}
+    & .v3-real-poster-meta>.v3-copy-artist {grid-row:2}
+    & .v3-real-poster-meta>.v3-copy-theme {grid-row:3}
+    & .v3-real-poster-meta>.v3-copy-date {grid-row:4}
+    & .v3-real-poster-meta>.v3-copy-place {grid-row:5}
+    & .v3-real-poster-meta>.v3-copy-context {grid-row:6}
+    & .v3-real-poster-meta>.v3-poster-ticket-line {grid-row:7}
+  }
+}

@@ -21,10 +21,10 @@
   & .v3-preview-brand {background:none;border:0;box-shadow:none}
   & .v3-preview-brand-name {letter-spacing:-.035em}
   & .v3-narrow-archive-actions {display:none}
-  & .v3-real-topbar-actions>button,& .v3-real-more-tools>summary {
+  & .v3-real-topbar-actions>:is(button,a:where(.ticket-watch-entry)),& .v3-real-more-tools>summary {
     background:transparent;border:1px solid transparent;border-radius:6px;box-shadow:none;color:var(--paper-ink);
   }
-  & .v3-real-topbar-actions>button:not(:disabled):hover,& .v3-real-more-tools>summary:hover {background:var(--paper-well);color:var(--paper-ink);border-color:transparent;transform:none}
+  & .v3-real-topbar-actions>:is(button,a:where(.ticket-watch-entry)):not(:disabled):hover,& .v3-real-more-tools>summary:hover {background:var(--paper-well);color:var(--paper-ink);border-color:transparent;transform:none}
   & .v3-real-topbar-actions>button.v3-real-action-primary,
   & .v3-real-topbar-actions>button.v3-real-action-primary:not(:disabled):hover {background:var(--paper-brand);color:var(--paper-on-brand);border:1px solid transparent;box-shadow:none}
   & .v3-real-topbar-actions>button.v3-real-action-primary:hover {text-decoration:underline}
@@ -82,7 +82,7 @@
   @media(max-width:800px){
     & .v3-global-toolbar {padding:8px 0 6px}
     & .v3-real-topbar-actions {display:flex;justify-content:flex-start;gap:3px;flex-wrap:wrap}
-    & .v3-real-topbar-actions>button,& .v3-real-more-tools>summary {min-height:36px;padding:4px 7px;font-size:12px}
+    & .v3-real-topbar-actions>:is(button,a:where(.ticket-watch-entry)),& .v3-real-more-tools>summary {min-height:36px;padding:4px 7px;font-size:12px}
     & .v3-real-topbar-stats {display:flex;align-items:center}
     & .v3-mobile-navigation {border:1px solid var(--paper-rule);border-radius:8px;background:var(--paper-raised);box-shadow:none;backdrop-filter:none}
     & .v3-mobile-navigation button[aria-current=page] {background:var(--paper-well);color:var(--paper-brand)}

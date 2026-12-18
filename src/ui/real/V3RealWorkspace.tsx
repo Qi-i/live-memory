@@ -52,6 +52,7 @@ import "./archiveDisplay.css";
 import { ArchiveSearchEntry } from "./ArchiveSearchEntry";
 import "./archiveToolbar.css";
 import "./archiveReadingRoom.css";
+import "./archiveTicketTypography.css";
 
 type Page = "档案" | "统计" | "城市" | "数据";
 type Mode = "海报"|"时间线"|"列表"|CollectionMode;
@@ -98,15 +99,19 @@ function ArchiveCardCopy({record,fields,theme,compact=false}:{record:EventRecord
   const date=compact?"":[fields.date&&record.date,fields.time&&record.time].filter(Boolean).join(" ");
   const place=[!compact&&fields.city&&record.city,fields.venue&&record.venue].filter(Boolean).join(" · ");
   const context=[fields.status&&statusLabels[effectiveStatus(record)],fields.countdown&&concertCountdown(record)].filter(Boolean).join(" · ");
-  const ticket=[fields.seat&&record.seat,fields.price&&record.price!=null?`¥${record.price}`:""].filter(Boolean);
+  const seat=fields.seat&&record.seat;
+  const price=fields.price&&record.price!=null?`¥${record.price}`:"";
   return <>
     {context&&<small className="v3-copy-context">{context}</small>}
     {fields.title&&<strong title={record.title}>{record.title}</strong>}
-    {fields.artists&&record.artists.length>0&&<small>{record.artists.join(" · ")}</small>}
-    {fields.theme&&theme&&<small>{theme}</small>}
+    {fields.artists&&record.artists.length>0&&<small className="v3-copy-artist">{record.artists.join(" · ")}</small>}
+    {fields.theme&&theme&&<small className="v3-copy-theme">{theme}</small>}
     {date&&<small className="v3-copy-date">{date}</small>}
     {place&&<small className="v3-copy-place">{place}</small>}
-    {ticket.length>0&&<small className="v3-poster-ticket-line">{ticket.map((value,i)=><span key={i}>{value}</span>)}</small>}
+    {(seat||price)&&<small className="v3-poster-ticket-line">
+      {seat&&<span className="v3-ticket-seat">{seat}</span>}
+      {price&&<span className="v3-ticket-price">{price}</span>}
+    </small>}
   </>;
 }
 function PosterCard({record,onOpen,onOpenMenu,frameRatio,onNaturalRatio,fields,theme}:{

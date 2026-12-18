@@ -182,7 +182,7 @@ function Wallet({records,onOpen,onOpenMenu,onEdit,onShare,presentation=false,wal
     </div>}
   </section>;
 }
-/** Horizontal Collector's Ticket Stub (Perforated physical ticket + barcode stub). */
+/** A compact keepsake: artwork, performance identity and the original seat/price. */
 function Stubs({records,onOpen,onOpenMenu,onEdit,onShare}:Omit<Props,"mode">){
   return <section className="v3-collection v3-stubs-deck" aria-label="票根视图">
     <div className="v3-collection-stubs">
@@ -190,26 +190,21 @@ function Stubs({records,onOpen,onOpenMenu,onEdit,onShare}:Omit<Props,"mode">){
         data-v3-record-id={record.id}
         onClick={()=>onOpen(record.id)}
         style={{"--ticket-a":record.colors[0],"--ticket-b":record.colors[1]} as CSSProperties}>
-        <StubBackdrop record={record}/>
         <Actions record={record} onOpen={onOpen} onOpenMenu={onOpenMenu} onEdit={onEdit} onShare={onShare} records={records} mode="票根"/>
         <div className="v3-collection-stub-cover"><FullBleedCover record={record}/></div>
         <div className="v3-collection-stub-main">
           <span className="v3-card-badge">{categoryLabels[record.category]} · {statusLabels[effectiveStatus(record)]}</span>
-          <h3>{record.title}</h3>
-          <p className="v3-card-artist">{record.artists.join(" · ")||"艺人待补"}</p>
+          <h3><button type="button" className="v3-stub-open" onClick={event=>{event.stopPropagation();onOpen(record.id);}}>{record.title}</button></h3>
+          {record.artists.length>0&&<p className="v3-card-artist">{record.artists.join(" · ")}</p>}
           <dl>
             <div><dt>日期</dt><dd>{[record.date,record.time].filter(Boolean).join(" ")||"待补"}</dd></div>
             <div><dt>场馆</dt><dd>{[record.city,record.venue].filter(Boolean).join(" · ")||"待补"}</dd></div>
           </dl>
-          <div className="v3-card-foot-bar">
-            <span className="v3-card-seat"><Ticket size={12}/>{record.seat||"未记录座位"}</span>
-            <strong className="v3-stub-price">{typeof record.price==="number"?"¥"+record.price.toLocaleString("zh-CN"):"—"}</strong>
-          </div>
+          {(record.seat||record.price!=null)&&<div className="v3-card-foot-bar">
+            {record.seat&&<span className="v3-card-seat"><Ticket size={12} aria-hidden="true"/>{record.seat}</span>}
+            {record.price!=null&&<strong className="v3-stub-price">¥{record.price.toLocaleString("zh-CN")}</strong>}
+          </div>}
         </div>
-        <span className="v3-collection-stub-number" aria-hidden="true">
-          <i className="v3-stub-barcode"/>
-          <span>LIVE · {record.date.slice(0,4)||"----"}</span>
-        </span>
       </article>)}
     </div>
   </section>;
