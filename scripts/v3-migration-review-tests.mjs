@@ -131,4 +131,46 @@ const changedBatch=await recover.exports.recoverUnbasedHistory(...args.slice(0,4
 },()=>{});
 assert.deepEqual(changedBatch,{updated:12,pending:1});
 assert.equal(baselines.has(localRows[0].id),false);
+baselines.clear();
+remoteRows[0].record.title="New title 0";
+let raceWrites=0;
+const race=await recover.exports.recoverUnbasedHistory({...localRepo,applyRemoteIfUnchanged:async(_before,incoming)=>{
+  assert.deepEqual(incoming.map(row=>row.id),localRows.slice(1).map(row=>row.id));
+  raceWrites++;
+  return {acceptedIds:incoming.map(row=>row.id),deferredIds:[]};
+}},cloudRepo,histLedger,allChoices,async copies=>{
+  assert.deepEqual(copies,localRows);
+  remoteRows[0].record.title="Changed during browser backup";
+  remoteRows[0].serverRevision="5";
+},()=>{});
+assert.deepEqual(race,{updated:12,pending:1});
+assert.equal(raceWrites,1);
+assert.equal(baselines.has(localRows[0].id),false);
 console.log("13 missing-history records: preserve local copies, no cloud writes, exact approvals, skip a newer cloud revision.");
+
+const sync=await load("../src/core/application/synchronizeRecords.ts",{
+  "../ports/CloudRecordAdapter":{RemoteRevisionChanged:class extends Error{}},
+  "../sync/revision":revision.exports,"../sync/policy":policy.exports});
+const ledgerSync=await load("../src/core/application/synchronizeWithLedger.ts",{"./synchronizeRecords":sync.exports});
+let browserRow=record("device-only-update","Browser title before recovery");
+let serverRow={record:{...browserRow,title:"App edit before recovery"},serverRevision:"4"};
+baselines.clear();
+const browser={scope:account,list:async()=>[structuredClone(browserRow)],applyRemoteIfUnchanged:async(before,incoming)=>{
+  assert.deepEqual(before,[browserRow]);
+  assert.equal(incoming.length,1);
+  browserRow=structuredClone(incoming[0]);
+  return {acceptedIds:[browserRow.id],deferredIds:[]};
+}};
+const accountCloud={...cloudRepo,listForSync:async()=>[structuredClone(serverRow)]};
+const approval={id:browserRow.id,localRevision:await revision.exports.recordRevision(browserRow),
+  remoteRevision:await revision.exports.recordRevision(serverRow.record)};
+assert.deepEqual(await recover.exports.recoverUnbasedHistory(browser,accountCloud,histLedger,[approval],
+  async rows=>assert.equal(rows[0].title,"Browser title before recovery"),()=>{}),{updated:1,pending:0});
+serverRow={record:{...serverRow.record,title:"Next App edit, same clock timestamp"},serverRevision:"5"};
+const subsequent=await ledgerSync.exports.synchronizeWithLedger(browser,accountCloud,histLedger);
+assert.deepEqual(subsequent.reviews,[]);
+assert.deepEqual(subsequent.downloadedIds,[browserRow.id]);
+assert.deepEqual(subsequent.uploadedIds,[]);
+assert.equal(browserRow.title,serverRow.record.title);
+assert.equal(baselines.get(browserRow.id),await revision.exports.recordRevision(serverRow.record));
+console.log("After one-time migration, another device edit pulls and records the new common version without review.");

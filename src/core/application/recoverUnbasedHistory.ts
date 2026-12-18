@@ -37,6 +37,9 @@ export async function recoverUnbasedHistory(
     assertScope();
   }
   if(!candidates.size)return {updated:0,pending:selected.length};
+  // Backup persistence can take time. Check the approved cloud and ledger
+  // versions after it completes, immediately before changing the local archive.
+  await saveBackup([...candidates.values()].map(x=>x.previous));
   const [latest,baselineAgain]=await Promise.all([cloud.listForSync(),ledger.snapshot()]);
   assertScope();
   const latestById=new Map(latest.map(x=>[x.record.id,x]));
@@ -46,7 +49,6 @@ export async function recoverUnbasedHistory(
       await recordRevision(now.record)!==entry.revision)candidates.delete(id);
   }
   if(!candidates.size)return {updated:0,pending:selected.length};
-  await saveBackup([...candidates.values()].map(x=>x.previous));
   assertScope();
   const applied=await local.applyRemoteIfUnchanged(snapshot,[...candidates.values()].map(x=>x.next),{includeMedia:true});
   assertScope();
