@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useRef,useState,type CSSProperties,type ReactNode} from "react";
+import {useEffect,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type ReactNode} from "react";
 import {createPortal} from "react-dom";
 import {CalendarDays,MapPin,Music2,Ticket,ArrowUpRight,MoreHorizontal} from "lucide-react";
 import type {EventRecord,WorkspacePreferences} from "../../domain";
@@ -213,6 +213,7 @@ function Calendar({records,onOpen}:Pick<Props,"records"|"onOpen">){
   const months=[...new Set(records.filter(r=>/^\d{4}-(0[1-9]|1[0-2])/.test(r.date)).map(r=>r.date.slice(0,7)))].sort().reverse();
   const newest=months[0];
   const [selectedMonth,setSelectedMonth]=useState(newest||new Date().toISOString().slice(0,7));
+  const [picked,setPicked]=useState("");
   const [year,month]=selectedMonth.split("-").map(Number);
   const start=new Date(year,month-1,1);
   const offset=(start.getDay()+6)%7;
@@ -220,21 +221,22 @@ function Calendar({records,onOpen}:Pick<Props,"records"|"onOpen">){
   const cells=Math.ceil((offset+days)/7)*7;
   const grouped=useMemo(()=>groupCalendarDays(records,selectedMonth),[records,selectedMonth]);
   const agenda=useMemo(()=>records.filter(record=>record.date.startsWith(selectedMonth))
-    .slice().sort((a,b)=>a.date.localeCompare(b.date)||a.title.localeCompare(b.title)),
+    .slice().sort((a,b)=>a.date.localeCompare(b.date)||(a.time||"").localeCompare(b.time||"")||a.title.localeCompare(b.title)),
     [records,selectedMonth]);
+  const selectedDay=agenda.some(record=>record.date===picked)?picked:"";
+  const visibleAgenda=selectedDay?agenda.filter(record=>record.date===selectedDay):agenda;
+  function chooseMonth(value:string){if(value){setPicked("");setSelectedMonth(value);}}
   function move(delta:number){
     const next=new Date(year,month-1+delta,1);
-    setSelectedMonth(`${next.getFullYear()}-${String(next.getMonth()+1).padStart(2,"0")}`);
+    chooseMonth(`${next.getFullYear()}-${String(next.getMonth()+1).padStart(2,"0")}`);
   }
   return <section className="v3-collection v3-collection-calendar" aria-label="日历视图">
-    <header><span>YOUR LIVE CALENDAR</span><h2>演出日历</h2>
-      <p>按月查看实际演出安排，点击或右键场次管理档案。</p></header>
+    <header><h2>演出日历</h2></header>
     <div className="v3-collection-month-nav">
       <button type="button" onClick={()=>move(-1)} aria-label="上个月">‹</button>
-      <label className="v3-calendar-month-picker"><input aria-label="选择演出月份" type="month" value={selectedMonth} onChange={e=>{if(e.target.value)setSelectedMonth(e.target.value)}}/></label>
+      <label className="v3-calendar-month-picker"><input aria-label="选择演出月份" type="month" value={selectedMonth} onChange={e=>chooseMonth(e.target.value)}/></label>
       <button type="button" onClick={()=>move(1)} aria-label="下个月">›</button>
-      <button type="button" onClick={()=>setSelectedMonth(new Date().toISOString().slice(0,7))}>本月</button>
-      <span className="v3-calendar-month-count">{agenda.length} 场</span>
+      <button type="button" onClick={()=>{const now=new Date();chooseMonth(now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0"));}}>本月</button>
     </div>
     <div className="v3-calendar-spread">
     <div className="v3-collection-calendar-grid" role="grid" aria-label={selectedMonth+" 演出日历"}>
@@ -243,20 +245,23 @@ function Calendar({records,onOpen}:Pick<Props,"records"|"onOpen">){
         const day=index-offset+1;
         const active=day>=1&&day<=days;
         const events=active?grouped.get(day)||[]:[];
-        return <div className={events.length?"has-events":""} key={index} role="gridcell">
-          {active&&<><time dateTime={selectedMonth+"-"+String(day).padStart(2,"0")}>{day}</time>
-            {events.map(record=><button key={record.id} type="button" data-v3-record-id={record.id}
-              onClick={()=>onOpen(record.id)} title={record.title}>{record.title}</button>)}</>}
+        const date=selectedMonth+"-"+String(day).padStart(2,"0");
+        return <div className={events.length?"has-events":active?"":"outside-month"} key={index} role="gridcell">
+          {active&&(events.length?<button type="button" className="v3-calendar-day" aria-pressed={selectedDay===date}
+            aria-label={month+"月"+day+"日，"+events.length+"场演出"} onClick={()=>setPicked(selectedDay===date?"":date)}>
+            <time dateTime={date}>{day}</time><span>{events.length===1?events[0].title:events.length+" 场演出"}</span></button>
+            :<time dateTime={date}>{day}</time>)}
         </div>;
       })}
     </div>
     <div className="v3-collection-calendar-agenda" aria-label="本月演出列表">
-      <h3>{month}月演出 <small>{agenda.length} 场</small></h3>
+      <div className="v3-agenda-heading" aria-live="polite"><h3>{month}月{selectedDay?Number(selectedDay.slice(-2))+"日":""}演出 <small>{visibleAgenda.length} 场</small></h3>
+        {selectedDay&&<button type="button" onClick={()=>setPicked("")}>查看整月</button>}</div>
       {agenda.length===0?<p className="v3-collection-agenda-empty">本月还没有演出记录</p>:
-        agenda.map(record=><button key={record.id} type="button" data-v3-record-id={record.id}
+        visibleAgenda.map(record=><button key={record.id} type="button" data-v3-record-id={record.id}
           onClick={()=>onOpen(record.id)} className="v3-collection-agenda-item">
           <span className="v3-collection-agenda-date"><b>{Number(record.date.slice(-2))}</b>
-            <small>{record.date.slice(0,7)}</small></span>
+            <small>{record.time||"日"}</small></span>
           <span className="v3-calendar-poster"><Artwork record={record}/></span>
           <span className="v3-collection-agenda-copy">
             <strong>{record.title}</strong>
@@ -268,18 +273,37 @@ function Calendar({records,onOpen}:Pick<Props,"records"|"onOpen">){
     </div>
   </section>;
 }
+// CSS multi-columns can leave entire desktop columns unused when one group is tall.
+// Place each intrinsic-height group on the next available grid track in DOM order.
+function useCatalogShelves(){
+  const root=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{
+    const host=root.current;if(!host||typeof ResizeObserver==="undefined")return;
+    const nodes=new Set<HTMLElement>();
+    const measure=(el:HTMLElement)=>{const span=String(Math.ceil((el.getBoundingClientRect().height+12)/4));if(el.style.getPropertyValue("--catalog-span")!==span)el.style.setProperty("--catalog-span",span);};
+    const sizes=new ResizeObserver(entries=>entries.forEach(({target})=>measure(target as HTMLElement)));
+    const sync=()=>{for(const item of nodes)if(item.parentElement!==host){sizes.unobserve(item);nodes.delete(item);}
+      for(const child of host.children){const item=child as HTMLElement;if(!nodes.has(item)){nodes.add(item);sizes.observe(item);measure(item);}}};
+    host.dataset.packed="true";sync();const children=new MutationObserver(sync);children.observe(host,{childList:true});
+    return()=>{sizes.disconnect();children.disconnect();delete host.dataset.packed;};
+  },[]);
+  return root;
+}
 function Places({records,onOpen}:Pick<Props,"records"|"onOpen">){
-  const groups=useMemo(()=>groupByCity(records),[records]);
+  const shelves=useCatalogShelves();
+  const groups=useMemo(()=>groupByCity(records).map(([city,rows])=>[city,[...rows].sort((a,b)=>b.date.localeCompare(a.date)||a.title.localeCompare(b.title,"zh"))] as const),[records]);
+  const [expanded,setExpanded]=useState<Set<string>>(()=>new Set());
+  const toggle=(city:string)=>setExpanded(prev=>{const next=new Set(prev);if(next.has(city))next.delete(city);else next.add(city);return next;});
   return <section className="v3-collection" aria-label="城市场馆视图">
-    <header><span>WHERE IT HAPPENED</span><h2>城市与场馆</h2>
-      <p>{groups.length} 座城市，按场次数量整理你的真实现场。</p></header>
-    <div className="v3-collection-places-grid">
+    <header><h2>城市与场馆</h2><p>{groups.length} 座城市 · {records.length} 场演出</p></header>
+    <div ref={shelves} className="v3-collection-places-grid">
       {groups.map(([city,items])=><article key={city}
         style={{"--ticket-a":items[0]?.colors?.[0]} as CSSProperties}>
         <header><MapPin size={16}/><h3>{city}</h3><strong>{items.length} 场</strong></header>
         <p>{new Set(items.map(r=>r.venue.trim()).filter(Boolean)).size} 个场馆 · 最近 {items[0]?.date||"日期待补"}</p>
-        <div>{items.map(record=><button type="button" key={record.id} data-v3-record-id={record.id} onClick={()=>onOpen(record.id)}>
-          <span>{record.title}</span><time>{record.date}</time><ArrowUpRight size={14}/></button>)}</div>
+        <div className="v3-city-shows">{(expanded.has(city)?items:items.slice(0,3)).map(record=><button type="button" key={record.id} data-v3-record-id={record.id} onClick={()=>onOpen(record.id)}>
+          <strong>{record.title}</strong><small><time dateTime={record.date}>{record.date}</time>{record.venue&&" · "+record.venue}</small></button>)}</div>
+        {items.length>3&&<button type="button" className="v3-city-toggle" aria-expanded={expanded.has(city)} onClick={()=>toggle(city)}>{expanded.has(city)?"收起场次":"展开其余 "+(items.length-3)+" 场"}</button>}
       </article>)}
     </div>
   </section>;
@@ -359,6 +383,8 @@ function Itinerary({records,onOpen}:Pick<Props,"records"|"onOpen">){
   </section>;
 }
 function TourThemes({records,onOpen,onEdit,onShareGroup,themeEvidence,onConfirmTheme}:Omit<Props,"mode"|"onShare"|"onOpenMenu">){
+  const shelves=useCatalogShelves();
+  const [expanded,setExpanded]=useState<Set<string>>(()=>new Set());
   const [artist,setArtist]=useState("");
   const concertArtists=useMemo(()=>[...new Set(records.filter(r=>r.category==="concert"&&!r.deletedAt).flatMap(r=>r.artists.map(a=>a.trim()).filter(Boolean)))].sort((a,b)=>a.localeCompare(b,"zh")),[records]);
   const selectedArtist=concertArtists.includes(artist)?artist:"";
@@ -379,7 +405,7 @@ function TourThemes({records,onOpen,onEdit,onShareGroup,themeEvidence,onConfirmT
     </div>
     {error&&<p role="alert">{error}</p>}
     {!shown.length&&<p className="v3-collection-empty">{pendingOnly?"暂无待确认主题":"暂无已填写艺人的演唱会档案"}</p>}
-    <div className="v3-tour-catalog">{shown.map(group=><section className={`v3-tour-artist${!pendingOnly&&(group.records.length>3||group.themes.length>1)?" has-extended":""}`} key={group.artist}>
+    <div ref={shelves} className="v3-tour-catalog">{shown.map(group=><section className={`v3-tour-artist${!pendingOnly&&(group.records.length>3||group.themes.length>1)?" has-extended":""}`} key={group.artist}>
       <div className="v3-tour-artist-heading"><h3>{group.artist}</h3><small>{group.records.length} 场</small>
         {onShareGroup&&group.themes.length>1&&<button className="v3-tour-button" type="button" onClick={()=>onShareGroup(group.records,group.artist+" · 我的现场")}>分享全部</button>}</div>
       <div className="v3-tour-grid">{group.themes.filter(t=>!pendingOnly||pending(t.key)).map(theme=>{
@@ -409,9 +435,10 @@ function TourThemes({records,onOpen,onEdit,onShareGroup,themeEvidence,onConfirmT
             </div>
           </div>
         </div>
-        {multiple&&<ul className="v3-tour-sessions" aria-label={theme.name+"场次"}>{theme.records.map(r=><li key={r.id}>
+        {multiple&&<ul className="v3-tour-sessions" aria-label={theme.name+"场次"}>{(expanded.has(correctionKey)?theme.records:theme.records.slice(0,5)).map(r=><li key={r.id}>
           <button className="v3-tour-show" type="button" data-v3-record-id={r.id} onClick={()=>onOpen(r.id)} aria-label={"查看 "+r.city+" "+r.date+" "+r.title}><span>{r.city||"地点待补"}{r.venue&&<small>{r.venue}</small>}</span><time dateTime={r.date}>{r.date||"日期待补"}</time></button>
         </li>)}</ul>}
+        {theme.records.length>5&&<button type="button" className="v3-city-toggle" aria-expanded={expanded.has(correctionKey)} onClick={()=>setExpanded(current=>{const next=new Set(current);if(next.has(correctionKey))next.delete(correctionKey);else next.add(correctionKey);return next;})}>{expanded.has(correctionKey)?"收起场次":"展开其余 "+(theme.records.length-5)+" 场"}</button>}
         {((onEdit&&multiple)||(canConfirm&&(multiple||editingTheme)))&&<div className="v3-tour-footer-tools">
           {onEdit&&multiple&&<details className="v3-tour-corrections"><summary>编辑场次</summary>{theme.records.map(r=><button className="v3-tour-button" type="button" key={r.id} onClick={()=>onEdit(r)}>{r.city} · {r.date} · 编辑</button>)}</details>}
           {onConfirmTheme&&canConfirm&&(multiple||editingTheme)&&<div className="v3-tour-corrections">
