@@ -1097,12 +1097,10 @@ export function V3RealWorkspace() {
           {canEditLocal?"新增本机演出":"新增演出"}</button>}
         {canEditAccount && <button className="v3-real-sync-trigger" type="button" onClick={()=>void safeSync()} disabled={!runtimeReady||syncBusy||snapshot.busy}>
           {syncBusy?"同步中…":transferApproval?"确认同步":"同步"}</button>}
-        {page==="档案"&&<>
-          <button className="v3-secondary-archive-action" type="button" onClick={()=>{setShareRecord(null);setShareGroup(null);setSharing(true);}}
-            disabled={!shareCandidates.length}>制作分享图</button>
-          {canEdit && <button className="v3-secondary-archive-action" type="button" onClick={()=>setImportOpen(true)}
-            disabled={snapshot.busy||syncBusy||restoreBusy}>批量导入</button>}
-        </>}
+        {page!=="数据"&&<button className="v3-secondary-archive-action" type="button" onClick={()=>{setShareRecord(null);setShareGroup(null);setSharing(true);}}
+          disabled={!shareCandidates.length}>制作分享图</button>}
+        {page==="档案"&&canEdit&&<button className="v3-secondary-archive-action" type="button" onClick={()=>setImportOpen(true)}
+          disabled={snapshot.busy||syncBusy||restoreBusy}>批量导入</button>}
         <button type="button" className="v3-refresh-archive" aria-label="刷新档案" title="刷新档案"
           disabled={snapshot.busy||syncBusy} onClick={()=>{setReload(n=>n+1);reconnectCloud(true);}}>
           <RefreshCw size={16} aria-hidden="true"/>
@@ -1113,9 +1111,9 @@ export function V3RealWorkspace() {
         }}>
           <summary aria-label="更多工具">更多</summary>
           <div className="v3-real-more-menu">
-            {page==="档案"&&<div className="v3-narrow-archive-actions">
+            {page!=="数据"&&<div className="v3-narrow-archive-actions">
               <button type="button" disabled={!shareCandidates.length} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setShareRecord(null);setShareGroup(null);setSharing(true);}}><Share2 size={15} aria-hidden="true"/> 制作分享图</button>
-              {canEdit&&<button type="button" disabled={snapshot.busy||syncBusy||restoreBusy} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setImportOpen(true);}}><Upload size={15} aria-hidden="true"/> 批量导入</button>}
+              {page==="档案"&&canEdit&&<button type="button" disabled={snapshot.busy||syncBusy||restoreBusy} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setImportOpen(true);}}><Upload size={15} aria-hidden="true"/> 批量导入</button>}
             </div>}
             <button type="button" onClick={event=>{
               event.currentTarget.closest("details")?.removeAttribute("open");
