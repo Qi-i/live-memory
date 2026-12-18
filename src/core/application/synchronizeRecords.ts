@@ -13,11 +13,15 @@ export interface SyncReviewItem {
   remote: EventRecord;
 }
 
+export type SyncPhase = "account" | "ledger-read" | "read" | "compare" | "upload" | "download" | "ledger-write";
+export type SyncOptions = { newRecordPolicy?: "none" | "pull-only" | "both"; onPhase?: (phase: SyncPhase) => void };
+
 export interface SyncRunResult {
   downloadedIds: string[];
   uploadedIds: string[];
   deferredIds: string[];
   reviews: SyncReviewItem[];
+  mediaDeferredIds?: string[];
   activity: SyncActivity;
 }
 
@@ -33,17 +37,22 @@ export interface SyncRunResult {
  * CAS RPC and safe baseline migration are complete. This service never assumes
  * "newer timestamp wins" and never clears the local record store.
  */
+function mediaBlocked(error: unknown): boolean {
+  return error instanceof Error && /^V3_(?:ACCOUNT_MEDIA_|OFFLINE_MEDIA_|OFFLINE_CACHE_UNAVAILABLE|MEDIA_UPLOAD_REQUIRED)/.test(error.message);
+}
+
 export async function synchronizeRecords(
   local: RecordRepository,
   cloud: CloudRecordAdapter,
   baselines: Pick<RevisionBaselineStore, "read" | "acknowledge">,
-  options: { newRecordPolicy?: "none" | "pull-only" | "both" } = {},
+  options: SyncOptions = {},
 ): Promise<SyncRunResult> {
   if (!local.scope || cloud.accountScope !== local.scope) {
     throw new Error("Sync was refused because the account scopes are different");
   }
   if (!cloud.identity.trim()) throw new Error("A cloud provider identity is required");
 
+  options.onPhase?.("read");
   const snapshot = await local.list();
   const remoteRecords = await (cloud.listForSync?.() ?? cloud.list());
   // The core must NOT assume every transport returns trustworthy unique IDs.
@@ -66,11 +75,13 @@ export async function synchronizeRecords(
   const downloadedIds: string[] = [];
   const uploadedIds: string[] = [];
   const deferred = new Set<string>();
+  const mediaDeferredIds: string[] = [];
   const reviews: SyncReviewItem[] = [];
   const downloadCandidates: EventRecord[] = [];
   const toUpload: Array<{ record: EventRecord; expected: string | null }> = [];
   const toAcknowledge: RevisionEntry[] = [];
 
+  options.onPhase?.("compare");
   for (const id of allIds) {
     const onDevice = localById.get(id);
     const envelope = remoteById.get(id);
@@ -107,6 +118,7 @@ export async function synchronizeRecords(
 
   // Compare against LIVE device state before upload. An editor may have saved
   // again while our cloud listing request was in flight.
+  if (toUpload.length) options.onPhase?.("upload");
   for (const candidate of toUpload) {
     const current = (await local.list()).find((record) => record.id === candidate.record.id);
     if (!current || !recordContentEqual(current, candidate.record, cloud.includeMedia)) {
@@ -122,7 +134,8 @@ export async function synchronizeRecords(
         : { ...candidate.record, media: [], mediaTombstones: undefined };
       acknowledged = await cloud.compareAndSwap(upload, candidate.expected);
     } catch (error) {
-      if (error instanceof RemoteRevisionChanged || (error instanceof Error && /^V3_(?:ACCOUNT_MEDIA|OFFLINE_MEDIA|MEDIA_UPLOAD_REQUIRED)/.test(error.message))) {
+      if (error instanceof RemoteRevisionChanged || mediaBlocked(error)) {
+        if (mediaBlocked(error)) mediaDeferredIds.push(candidate.record.id);
         // Re-check instead of inventing a conflict from one failed CAS.
         deferred.add(candidate.record.id);
         continue;
@@ -141,6 +154,7 @@ export async function synchronizeRecords(
   }
 
   if (downloadCandidates.length) {
+    options.onPhase?.("download");
     // Images must be actual verified offline bytes, not expiring signed URLs,
     // BEFORE any new local record is committed or its baseline acknowledged.
     const durableCandidates: EventRecord[] = [];
@@ -148,7 +162,7 @@ export async function synchronizeRecords(
       try{durableCandidates.push(cloud.prepareIncoming
         ? await cloud.prepareIncoming(candidate)
         : candidate);}
-      catch(error){if(error instanceof Error&&/^V3_(?:ACCOUNT_MEDIA|OFFLINE_MEDIA)/.test(error.message)){deferred.add(candidate.id);continue;}throw error;}
+      catch(error){if(mediaBlocked(error)){deferred.add(candidate.id);mediaDeferredIds.push(candidate.id);continue;}throw error;}
     }
     const accepted = await local.applyRemoteIfUnchanged(snapshot, durableCandidates, { includeMedia: cloud.includeMedia });
     downloadedIds.push(...accepted.acceptedIds);
@@ -180,6 +194,7 @@ export async function synchronizeRecords(
     uploadedIds,
     deferredIds: Array.from(deferred),
     reviews,
+    ...(mediaDeferredIds.length ? { mediaDeferredIds } : {}),
     activity,
   };
 }

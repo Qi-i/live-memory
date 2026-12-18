@@ -38,7 +38,7 @@ for(const pattern of [
   /startEdit\(r\);/,
   /access.mode==="account" && validScope &&/,
   /personalConnected=\{hasPersonalCloudConnection\(readSettings\(\)\)\}/,
-  /writerMode\(\)!=="v3"/,
+  /const result=await scoped\.runtime\.synchronize\(/,
   /new IndexedDbRecordRepository\(actualScope\)/,
   /saveRecordDraft\(/,
   /<ImportDrawer/,

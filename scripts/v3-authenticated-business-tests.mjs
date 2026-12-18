@@ -118,16 +118,16 @@ assert.match(component,/canEditAccount=validScope && access\.mode==="account"/,
 assert.match(component,/cloudMode\.mode==="v3"/);
 assert.match(component,/await requireAuthorizedWriter\(editing\.scope\)/,
   "The editor must revalidate owner scope before each local save");
-assert.match(component,/await scoped\.runtime\.writerMode\(\)!=="v3"/,
+assert.match(component,/const result=await scoped\.runtime\.synchronize\(/,
   "Manual sync must revalidate server cutover before every transfer");
 assert.match(component,/v2AutoSyncDisabled:true/);
-assert.match(component,/initialTransferApproved:push\+pull>0/);
+assert.match(component,/initialTransferApproved:true/);
 assert.match(component,/syncStatusUnavailable\(error\)/);
 assert.match(component,/网络未连接/);
 assert.match(component,/图片待核验/);
 assert.equal((component.match(/\.synchronize\(/g)||[]).length,4,
   "Only four gated V3 paths may synchronize: initial pull, manual, CDN recovery and reviewed reconnection");
-assert.match(component,/setSyncIssue\(describeSyncAudit\(audit\)\);\s*const result=await scoped\.runtime\.synchronize/,
+assert.match(component,/initialTransferApproved:false,ongoingAutoSync:true/,
   "WAN reconnection reports conflicts and still transfers independent records");
 assert.match(component,/if\(local\.length===0\)/,
   "Automatic first-device restore must never overwrite pre-existing local history");

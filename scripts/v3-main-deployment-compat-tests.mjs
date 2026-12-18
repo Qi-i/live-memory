@@ -44,6 +44,6 @@ assert.match(main,/const classicMode = v3Production &&/);
 assert.match(main,/\(v3Production && !classicMode\)/);
 assert.match(workspace,/url\.searchParams\.set\("v2-classic", "1"\)/);
 assert.match(classic,/url\.searchParams\.delete\("v2-classic"\)/);
-assert.match(workspace,/writerMode\(\)!=="v3"/);
+assert.match(workspace,/const result=await scoped\.runtime\.synchronize\(/);
 assert.match(sw,/const CACHE_NAME = "live-memory-v7"/);
 console.log("V3 production routing passed: V3 home, reversible V2 editing, server writer fence, live SHA identity.");

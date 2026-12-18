@@ -16,8 +16,18 @@ import { auditSyncReadOnly, type ReadOnlySyncAudit } from "../core/application/a
 import { reviewMigrationReadOnly, type MigrationReview } from "../core/application/reviewMigrationReadOnly";
 import { synchronizeWithLedger } from "../core/application/synchronizeWithLedger";
 import { bootstrapEquivalentBaselines, type BaselineBootstrapReport } from "../core/application/bootstrapEquivalentBaselines";
-import type { SyncRunResult } from "../core/application/synchronizeRecords";
+import type { SyncPhase, SyncRunResult } from "../core/application/synchronizeRecords";
 import type { CloudRecordEnvelope } from "../core/ports/CloudRecordAdapter";
+
+async function verifyAccountMediaCache<T>(operation: () => Promise<T>): Promise<T> {
+  try { return await operation(); }
+  catch (error) {
+    if (error instanceof Error && /^V3_OFFLINE_/.test(error.message)) throw error;
+    // Exceptions from CacheStorage are browser-specific (quota, access,
+    // corrupt or unavailable cache). Defer that attachment, not every record.
+    throw new Error("V3_OFFLINE_CACHE_UNAVAILABLE");
+  }
+}
 
 /**
  * A real, authenticated V3 runtime, but still OPT-IN and not imported by V2.
@@ -275,10 +285,12 @@ export class V3SyncRuntime {
     initialTransferApproved?: boolean;
     /** The signed-in account has enabled automatic synchronization. */
     ongoingAutoSync?: true;
+    onPhase?: (phase: SyncPhase) => void;
   }): Promise<SyncRunResult> {
     if (options?.v2AutoSyncDisabled !== true) {
       throw new Error("V3 sync cannot run concurrently with the V2 automatic sync engine");
     }
+    options.onPhase?.("account");
     // The server, not the caller, decides whether V2 clients are fenced.
     if (await this.remote.writerMode() !== "v3") {
       throw new Error("V3_SERVER_CUTOVER_NOT_ACTIVE: Existing V2 clients may still overwrite cloud records");
@@ -296,6 +308,7 @@ export class V3SyncRuntime {
       }
     }
     return synchronizeWithLedger(this.local, this.remote, this.ledger, {
+      onPhase:options.onPhase,
       newRecordPolicy: options.initialTransferApproved || automatic ? "both" : "none",
     });
   }
@@ -340,8 +353,8 @@ export async function createV3SyncRuntime(
           if (currentStorageScope() !== scope) throw new Error("V3_ACCOUNT_SESSION_CHANGED");
         },
         (asset) => resolveMediaSource(asset,true),
-        (asset,blob) => persistVerifiedOfflineMedia(asset,blob),
-        (asset) => hasVerifiedOfflineMedia(asset),
+        (asset,blob) => verifyAccountMediaCache(() => persistVerifiedOfflineMedia(asset,blob)),
+        (asset) => verifyAccountMediaCache(() => hasVerifiedOfflineMedia(asset)),
       );
     }
   } else {

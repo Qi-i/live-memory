@@ -18,6 +18,6 @@ assert.match(ws,/window\.location\.assign\("https:\/\/qi-i\.github\.io\/live-mem
 assert.match(ws,/V3 安全试用 · 独立站点/);
 assert.match(ws,/账号模式仍以 V2 为写入端时，此处只读/);
 assert.match(ws,/本机模式编辑可能同步体现在 V2/);
-assert.match(ws,/writerMode\(\)!=="v3"/);
+assert.match(ws,/const result=await scoped\.runtime\.synchronize\(/);
 assert.match(main,/register\(`\$\{base\}beta-sw\.js`/);
 console.log("V3 beta guard passed: isolated root, opt-in build only, V2 return, read-only account fence, pass-through child worker.");

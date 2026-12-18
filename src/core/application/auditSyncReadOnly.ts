@@ -95,9 +95,15 @@ export function describeSyncAudit({actions}: Pick<ReadOnlySyncAudit, "actions">)
 export function describeSyncRun(result: {
   reviews: ReadonlyArray<{action: "conflict" | "unbased-divergence"}>;
   deferredIds: readonly string[];
+  mediaDeferredIds?: readonly string[];
 }): SyncStatusMessage | null {
   const conflicts=result.reviews.filter(item=>item.action==="conflict").length;
-  return describeRecordSyncStatus({
-    conflicts, missingHistory:result.reviews.length-conflicts, reconcile:result.deferredIds.length,
+  const mediaCount = new Set(result.mediaDeferredIds).size;
+  const other = describeRecordSyncStatus({
+    conflicts, missingHistory:result.reviews.length-conflicts,
+    reconcile:Math.max(0,result.deferredIds.length-mediaCount),
   });
+  if (!mediaCount) return other;
+  return { label:other?.label==="同步需核对" ? other.label : "图片待核验",
+    detail:(other?.detail??"")+mediaCount+" 条档案的图片未能核验，已保留本机原件。" };
 }

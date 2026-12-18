@@ -2,7 +2,7 @@ import type { CloudRecordAdapter } from "../ports/CloudRecordAdapter";
 import type { RecordRepository } from "../ports/RecordRepository";
 import type { RevisionLedger } from "../ports/RevisionLedger";
 import type { RevisionEntry } from "../sync/baselines";
-import { synchronizeRecords, type SyncRunResult } from "./synchronizeRecords";
+import { synchronizeRecords, type SyncOptions, type SyncRunResult } from "./synchronizeRecords";
 
 /**
  * Production entry point for V3 record reconciliation. Takes an immutable,
@@ -16,7 +16,7 @@ export async function synchronizeWithLedger(
   local: RecordRepository,
   cloud: CloudRecordAdapter,
   ledger: RevisionLedger,
-  options: { newRecordPolicy?: "none" | "pull-only" | "both" } = {},
+  options: SyncOptions = {},
 ): Promise<SyncRunResult> {
   if (!local.scope || ledger.accountScope !== local.scope
     || cloud.accountScope !== local.scope
@@ -25,6 +25,7 @@ export async function synchronizeWithLedger(
     throw new Error("V3 ledger identity mismatch; cloud reconciliation refused");
   }
 
+  options.onPhase?.("ledger-read");
   const baseline = await ledger.snapshot();
   const pending: RevisionEntry[] = [];
   const result = await synchronizeRecords(local, cloud, {
@@ -33,6 +34,7 @@ export async function synchronizeWithLedger(
       pending.push(...items);
     },
   }, options);
+  options.onPhase?.("ledger-write");
   const commit = await ledger.commitIfUnchanged(baseline, pending);
   const deferred = new Set([...result.deferredIds, ...commit.deferredIds]);
   return { ...result, deferredIds: Array.from(deferred) };

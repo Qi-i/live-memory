@@ -1,3 +1,4 @@
+import type { SyncPhase } from "../../core/application/synchronizeRecords";
 import { archiveFieldLabels, normalizeArchiveFields, concertCountdown, type ArchiveFields, type ArchiveField, type ArchiveCardFields, type ArchiveCardMode } from "./archiveCardFields";
 import { groupConcertThemes } from "../../core/application/concertThemes";
 import { describeSyncAudit, describeSyncRun, type SyncStatusMessage } from "../../core/application/auditSyncReadOnly";
@@ -499,8 +500,8 @@ export function V3RealWorkspace() {
                 const audit=await runtime.audit();
                 if(alive&&currentStorageScope()===scope)
                   setSyncIssue(describeSyncAudit(audit));
-              }catch{
-                if(alive&&currentStorageScope()===scope)setSyncIssue(syncStatusUnavailable());
+              }catch(error){
+                if(alive&&currentStorageScope()===scope)setSyncIssue(syncStatusUnavailable(error));
               }
             }
           }
@@ -526,11 +527,11 @@ export function V3RealWorkspace() {
               }
             }).catch(()=>{});
         }
-      })().catch(()=>{
+      })().catch(error=>{
         if(alive&&currentStorageScope()===scope){
           if(knownLocalWriter(localStorage,scope,accountEndpoint)){
             setCloudMode({scope,mode:"v3",error:""});
-            setSyncIssue(syncStatusUnavailable());
+            setSyncIssue(syncStatusUnavailable(error));
           }else setCloudMode({scope,mode:"v2",error:"首次连接尚未完成账号核验，请联网后重试。"});
         }
       });
@@ -573,7 +574,7 @@ export function V3RealWorkspace() {
     });
     return ()=>{alive=false;};
   },[access.mode,access.user?.id,validScope,reload]);
-  useEffect(()=>{setNotice("");setSyncIssue(syncStatusUnavailable());setMapEditor(null);setRestorePreview(null);setSharing(false);setCardMenu(null);},[access.mode,access.user?.id]);
+  useEffect(()=>{setNotice("");setSyncIssue(null);setMapEditor(null);setRestorePreview(null);setSharing(false);setCardMenu(null);},[access.mode,access.user?.id]);
   const records=snapshot.scope===actualScope?snapshot.records:[];
   const captionsNeedThemes=mode==="海报"?cardFields.poster.theme:mode==="列表"&&cardFields.list.theme;
   const captionThemes=useMemo(()=>{
@@ -961,15 +962,12 @@ export function V3RealWorkspace() {
     if(!scoped||scoped.scope!==currentStorageScope()){setConnectionReload(n=>n+1);return;}
     syncInFlight.current=true;
     setSyncBusy(true);
+    let phase:SyncPhase="account";
     try{
-      if(await scoped.runtime.writerMode()!=="v3"||currentStorageScope()!==scoped.scope)
-        throw Error("V3_ACCOUNT_WRITER_NOT_ACTIVE");
-      const audit=await scoped.runtime.audit();
-      if(currentStorageScope()!==scoped.scope)return;
-      setSyncIssue(describeSyncAudit(audit));
-      const push=audit.actions["push-new"],pull=audit.actions["pull-new"];
+      // The explicit Sync click already approves transfer of one-sided records.
+      // Use the runtime's fenced snapshot instead of a separate full audit.
       const result=await scoped.runtime.synchronize({
-        v2AutoSyncDisabled:true, initialTransferApproved:push+pull>0,
+        v2AutoSyncDisabled:true, initialTransferApproved:true, onPhase:value=>{phase=value;},
       });
       if(currentStorageScope()!==scoped.scope)throw Error("V3_ACCOUNT_SESSION_CHANGED");
       setTransferApproval(null);
@@ -979,10 +977,10 @@ export function V3RealWorkspace() {
       setReload(n=>n+1);
     }catch(error){
       if(currentStorageScope()!==scoped.scope)return;
-      const status=syncStatusUnavailable(error);
+      const status=syncStatusUnavailable(error,phase);
       setSyncIssue(status);
       setNotice(status.detail);
-
+      setReload(n=>n+1);
     }finally{syncInFlight.current=false;setSyncBusy(false);}
   };
   useEffect(()=>{
@@ -1000,11 +998,6 @@ export function V3RealWorkspace() {
       syncInFlight.current=true;
       lastAutoSyncAt.current=Date.now();
       try{
-        if(await scoped.runtime.writerMode()!=="v3"||
-          currentStorageScope()!==scoped.scope)return;
-        const audit=await scoped.runtime.audit();
-        if(!active||currentStorageScope()!==scoped.scope)return;
-        setSyncIssue(describeSyncAudit(audit));
         const result=await scoped.runtime.synchronize({
           v2AutoSyncDisabled:true,initialTransferApproved:false,ongoingAutoSync:true,
         });
@@ -1488,16 +1481,30 @@ export function V3RealWorkspace() {
 
 
 
-function syncStatusUnavailable(error?: unknown): SyncStatusMessage {
+function syncStatusUnavailable(error?: unknown,phase?: SyncPhase): SyncStatusMessage {
   if(!navigator.onLine)return {label:"网络未连接",detail:"联网后可继续同步。"};
-  const code=error instanceof Error?error.message:"";
+  const code=error instanceof Error?error.name+": "+error.message:"";
+  if(/SESSION_CHANGED|USER.*SWITCH|ACCOUNT.*CHANGED|SIGN IN|NOT.AUTHENTICATED|JWT/i.test(code))
+    return {label:"账号需核验",detail:"网页未能确认当前账号会话。确认网页登录状态后再同步。（S1）"};
+  if(/failed to fetch|network|load failed|timeout/i.test(code))
+    return {label:"连接中断",detail:"网页未能完成向云端的请求。本机档案仍保留。（S2）"};
   if(/V3_REMOTE_INVENTORY_CHANGED/.test(code))
     return {label:"待同步",detail:"云端档案正在更新，稍后重新检查。"};
-  if(/MEDIA_(SIGNING|DOWNLOAD|CACHE|INVALID_PATH)/.test(code))
+  if(/MEDIA_(SIGNING|DOWNLOAD|CACHE|INVALID_PATH)|OFFLINE_CACHE_UNAVAILABLE/.test(code))
     return {label:"图片待核验",detail:"部分图片未能读取，网页保留了原档案。"};
   if(/WRITER_NOT_ACTIVE|SERVER_CUTOVER_NOT_ACTIVE/.test(code))
     return {label:"同步暂不可用",detail:"当前账号的云端写入版本未通过检查。"};
   if(/IndexedDB|ledger|transaction|QuotaExceeded/i.test(code))
     return {label:"同步未完成",detail:"浏览器未能保存本次同步，请重试。无需清除网页数据。"};
-  return {label:"同步未完成",detail:"本次同步未完成，请重试。"};
+  if(/V3 cloud operation failed|AMBIGUOUS_SNAPSHOT|server record|remote list/i.test(code))
+    return {label:"云端档案核验失败",detail:"网页未能确认云端档案版本，暂未合并。（S3）"};
+  const phases:Record<SyncPhase,string>={
+    account:"账号核验（S-A）", "ledger-read":"读取上次同步记录（S-LR）",
+    read:"读取档案（S-R）", compare:"比较档案版本（S-C）",
+    upload:"上传本机改动（S-U）", download:"接收云端改动（S-D）",
+    "ledger-write":"保存同步记录（S-LW）",
+  };
+  return {label:"同步未完成",detail:phase
+    ? "同步中断于"+phases[phase]+"。"
+    : "连接初始化未完成（S-I）。"};
 }

@@ -360,3 +360,24 @@ assert.deepEqual(isolatedPhoto.deferredIds,["other-photo"]);
 assert.equal((await photoCaseLocal.list()).find(r=>r.id==="one").title,"new cloud title");
 assert.equal(photoCaseBase.read("other-photo"),undefined);
 console.log("Verified account text sync is independent of unrelated media-signing or download failure.");
+
+// A disabled/quota-limited browser cache used to abort the whole round.
+const noCache={...blockedPhoto,id:"cache-blocked"};
+photoCaseCloud.updateFromOtherDevice(noCache);
+photoCaseCloud.updateFromOtherDevice(edit(first,"App title after cache error"));
+photoCaseCloud.prepareIncoming=async(row)=>{
+  if(row.id==="cache-blocked")throw Error("V3_OFFLINE_CACHE_UNAVAILABLE");
+  if(row.id==="other-photo")throw Error("V3_ACCOUNT_MEDIA_DOWNLOAD_FAILED");
+  return row;
+};
+const phases=[];
+const cacheFailure=await sync.synchronizeRecords(photoCaseLocal,photoCaseCloud,photoCaseBase,{newRecordPolicy:"both",onPhase:phase=>phases.push(phase)});
+assert.deepEqual(phases,["read","compare","download"]);
+assert.deepEqual(cacheFailure.downloadedIds,["one"]);
+assert.deepEqual(new Set(cacheFailure.mediaDeferredIds),new Set(["other-photo","cache-blocked"]));
+assert.equal(audit.describeSyncRun(cacheFailure).label,"图片待核验");
+assert.equal((await photoCaseLocal.list())[0].title,"App title after cache error");
+assert.equal(photoCaseBase.read("cache-blocked"),undefined);
+// Session-scope changes still fail closed rather than being treated as media issues.
+photoCaseCloud.prepareIncoming=async()=>{throw Error("V3_OFFLINE_ACCOUNT_CHANGED");};
+await assert.rejects(sync.synchronizeRecords(photoCaseLocal,photoCaseCloud,photoCaseBase,{newRecordPolicy:"both"}),/V3_OFFLINE_ACCOUNT_CHANGED/);
