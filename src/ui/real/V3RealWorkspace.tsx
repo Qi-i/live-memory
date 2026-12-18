@@ -2,7 +2,9 @@ import { CardCloudReviewAction, RecordSyncCheck, type RecordSyncAcceptance } fro
 import type { MigrationReviewItem } from "../../core/application/reviewMigrationReadOnly";
 import type { SyncPhase } from "../../core/application/synchronizeRecords";
 import { isHistoricalImportInstruction } from "../../core/application/importInstructionNote";
-import { archiveArtistOptions, compareArchiveRecords, hasArchiveArtist, type ArchiveSortDirection, type ArchiveSortField } from "../../core/application/archiveBrowse";
+import { archiveArtistOptions, compareArchiveRecords, type ArchiveSortDirection, type ArchiveSortField } from "../../core/application/archiveBrowse";
+import { countArchiveFacets, emptyArchiveFacets, matchesArchiveFacets, type ArchiveFacets } from "../../core/application/archiveFacets";
+import { FilteredCityWorkspace, InsightEmpty, InsightHeader, type InsightFiltersProps } from "./InsightFilters";
 import { archiveFieldLabels, normalizeArchiveFields, concertCountdown, type ArchiveFields, type ArchiveField, type ArchiveCardFields, type ArchiveCardMode } from "./archiveCardFields";
 import { groupConcertThemes } from "../../core/application/concertThemes";
 import { describeSyncAudit, describeSyncRun, type SyncStatusMessage } from "../../core/application/auditSyncReadOnly";
@@ -14,10 +16,9 @@ import { useExperienceTheme, type AppearanceMode } from "../../experience";
 import type { AppSettings, EventRecord, MediaAsset, WorkspacePreferences } from "../../domain";
 import { primaryMedia, mediaKindLabels, sourceLabels, statusLabels, categoryLabels, effectiveStatus } from "../../domain";
 import { currentStorageScope, listRecords, normalizeRecord, readSettings, writeSettings, storageScopeKey } from "../../storage";
-import { VenueView } from "../../archive";
 import type { V3SyncRuntime } from "../../infrastructure/createV3SyncRuntime";
 import { resolveMediaSource, useCachedMediaSrc } from "../../mediaCache";
-import { describeRealArchive, isWatchedRealRecord } from "../../core/application/describeRealArchive";
+import { describeRealArchive, isWatchedRealRecord, type RealArchiveReadModel } from "../../core/application/describeRealArchive";
 import { saveRecordDraft } from "../../core/application/saveRecordDraft";
 import { rememberLocalWriter, knownLocalWriter, canSaveLocalAccountDraft } from "../../core/application/localWriterMode";
 import { confirmedThemeDraft } from "../../core/application/concertThemes";
@@ -249,23 +250,20 @@ function RecordIndexCard({record,onOpen,onOpenMenu,frameRatio,fields,theme}:{
     </div>
   </article>;
 }
-function RealStatistics({ records }: { records: EventRecord[] }) {
-  const [year,setYear]=useState("");
-  const all=useMemo(()=>describeRealArchive(records),[records]);
-  const data = useMemo(() => describeRealArchive(year?records.filter(r=>r.date.startsWith(year+"-")):records), [records,year]);
+function RealStatistics({ data, selection, facets, onChange }: InsightFiltersProps & { data: RealArchiveReadModel }) {
+  const year = selection.year;
   const watched=data.records.filter(r=>isWatchedRealRecord(r));
   const priced=watched.filter(r=>typeof r.price==="number"&&Number.isFinite(r.price));
   const total=priced.reduce((sum,r)=>sum+(r.price??0),0);
   const artists=new Map<string,number>();
-  for(const row of watched)for(const artist of new Set(row.artists))artists.set(artist,(artists.get(artist)||0)+1);
-  const ranked=[...artists].sort((a,b)=>b[1]-a[1]).slice(0,10);
+  for(const row of watched)for(const artist of archiveArtistOptions([row]))artists.set(artist.key,(artists.get(artist.key)||0)+1);
+  const ranked=facets.artists.filter(a=>artists.has(a.key)).map(a=>({name:a.name,count:artists.get(a.key)!})).sort((a,b)=>b.count-a.count).slice(0,10);
   const months=Array.from({length:12},(_,i)=>({label:String(i+1)+"月",total:watched.filter(r=>r.date.slice(5,7)===String(i+1).padStart(2,"0")).length}));
   return (
     <section className="v3-real-panel">
-      <header className="v3-stats-heading"><h1>观演统计</h1>
-        <label>年份 <select aria-label="统计年份" value={year} onChange={e=>setYear(e.target.value)}>
-          <option value="">全部年份</option>{all.years.map(row=><option key={row.year}>{row.year}</option>)}
-        </select></label></header>
+      <InsightHeader title="观演统计" summary={data.records.length+" 场演出"}
+        selection={selection} facets={facets} onChange={onChange}/>
+      {!data.records.length ? <InsightEmpty filtered={countArchiveFacets(selection)>0}/> : <>
       <div className="v3-real-metrics">
         <article><strong>{data.records.length}</strong><span>有效档案</span></article>
         <article><strong>{data.watchedCount}</strong><span>已看演出</span></article>
@@ -293,11 +291,11 @@ function RealStatistics({ records }: { records: EventRecord[] }) {
             <b>{item.total}</b></div>)}
           {!data.cities.length && <p>暂无城市数据。</p>}
         </div>
-        <div><h2>常看艺人</h2>{ranked.map(([label,count])=><div className="v3-real-bar-row" key={label}>
-          <span title={label}>{label}</span><div><i style={{width:100*count/Math.max(1,...ranked.map(r=>r[1]))+"%"}}/></div><b>{count}</b>
+        <div><h2>常看艺人</h2>{ranked.map(({name:label,count})=><div className="v3-real-bar-row" key={label}>
+          <span title={label}>{label}</span><div><i style={{width:100*count/Math.max(1,...ranked.map(r=>r.count))+"%"}}/></div><b>{count}</b>
         </div>)}{!ranked.length&&<p>暂无已看艺人记录</p>}</div>
         </div>
-      </div>
+      </div></>}
     </section>
   );
 }
@@ -306,6 +304,9 @@ export function V3RealWorkspace() {
   const access=useAccess();
   const { appearance, setAppearance } = useExperienceTheme();
   const [page,setPage]=useState<Page>("档案");
+  const [insightSelections,setInsightSelections]=useState<{scope:string;stats:ArchiveFacets;city:ArchiveFacets}>({
+    scope:"",stats:emptyArchiveFacets,city:emptyArchiveFacets,
+  });
   const [showLegacyDiagnostics,setShowLegacyDiagnostics]=useState(false);
   const [sharedSettings,setSharedSettings]=useState(readSettings);
   const [profilePending,setProfilePending]=useState(access.mode==="account");
@@ -388,6 +389,10 @@ export function V3RealWorkspace() {
   }|null>(null);
   const [posterRatios,setPosterRatios]=useState<Record<string,number>>({});
   const actualScope=currentStorageScope();
+  const insightSelection=insightSelections.scope===actualScope ? insightSelections :
+    {scope:actualScope,stats:emptyArchiveFacets,city:emptyArchiveFacets};
+  const changeInsightSelection=(pageKey:"stats"|"city",selection:ArchiveFacets)=>
+    setInsightSelections(current=>({...(current.scope===actualScope?current:insightSelection),[pageKey]:selection}));
   const cardFieldsKey=actualScope ? `live-memory-v3-card-fields:${actualScope}` : "";
   const [cardFieldOverride,setCardFieldOverride]=useState<{key:string;value:ArchiveCardFields}|null>(null);
   const cardFields=useMemo(()=>{
@@ -640,14 +645,9 @@ export function V3RealWorkspace() {
     };
   },[records]);
   const active=useMemo(()=>model.records.filter(row=>
-    (filterStatus==="all"||(filterStatus==="watched"
-      ?isWatchedRealRecord(row):effectiveStatus(row)===filterStatus))&&
-    (!filterCity||row.city.trim()===filterCity)&&
-    (!filterYear||row.date.startsWith(filterYear))&&
+    matchesArchiveFacets(row,{status:filterStatus,city:filterCity,year:filterYear,category:filterCategory,artist:filterArtist})&&
     (!filterFrom||row.date>=filterFrom)&&
     (!filterTo||row.date<=filterTo)&&
-    (!filterCategory||row.category===filterCategory)&&
-    (!filterArtist||hasArchiveArtist(row,filterArtist))&&
     (!filterTag||row.tags.includes(filterTag))&&
     (!favoritesOnly||row.favorite)
   ).sort((a,b)=>compareArchiveRecords(a,b,sortMode,sortDirection)),
@@ -674,6 +674,11 @@ export function V3RealWorkspace() {
     sortMode!=="date"||sortDirection!=="desc"?{key:"sort",label:sortLabels[sortMode]+(sortDirection==="asc"?"升序":"降序"),clear:()=>{setSortMode("date");setSortDirection("desc");}}:null,
   ];
   const visibleModel=useMemo(()=>describeRealArchive(records),[records]);
+  const pageFacets=page==="统计"?insightSelection.stats:page==="城市"?insightSelection.city:null;
+  const pageModel=useMemo(()=>pageFacets&&countArchiveFacets(pageFacets)>0
+    ?describeRealArchive(visibleModel.records.filter(row=>matchesArchiveFacets(row,pageFacets)))
+    :visibleModel,[visibleModel,pageFacets]);
+  const shareCandidates=page==="档案"?active:pageModel.records;
   const selected=records.find(row=>row.id===selectedId);
   const canEditLocal=validScope && access.mode==="device" && actualScope==="device-local";
   const canEditAccount=validScope && access.mode==="account" &&
@@ -1084,9 +1089,9 @@ export function V3RealWorkspace() {
           {canEditAccount&&<button type="button" className="is-accent" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");void safeSync();}} disabled={syncBusy}>{syncIssue.label==="待同步"?"立即同步":"重试同步"}</button>}
         </div></div>
       </details>}
-      <div className="v3-real-topbar-stats"><b>{visibleModel.records.length}<small>档案</small></b>
-        <b>{visibleModel.watchedCount}<small>已看</small></b>
-        <b>{visibleModel.cities.length}<small>城市</small></b></div>
+      <div className="v3-real-topbar-stats"><b>{pageModel.records.length}<small>档案</small></b>
+        <b>{pageModel.watchedCount}<small>已看</small></b>
+        <b>{pageModel.cities.length}<small>城市</small></b></div>
       <div className="v3-real-topbar-actions" aria-label="档案操作">
         <TicketWatchEntry />
         {canEdit && <button className="v3-real-action-primary" type="button" onClick={()=>startEdit(null)}>
@@ -1094,7 +1099,7 @@ export function V3RealWorkspace() {
         {canEditAccount && <button className="v3-real-sync-trigger" type="button" onClick={()=>void safeSync()} disabled={syncBusy||snapshot.busy}>
           {syncBusy?"同步中…":transferApproval?"确认同步":"同步"}</button>}
         <button className="v3-secondary-archive-action" type="button" onClick={()=>{setShareRecord(null);setShareGroup(null);setSharing(true);}}
-          disabled={!records.length}>制作分享图</button>
+          disabled={!shareCandidates.length}>制作分享图</button>
         {canEdit && <button className="v3-secondary-archive-action" type="button" onClick={()=>setImportOpen(true)}
           disabled={snapshot.busy||syncBusy||restoreBusy}>批量导入</button>}
         <button type="button" className="v3-theme-cycle-btn"
@@ -1107,7 +1112,7 @@ export function V3RealWorkspace() {
           <summary aria-label="更多工具">更多</summary>
           <div className="v3-real-more-menu">
             {page==="档案"&&<div className="v3-narrow-archive-actions">
-              <button type="button" disabled={!records.length} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setShareRecord(null);setShareGroup(null);setSharing(true);}}>制作分享图</button>
+              <button type="button" disabled={!shareCandidates.length} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setShareRecord(null);setShareGroup(null);setSharing(true);}}>制作分享图</button>
               {canEdit&&<button type="button" disabled={snapshot.busy||syncBusy||restoreBusy} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setImportOpen(true);}}>批量导入</button>}
             </div>}
         <button type="button" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");setReload(n=>n+1);if(access.mode==="account"&&cloudMode.mode!=="v3")setConnectionReload(n=>n+1);}}
@@ -1187,7 +1192,7 @@ export function V3RealWorkspace() {
       : zoomMedia
         ? <ImageZoom media={zoomMedia} onClose={()=>setZoomMedia(null)}/>
       : sharing
-      ? <ShareStudio key={actualScope+":"+(shareGroup?.title||"archive")} experience="v3" initialHeadline={shareGroup?.scope===actualScope?shareGroup.title:undefined} records={shareGroup?records.filter(r=>shareGroup.scope===actualScope&&shareGroup.ids.includes(r.id)):shareRecord?records.filter(r=>r.id===shareRecord.id):(page==="档案"?active:records)} format={shareFormat} setFormat={setShareFormat}
+      ? <ShareStudio key={actualScope+":"+(shareGroup?.title||"archive")} experience="v3" initialHeadline={shareGroup?.scope===actualScope?shareGroup.title:undefined} records={shareGroup?records.filter(r=>shareGroup.scope===actualScope&&shareGroup.ids.includes(r.id)):shareRecord?records.filter(r=>r.id===shareRecord.id):shareCandidates} format={shareFormat} setFormat={setShareFormat}
           mapSettings={readSettings().map}
           onOpenMapSettings={()=>{
             setSharing(false);
@@ -1366,7 +1371,7 @@ export function V3RealWorkspace() {
           </div>
         </section>}
       </>}
-      {page==="统计" && <RealStatistics records={records}/>}
+      {page==="统计" && <RealStatistics data={pageModel} facets={facets} selection={insightSelection.stats} onChange={s=>changeInsightSelection("stats",s)}/>}
       {page==="数据" && <>
         <section className="v3-real-panel v3-real-data-heading">
           <div className="v3-data-hero-row">
@@ -1498,17 +1503,9 @@ export function V3RealWorkspace() {
         </div>
       </>}
 
-      {page==="城市" && <section className="v3-city-workspace" aria-label="城市与场馆">
-        <header>
-          <h1>城市与场馆</h1>
-          <span><MapPin size={16}/> {describeRealArchive(records).cities.length} 座城市</span>
-          <button type="button" className="v3-city-map-btn" onClick={openMapModal}><MapIcon size={14}/> 高德地图设置</button>
-        </header>
-        <VenueView key={mapRevision} records={describeRealArchive(records).records} mapSettings={readSettings().map}
-          workspaceLayout
-          onOpenMapSettings={openMapModal}
-          onOpen={record=>setSelectedId(record.id)}/>
-      </section>}
+      {page==="城市" && <FilteredCityWorkspace data={pageModel} facets={facets} selection={insightSelection.city}
+        onChange={s=>changeInsightSelection("city",s)} mapRevision={mapRevision} mapSettings={readSettings().map}
+        onMap={openMapModal} onOpen={record=>setSelectedId(record.id)}/>}
 
       {cardMenu && (
         <div

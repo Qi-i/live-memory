@@ -1,0 +1,33 @@
+/* Scope the shared filter rail to the two analytical pages. The map owns its
+   remaining row; opening filters must not overlay it or create a third toolbar. */
+.v3-workspace-shell[data-ui-system="v3"] .v3-insight-header[data-insight-header] {
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;
+  min-width:0;padding:4px 0 12px;margin:0;border:0;border-bottom:1px solid var(--v3-card-border);
+  border-radius:0;background:none;box-shadow:none;backdrop-filter:none;
+}
+.v3-insight-title,.v3-insight-actions,.v3-insight-chosen {display:flex;align-items:center;gap:8px;min-width:0}
+.v3-insight-title {flex-wrap:wrap;gap:3px 12px}
+.v3-insight-header .v3-insight-title h1 {font-size:clamp(19px,1.45vw,24px);line-height:1.2;margin:0;color:var(--v3-ink)}
+.v3-insight-title small,.v3-insight-chosen {font-size:13px;color:var(--v3-muted);font-variant-numeric:tabular-nums}
+.v3-insight-actions {margin-inline-start:auto;gap:4px}
+.v3-insight-header .v3-insight-actions button,.v3-insight-chosen button {
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;
+  min-height:36px;padding:0 9px;font:inherit;font-size:13px;font-weight:600;
+  color:var(--v3-ink);border:1px solid var(--v3-card-border);border-radius:6px;background:transparent;box-shadow:none;cursor:pointer;
+}
+.v3-insight-actions button b {font-size:11px}
+.v3-insight-actions button:is(:hover,[aria-expanded=true],[data-chosen=true]),.v3-insight-chosen button:hover {color:var(--v3-accent);background:var(--v3-accent-tint)}
+.v3-insight-header :is(button,select):focus-visible {outline:2px solid var(--v3-accent);outline-offset:2px}
+.v3-insight-facets {flex:1 0 100%;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;max-width:900px;min-width:0}
+.v3-insight-facets label {display:grid;gap:4px;min-width:0;font-size:12px;color:var(--v3-muted)}
+.v3-insight-facets select {width:100%;min-width:0;min-height:36px;border:1px solid var(--v3-card-border);border-radius:6px;background:var(--v3-card-bg,var(--v3-panel));padding:0 5px;font:inherit;font-size:14px;color:var(--v3-ink)}
+.v3-insight-chosen {flex:1 0 100%;justify-content:flex-start;gap:10px}
+.v3-insight-chosen strong {font-weight:550;overflow-wrap:anywhere}
+.v3-insight-chosen button {border:0;background:none;text-decoration:underline;text-underline-offset:3px;min-height:30px;padding:0 4px}
+.v3-insight-empty {padding:clamp(20px,6vw,80px) 10px;text-align:center;align-self:start;color:var(--v3-ink)}
+.v3-insight-empty p {font-size:14px;color:var(--v3-muted);margin:8px 0 0}
+@media (max-width:680px) {
+  .v3-insight-facets {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .v3-insight-header .v3-insight-actions button,.v3-insight-facets select {min-height:40px}
+  .v3-insight-title {display:grid;gap:3px}
+}

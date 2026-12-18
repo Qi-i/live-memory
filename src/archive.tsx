@@ -699,6 +699,17 @@ export function VenueView({ records, mapSettings, onOpenMapSettings, onOpen, wor
   const restoreRankFocus = useRef<string | null>(null);
 
   const selectPlace = useCallback((key: string | null) => setSelectedPlaceKey(key), []);
+  // A data refresh or filter can remove a place without changing city/venue
+  // mode. Do not reopen an obsolete detail or focus marker on a later reset.
+  useEffect(() => {
+    if (!workspaceLayout) return;
+    const valid = new Set(groups.map(g => g.key));
+    const retain = (key:string|null) => key && valid.has(key) ? key : null;
+    setSelectedPlaceKey(retain);
+    setHoveredPlaceKey(retain);
+    setFocusPlaceKey(retain);
+    restoreRankFocus.current = retain(restoreRankFocus.current);
+  }, [groups, workspaceLayout]);
   useEffect(() => {
     if (!workspaceLayout) return;
     if (selectedPlaceKey) {
