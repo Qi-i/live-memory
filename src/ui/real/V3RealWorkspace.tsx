@@ -37,7 +37,7 @@ import { TicketWatchEntry } from "../../TicketWatchEntry";
 import { ConfirmDialog, ImageZoom, ImportDrawer } from "../../overlays";
 import { V3MigrationPanel } from "../system/V3MigrationPanel";
 import { ImportInstructionCleanup } from "../system/ImportInstructionCleanup";
-import { AccountSettingsCard } from "./AccountSettingsCard";
+import { AccountSettingsCard, ArchiveViewSettings } from "./AccountSettingsCard";
 import { ActionToolbar, WorkspaceShell } from "../system/WorkspaceShell";
 import { useDialogBehavior } from "../useDialogBehavior";
 import { AdaptivePoster } from "./AdaptivePoster";
@@ -55,6 +55,7 @@ import { ArchiveSearchEntry } from "./ArchiveSearchEntry";
 import "./archiveToolbar.css";
 import "./archiveReadingRoom.css";
 import "./archiveTicketTypography.css";
+import "./settingsRoom.css";
 
 type Page = "档案" | "统计" | "城市" | "数据";
 type Mode = "海报"|"时间线"|"列表"|CollectionMode;
@@ -1412,113 +1413,65 @@ export function V3RealWorkspace() {
         </section>}
       </>}
       {page==="统计" && <RealStatistics data={pageModel} facets={facets} selection={insightSelection.stats} onChange={s=>changeInsightSelection("stats",s)}/>}
-      {page==="数据" && <>
-        <section className="v3-real-panel v3-real-data-heading">
-          <div className="v3-data-hero-row">
-            <header>
-              <span>DATA · MAP · APPEARANCE</span>
-              <h2>数据、地图与系统设置</h2>
-              <p>管理主题外观、高德地图 API、完整原图备份与云端版本核对。原始档案与图片始终受保护。</p>
-            </header>
-            <div className="v3-data-hero-actions">
-              <button type="button" className="v3-btn-primary" onClick={openMapModal}><MapIcon size={15}/> 高德地图设置</button>
-              <button type="button" onClick={()=>setPage("档案")}>返回档案</button>
-            </div>
-          </div>
-        </section>
+      {page==="数据" && <div className="v3-settings-room" aria-label="数据与设置">
+        <header className="settings-room-title"><h1>数据与设置</h1><button type="button" onClick={()=>setPage("档案")}>返回档案</button></header>
 
-        <div className="v3-settings-grid">
-          <div className="v3-settings-primary">
-            {canEdit && <section className="v3-real-restore" aria-label="完整备份恢复">
-              <div className="v3-settings-card-head">
-                <strong>完整档案备份恢复</strong>
-                <span>SHA-256 原图核验</span>
+        <section className="settings-chapter" aria-labelledby="settings-data-title">
+          <h2 id="settings-data-title">档案管理</h2>
+          <div className="settings-ledger">
+            {canEdit && <section className="settings-entry" aria-label="完整备份恢复">
+              <div className="settings-row"><div><h3>导入完整备份</h3><p>校验原图后补入缺少的演出，保留已有记录。</p></div>
+                <label className="settings-file-action"><Upload size={15} aria-hidden="true"/><span>{restoreBusy?"正在校验…":"选择备份"}</span>
+                  <input type="file" accept=".json,application/json" aria-label="选择原图完整备份" disabled={restoreBusy} onChange={event=>void inspectRestore(event.currentTarget.files?.[0])}/>
+                </label>
               </div>
-              <p>支持包含原图校验清单的完整备份。校验后仅新增记录，不覆盖已有档案。</p>
-              <label className="v3-glass-file-picker">
-                <Upload size={16} aria-hidden="true"/>
-                <span>{restoreBusy?"正在校验备份文件…":restorePreview?`已载入：${restorePreview.name}`:"选择原图完整备份 (.json)"}</span>
-                <input type="file" accept=".json,application/json" aria-label="选择原图完整备份"
-                  disabled={restoreBusy} onChange={event=>void inspectRestore(event.currentTarget.files?.[0])}/>
-              </label>
-              {restorePreview&&restorePreview.scope===actualScope&&
-                <div className="v3-real-restore-review">
-                  <span>{restorePreview.name} · {restorePreview.records} 条 · {restorePreview.assets} 份原图 · {restorePreview.bytes} 字节</span>
-                  <button type="button" disabled={restoreBusy} onClick={()=>void confirmRestore()}>
-                    {restoreBusy?"校验与恢复中…":"确认安全恢复到本机"}
-                  </button>
-                  <button type="button" disabled={restoreBusy} onClick={()=>setRestorePreview(null)}>取消</button>
-                </div>}
+              {restorePreview&&restorePreview.scope===actualScope&&<div className="settings-form settings-restore-review" aria-live="polite">
+                <strong>{restorePreview.name}</strong><span>{restorePreview.records} 条演出 · {restorePreview.assets} 份原图</span>
+                <div className="settings-actions"><button type="button" disabled={restoreBusy} onClick={()=>void confirmRestore()}>{restoreBusy?"校验与恢复中…":"确认安全恢复到本机"}</button><button type="button" disabled={restoreBusy} onClick={()=>setRestorePreview(null)}>取消</button></div>
+              </div>}
             </section>}
-
-            <section className="v3-settings-card v3-recycle-card" aria-label="回收站">
-              <div className="v3-settings-card-head"><strong>回收站</strong><span>{records.filter(row=>row.deletedAt).length} 条</span></div>
-              {records.some(row=>row.deletedAt)?<div className="v3-recycle-list">{records.filter(row=>row.deletedAt).map(row=><article key={row.id}>
-                <div><strong>{row.title}</strong><small>{row.date} · {row.city||"城市待补"}</small></div>
+            <section className="settings-entry" aria-label="回收站"><div className="settings-row"><h3>回收站</h3><span className="settings-value">{records.filter(row=>row.deletedAt).length} 条</span></div>
+              {records.some(row=>row.deletedAt)?<ul className="settings-recycle">{records.filter(row=>row.deletedAt).map(row=><li key={row.id}>
+                <div><strong>{row.title}</strong><small>{row.date}{row.city?" · "+row.city:""}</small></div>
                 <button type="button" disabled={!canEdit||syncBusy} onClick={()=>void restoreTrashedRecord(row)}>恢复档案</button>
-              </article>)}</div>:<p>回收站为空。</p>}
+              </li>)}</ul>:<p>回收站为空。</p>}
             </section>
-
-            {access.mode==="account"&&validScope&&<section className="v3-real-advanced-data">
-              <button type="button" className="v3-advanced-toggle" aria-expanded={showLegacyDiagnostics}
-                onClick={()=>setShowLegacyDiagnostics(open=>!open)}>
-                <span>同步记录与版本核对</span>
-                <small>{showLegacyDiagnostics?"收起":"展开"}</small>
-              </button>
+            {access.mode==="account"&&validScope&&<section className="settings-entry settings-wide">
+              <button type="button" className="settings-expand" aria-expanded={showLegacyDiagnostics} onClick={()=>setShowLegacyDiagnostics(open=>!open)}>
+                <strong>同步与版本记录</strong><span>{showLegacyDiagnostics?"收起":"查看记录"}</span></button>
               {showLegacyDiagnostics&&<div className="v3-advanced-body">
-                {access.mode==="account" && validScope &&
-                  <V3MigrationPanel settings={readSettings()} records={records}
-                    personalConnected={hasPersonalCloudConnection(readSettings())} secureAccount={canEditAccount} onRecordsChanged={()=>{setReload(n=>n+1);const scoped=accountRuntime.current;void scoped?.runtime.audit().then(audit=>{if(accountRuntime.current===scoped&&currentStorageScope()===scoped.scope)setSyncIssue(describeSyncAudit(audit));}).catch(()=>{});}}/>}
+                <V3MigrationPanel settings={readSettings()} records={records}
+                    personalConnected={hasPersonalCloudConnection(readSettings())} secureAccount={canEditAccount} onRecordsChanged={()=>{setReload(n=>n+1);const scoped=accountRuntime.current;void scoped?.runtime.audit().then(audit=>{if(accountRuntime.current===scoped&&currentStorageScope()===scoped.scope)setSyncIssue(describeSyncAudit(audit));}).catch(()=>{});}}/>
               </div>}
             </section>}
           </div>
+        </section>
 
-          <aside className="v3-settings-sidebar">
-            {profileUnsynced&&<section className="v3-settings-card"><div className="v3-settings-card-head"><strong>账号设置待同步</strong></div><p>本机设置已保留，确认后重新上传。</p><button type="button" disabled={profilePending} onClick={()=>void saveSharedSettings(readSettings()).catch(error=>setNotice(error.message))}>重试设置同步</button></section>}
+        <section className="settings-chapter" aria-labelledby="settings-display-title">
+          <h2 id="settings-display-title">显示偏好</h2>
+          <div className="settings-ledger">
+            {!profilePending&&<ArchiveViewSettings key={actualScope} settings={sharedSettings} onSave={saveSharedSettings}/>}
+            <section className="settings-entry"><h3>外观</h3><div className="settings-choice" role="group" aria-label="外观模式">
+            {(["system","light","dark"] as AppearanceMode[]).map(opt=><button key={opt} type="button" aria-pressed={appearance===opt} disabled={profilePending} onClick={()=>changeAppearance(opt)}>{opt==="system"?"跟随系统":opt==="light"?"浅色":"深色"}</button>)}</div></section>
+            <section className="settings-entry"><div className="settings-row"><div><h3>城市地图</h3><p>{currentMapSettings.provider==="amap"&&currentMapSettings.amapKey.trim()?"高德地图已配置":"使用离线视图"}</p></div><button type="button" onClick={openMapModal}><MapIcon size={15}/> 地图设置</button></div></section>
+            {access.mode==="device"&&<section className="settings-entry"><div className="settings-row"><h3>工作台布局</h3><button type="button" onClick={backToV2}>切换紧凑工作台</button></div></section>}
+          </div>
+        </section>
+
+        <section className="settings-chapter" aria-labelledby="settings-account-title">
+          <h2 id="settings-account-title">{access.mode==="device"?"本机资料":"账号与连接"}</h2>
+          <div className="settings-ledger">
+            {profileUnsynced&&<section className="settings-entry settings-wide settings-row"><p>账号设置已保存在本机，尚未上传。</p><button type="button" disabled={profilePending} onClick={()=>void saveSharedSettings(readSettings()).catch(error=>setNotice(error.message))}>重试设置同步</button></section>}
             {profilePending?<p role="status">正在同步账号设置…</p>:<AccountSettingsCard key={actualScope} settings={sharedSettings} deviceOnly={access.mode==="device"} onSave={saveSharedSettings} onExit={access.signOutAndReturn}/>}
-            {access.mode==="device"&&<section className="v3-settings-card"><div className="v3-settings-card-head"><strong>界面布局</strong></div><button type="button" onClick={backToV2}>切换紧凑工作台</button></section>}
-            <section className="v3-settings-card">
-              <div className="v3-settings-card-head">
-                <strong>外观与明暗模式</strong>
-                <span>Liquid Glass</span>
-              </div>
-              <p>应用于整个工作区及分享编辑器。</p>
-              <div className="v3-appearance-segment" role="group" aria-label="外观模式">
-                {(["system","light","dark"] as AppearanceMode[]).map(opt=>(
-                  <button key={opt} type="button" aria-pressed={appearance===opt} disabled={profilePending} onClick={()=>changeAppearance(opt)}>
-                    {opt==="system"?"跟随系统":opt==="light"?"浅色":"深色"}
-                  </button>
-                ))}
-              </div>
-            </section>
+          </div>
+        </section>
 
-            <section className="v3-settings-card">
-              <div className="v3-settings-card-head">
-                <strong>高德地图 API</strong>
-                <span className={currentMapSettings.provider==="amap"&&currentMapSettings.amapKey.trim()?"is-ready":""}>
-                  {currentMapSettings.provider==="amap"&&currentMapSettings.amapKey.trim()?"已配置 Key":"未配置 / 离线"}
-                </span>
-              </div>
-              <p>配置高德 Web 端 JS API Key 与安全密钥，启用「城市」页面及「分享工作室 · 城市足迹」实时地图。</p>
-              <button type="button" className="v3-settings-action-btn" onClick={openMapModal}>
-                <MapIcon size={15}/> 配置高德 Key 与安全密钥
-              </button>
-            </section>
-
-            <section className="v3-settings-card">
-              <div className="v3-settings-card-head">
-                <strong>跨端与同步工具</strong>
-                <span>{autoSyncEnabled?"自动同步开":"手动同步"}</span>
-              </div>
-              <div className="v3-settings-link-list">
-                {canEditAccount&&<button type="button" disabled={profilePending} onClick={toggleAutoSync}>{autoSyncEnabled?"关闭联网自动同步":"开启联网自动同步"}</button>}
-                <button type="button" disabled={!canEdit||snapshot.busy||syncBusy} onClick={()=>void exportAndroidConcertReminders()}>
-                  导出安卓演出／座位提醒 JSON
-                </button>
-                <a href="https://qiledger.pages.dev/" target="_blank" rel="noopener noreferrer">演出消费 · Qi-Ledger <ExternalLink size={13}/></a>
-                <a href="https://qihub.pages.dev/" target="_blank" rel="noopener noreferrer">QiHub 工作台 <ExternalLink size={13}/></a>
-              </div>
-              {canEditAccount&&<ImportInstructionCleanup key={actualScope}
+        <section className="settings-chapter" aria-labelledby="settings-tools-title"><h2 id="settings-tools-title">跨端工具</h2><div className="settings-ledger">
+          <section className="settings-entry"><h3>手机提醒</h3><div className="settings-actions"><button type="button" disabled={!canEdit||snapshot.busy||syncBusy} onClick={()=>void exportAndroidConcertReminders()}>导出安卓演出／座位提醒 JSON</button></div></section>
+          <section className="settings-entry"><h3>关联应用</h3><div className="settings-links"><a href="https://qiledger.pages.dev/" target="_blank" rel="noopener noreferrer">Qi-Ledger <ExternalLink size={13}/></a><a href="https://qihub.pages.dev/" target="_blank" rel="noopener noreferrer">QiHub 工作台 <ExternalLink size={13}/></a></div></section>
+          {canEditAccount&&<section className="settings-entry"><div className="settings-row"><div><h3>联网自动同步</h3><p>{autoSyncEnabled?"已开启":"已关闭"}</p></div><button type="button" disabled={profilePending} onClick={toggleAutoSync}>{autoSyncEnabled?"关闭联网自动同步":"开启联网自动同步"}</button></div></section>}
+          {canEditAccount&&<details className="settings-entry settings-disclosure"><summary><strong>历史导入备注</strong><span>管理</span></summary>
+            <ImportInstructionCleanup key={actualScope}
                 disabled={syncBusy||snapshot.busy}
                 preview={async()=>{
                   const scoped=accountRuntime.current;
@@ -1537,11 +1490,10 @@ export function V3RealWorkspace() {
                     syncInFlight.current=false;
                     if(scoped===accountRuntime.current&&scoped.scope===currentStorageScope())setReload(n=>n+1);
                   }
-                }}/>}
-            </section>
-          </aside>
-        </div>
-      </>}
+                }}/>
+          </details>}
+        </div></section>
+      </div>}
 
       {page==="城市" && <FilteredCityWorkspace data={pageModel} facets={facets} selection={insightSelection.city}
         onChange={s=>changeInsightSelection("city",s)} mapRevision={mapRevision} mapSettings={readSettings().map}

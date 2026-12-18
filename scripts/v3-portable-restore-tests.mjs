@@ -75,7 +75,7 @@ assert.match(repoSource,/V3_RESTORE_EXISTING_RECORD_CONFLICT/);
 const workspace=await readFile(new URL("../src/ui/real/V3RealWorkspace.tsx",import.meta.url),"utf8");
 assert.match(workspace,/restoreVerifiedPortableArchive\(/);
 assert.match(workspace,/verifyPortableBackupDocument\(parsed\)/);
-assert.match(workspace,/canEdit && <section className="v3-real-restore"/);
+assert.match(workspace,/canEdit && <section[^>]+aria-label="完整备份恢复"/);
 assert.match(workspace,/await requireAuthorizedWriter\(preview.scope\)/);
 assert.match(workspace,/<ShareStudio[^\n]+experience="v3"/);
 assert.match(workspace,/records=\{shareGroup\?records\.filter\(r=>shareGroup\.scope===actualScope&&shareGroup\.ids\.includes\(r\.id\)\):shareRecord\?records\.filter\(r=>r\.id===shareRecord\.id\):\(page==="档案"\?active:records\)\}/);
