@@ -976,9 +976,9 @@ export function V3RealWorkspace() {
       setSyncIssue(pending);
       setNotice(`上传 ${result.uploadedIds.length} 条，下载 ${result.downloadedIds.length} 条。${pending?.detail??""}`);
       setReload(n=>n+1);
-    }catch{
+    }catch(error){
       if(currentStorageScope()!==scoped.scope)return;
-      const status=syncStatusUnavailable();
+      const status=syncStatusUnavailable(error);
       setSyncIssue(status);
       setNotice(status.detail);
 
@@ -1013,8 +1013,8 @@ export function V3RealWorkspace() {
           setReload(n=>n+1);
           setNotice(`网络恢复后已自动同步：上传 ${result.uploadedIds.length} 条、下载 ${result.downloadedIds.length} 条；尚有 ${result.deferredIds.length} 条待处理。`);
         }
-      }catch{
-        if(active&&currentStorageScope()===scoped.scope)setSyncIssue(syncStatusUnavailable());
+      }catch(error){
+        if(active&&currentStorageScope()===scoped.scope)setSyncIssue(syncStatusUnavailable(error));
       }finally{running=false;syncInFlight.current=false;}
     };
     const online=()=>{lastAutoSyncAt.current=0;void check();};
@@ -1482,8 +1482,16 @@ export function V3RealWorkspace() {
 
 
 
-function syncStatusUnavailable(): SyncStatusMessage {
-  return navigator.onLine
-    ? {label:"同步未完成",detail:"本次同步未完成，请重试。"}
-    : {label:"网络未连接",detail:"联网后可继续同步。"};
+function syncStatusUnavailable(error?: unknown): SyncStatusMessage {
+  if(!navigator.onLine)return {label:"?????",detail:"?????????"};
+  const code=error instanceof Error?error.message:"";
+  if(/V3_REMOTE_INVENTORY_CHANGED/.test(code))
+    return {label:"???",detail:"????????????????"};
+  if(/MEDIA_(SIGNING|DOWNLOAD|CACHE|INVALID_PATH)/.test(code))
+    return {label:"?????",detail:"??????????????????"};
+  if(/WRITER_NOT_ACTIVE|SERVER_CUTOVER_NOT_ACTIVE/.test(code))
+    return {label:"??????",detail:"?????????????????"};
+  if(/IndexedDB|ledger|transaction|QuotaExceeded/i.test(code))
+    return {label:"?????",detail:"?????????????????????????"};
+  return {label:"?????",detail:"????????????"};
 }

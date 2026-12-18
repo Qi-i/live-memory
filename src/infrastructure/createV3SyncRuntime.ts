@@ -58,7 +58,7 @@ export class V3SyncRuntime {
     const baseline=await this.ledger.snapshot();
     const snapshot=await this.local.list();
     const here=snapshot.find(row=>row.id===id);
-    const there=(await this.remote.list()).find(row=>row.record.id===id);
+    const there=(await this.remote.listForSync()).find(row=>row.record.id===id);
     if(!here||!there||await recordRevision(here,true)!==expectedLocal||await recordRevision(there.record,true)!==expectedCloud)throw Error("档案已变化，请重新读取差异后选择");
     if(currentStorageScope()!==this.local.scope)throw Error("账号已切换");
     let accepted:CloudRecordEnvelope=there;
@@ -68,7 +68,7 @@ export class V3SyncRuntime {
       accepted=await this.remote.compareAndSwap(here,there.serverRevision);
     }else{
       await this.remote.prepareIncoming(there.record);
-      const current=(await this.remote.list()).find(row=>row.record.id===id);
+      const current=(await this.remote.listForSync()).find(row=>row.record.id===id);
       if(!current||current.serverRevision!==there.serverRevision)throw Error("云端档案已变化，请重新读取");
     }
     const applied=await this.local.applyRemoteIfUnchanged(snapshot,[accepted.record],{includeMedia:true});
@@ -219,7 +219,7 @@ export class V3SyncRuntime {
     const baseline=await this.ledger.snapshot();
     const local=await this.local.list();
     if(!local.length)return 0; // A completely fresh browser uses first-device pull.
-    const first=await this.remote.list();
+    const first=await this.remote.listForSync();
     let initial;
     try{if(baseline.size)throw Error("CHECK_UNACKNOWLEDGED_ONLY");initial=inspectLegacyV3Adoption(local,first.map(item=>item.record));}
     catch{
@@ -235,7 +235,7 @@ export class V3SyncRuntime {
       for(const item of candidates){
         try{await this.remote.prepareIncoming(item.record);verified.push(item.record);}catch{/* keep the local record untouched */}
       }
-      const again=new Map((await this.remote.list()).map(item=>[item.record.id,item]));
+      const again=new Map((await this.remote.listForSync()).map(item=>[item.record.id,item]));
       const before=new Map(candidates.map(item=>[item.record.id,item]));
       const currentBaseline=await this.ledger.snapshot();
       const stable=verified.filter(row=>{
@@ -253,7 +253,7 @@ export class V3SyncRuntime {
     // Every first-party original must be successfully fetched to the offline
     // media cache BEFORE updating a single local record reference.
     for(const item of first)await this.remote.prepareIncoming(item.record);
-    const second=await this.remote.list();
+    const second=await this.remote.listForSync();
     if(first.length!==second.length)throw Error("V3_ADOPTION_CLOUD_CHANGED");
     for(let i=0;i<first.length;i++){
       const a=first[i],b=second[i];
@@ -283,14 +283,17 @@ export class V3SyncRuntime {
     if (await this.remote.writerMode() !== "v3") {
       throw new Error("V3_SERVER_CUTOVER_NOT_ACTIVE: Existing V2 clients may still overwrite cloud records");
     }
-    const review = await this.audit();
-    if (review.requiresMigrationReview && this.remote.provider !== "secure-account") {
-      throw new Error("V3_SYNC_MIGRATION_REVIEW_REQUIRED: Existing local and remote versions differ");
-    }
-    const oneSided = review.actions["pull-new"] + review.actions["push-new"];
-    const automatic = options.ongoingAutoSync === true && this.remote.provider === "secure-account";
-    if (oneSided > 0 && !options.initialTransferApproved && this.remote.provider !== "secure-account") {
-      throw new Error("V3_INITIAL_TRANSFER_APPROVAL_REQUIRED: Confirm records before first transfer");
+    const secureAccount=this.remote.provider==="secure-account";
+    const automatic=options.ongoingAutoSync===true&&secureAccount;
+    if(!secureAccount){
+      const review=await this.audit();
+      if(review.requiresMigrationReview){
+        throw new Error("V3_SYNC_MIGRATION_REVIEW_REQUIRED: Existing local and remote versions differ");
+      }
+      const oneSided=review.actions["pull-new"]+review.actions["push-new"];
+      if(oneSided>0&&!options.initialTransferApproved){
+        throw new Error("V3_INITIAL_TRANSFER_APPROVAL_REQUIRED: Confirm records before first transfer");
+      }
     }
     return synchronizeWithLedger(this.local, this.remote, this.ledger, {
       newRecordPolicy: options.initialTransferApproved || automatic ? "both" : "none",

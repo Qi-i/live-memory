@@ -33,7 +33,7 @@ function uniqueById<T>(items: T[], id: (item: T) => string): Map<string, T> {
 
 export async function bootstrapEquivalentBaselines(
   local: Pick<RecordRepository, "scope" | "list">,
-  cloud: Pick<CloudRecordAdapter, "provider" | "identity" | "accountScope" | "includeMedia" | "list">,
+  cloud: Pick<CloudRecordAdapter, "provider" | "identity" | "accountScope" | "includeMedia" | "list" | "listForSync">,
   ledger: RevisionLedger,
 ): Promise<BaselineBootstrapReport> {
   if (!local.scope || local.scope !== cloud.accountScope ||
@@ -43,7 +43,7 @@ export async function bootstrapEquivalentBaselines(
   }
 
   const initial = await ledger.snapshot();
-  const [onDevice, inCloud] = await Promise.all([local.list(), cloud.list()]);
+  const [onDevice, inCloud] = await Promise.all([local.list(), (cloud.listForSync?.() ?? cloud.list())]);
   const device = uniqueById(onDevice, (row) => row.id);
   const remote = uniqueById(inCloud, (row) => row.record.id);
   const result: BaselineBootstrapReport = {
@@ -77,7 +77,7 @@ export async function bootstrapEquivalentBaselines(
 
   // Recheck both sources just before advancing the baseline. This is safe even
   // during a V2 session: a moving record is deferred, not silently adopted.
-  const [deviceAgain, remoteAgain] = await Promise.all([local.list(), cloud.list()]);
+  const [deviceAgain, remoteAgain] = await Promise.all([local.list(), (cloud.listForSync?.() ?? cloud.list())]);
   const latestDevice = uniqueById(deviceAgain, (row) => row.id);
   const latestRemote = uniqueById<CloudRecordEnvelope>(remoteAgain, (row) => row.record.id);
   const verified: Array<{ id: string; revision: string }> = [];

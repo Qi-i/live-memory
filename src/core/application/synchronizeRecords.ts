@@ -45,7 +45,7 @@ export async function synchronizeRecords(
   if (!cloud.identity.trim()) throw new Error("A cloud provider identity is required");
 
   const snapshot = await local.list();
-  const remoteRecords = await cloud.list();
+  const remoteRecords = await (cloud.listForSync?.() ?? cloud.list());
   // The core must NOT assume every transport returns trustworthy unique IDs.
   // A malformed/duplicate row could collapse in Map() and cause the wrong
   // cloud revision to overwrite another device's archive. Abort the entire

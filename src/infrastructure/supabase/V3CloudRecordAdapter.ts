@@ -157,6 +157,10 @@ export class SupabaseV3RecordAdapter implements CloudRecordAdapter {
     return blob;
   }
 
+  async listForSync(): Promise<CloudRecordEnvelope[]> {
+    return this.provider === "secure-account" ? this.listMetadataOnly() : this.list();
+  }
+
   async list(): Promise<CloudRecordEnvelope[]> {
     const verified = await this.listMetadataOnly();
     if (!this.includeMedia || !this.mediaTransport) {

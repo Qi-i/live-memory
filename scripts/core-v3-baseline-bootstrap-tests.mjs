@@ -109,7 +109,8 @@ await assert.rejects(migration.exports.bootstrapEquivalentBaselines(
   same.device, { ...same.cloud, identity: "different" }, same.ledger,
 ), /identity mismatch/);
 assert.match(runtimeSource, /bootstrapMatchingHistory\(\)/);
-assert.match(runtimeSource, /if \(oneSided > 0 && !options\.initialTransferApproved && this\.remote\.provider !== "secure-account"\)/);
+assert.match(runtimeSource, /const secureAccount=this\.remote\.provider==="secure-account"/);
+assert.match(runtimeSource, /if\(!secureAccount\)\{(?:(?!return synchronizeWithLedger)[\s\S])*?if\(oneSided>0&&!options\.initialTransferApproved\)/);
 assert.match(runtimeSource, /const automatic = options\.ongoingAutoSync === true && this\.remote\.provider === "secure-account"/);
 assert.doesNotMatch(runtimeSource, /before\.size === 0 && oneSided/);
 assert.doesNotMatch(migration.source, /\.compareAndSwap\(|\.upsert\(|\.applyRemoteIfUnchanged\(/);

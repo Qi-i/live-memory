@@ -333,3 +333,30 @@ assert.equal(audit.describeSyncRun(legacy).detail,"1 条缺少上次同步记录
 assert.equal(audit.describeSyncRun(result).detail,"1 条在网页和云端均有修改，需核对。");
 assert.equal(audit.describeSyncRun(cas).label,"待同步");
 console.log("37 App-side changes are pending downloads and sync without conflicts.");
+
+
+// An unrelated expired Storage signing call must not block a text-only
+// update. Changed private originals still require per-record verification.
+const blockedPhoto={...first,id:"other-photo",media:[{id:"private-media",recordId:"other-photo",kind:"poster",storagePath:"opaque",src:""}]};
+const photoCaseLocal=new MemoryRepo([first]);
+const photoCaseCloud=new MemoryCloud([first]);
+photoCaseCloud.provider="secure-account";
+const photoCaseBase=new MemoryBaselines();
+await sync.synchronizeRecords(photoCaseLocal,photoCaseCloud,photoCaseBase);
+photoCaseCloud.updateFromOtherDevice(edit(first,"new cloud title"));
+photoCaseCloud.updateFromOtherDevice(blockedPhoto);
+photoCaseCloud.listForSync=photoCaseCloud.list.bind(photoCaseCloud);
+photoCaseCloud.list=async()=>{throw Error("V3_ACCOUNT_MEDIA_SIGNING_FAILED")};
+photoCaseCloud.prepareIncoming=async(row)=>{
+  if(row.id==="other-photo")throw Error("V3_ACCOUNT_MEDIA_DOWNLOAD_FAILED");
+  return row;
+};
+const preflight=await audit.auditSyncReadOnly(photoCaseLocal,photoCaseCloud,photoCaseBase);
+assert.equal(preflight.actions.pull,1);
+assert.equal(preflight.actions["pull-new"],1);
+const isolatedPhoto=await sync.synchronizeRecords(photoCaseLocal,photoCaseCloud,photoCaseBase,{newRecordPolicy:"both"});
+assert.deepEqual(isolatedPhoto.downloadedIds,["one"]);
+assert.deepEqual(isolatedPhoto.deferredIds,["other-photo"]);
+assert.equal((await photoCaseLocal.list()).find(r=>r.id==="one").title,"new cloud title");
+assert.equal(photoCaseBase.read("other-photo"),undefined);
+console.log("Verified account text sync is independent of unrelated media-signing or download failure.");

@@ -63,13 +63,13 @@ function displayValue(record:EventRecord,field:string):string{
 /** Read only: display which old records require review, without selecting a winner. */
 export async function reviewMigrationReadOnly(
   local: Pick<RecordRepository, "scope" | "list">,
-  cloud: Pick<CloudRecordAdapter, "provider" | "identity" | "accountScope" | "includeMedia" | "list">,
+  cloud: Pick<CloudRecordAdapter, "provider" | "identity" | "accountScope" | "includeMedia" | "list" | "listForSync">,
   baseline: Pick<RevisionBaselineStore, "read">,
 ): Promise<MigrationReview> {
   if (!local.scope || cloud.accountScope !== local.scope || !cloud.identity.trim()) {
     throw new Error("V3 migration review identity mismatch");
   }
-  const [locals, cloudRows] = await Promise.all([local.list(), cloud.list()]);
+  const [locals, cloudRows] = await Promise.all([local.list(), (cloud.listForSync?.() ?? cloud.list())]);
   const device = indexRecords(locals, (row) => row.id);
   const remote = indexRecords(cloudRows, (row) => row.record.id);
   const allIds = [...new Set([...device.keys(), ...remote.keys()])].sort();

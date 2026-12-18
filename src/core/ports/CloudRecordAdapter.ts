@@ -17,6 +17,8 @@ export interface CloudRecordAdapter {
   readonly accountScope: string;
   readonly includeMedia: boolean;
   list(): Promise<CloudRecordEnvelope[]>;
+  /** Semantic sync decisions must not depend on issuing temporary URLs for unrelated images. */
+  listForSync?(): Promise<CloudRecordEnvelope[]>;
   /** Materialize and validate incoming private media before the local row is acknowledged. */
   prepareIncoming?(record: EventRecord): Promise<EventRecord>;
   /**

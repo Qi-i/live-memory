@@ -122,7 +122,7 @@ assert.match(component,/await scoped\.runtime\.writerMode\(\)!=="v3"/,
   "Manual sync must revalidate server cutover before every transfer");
 assert.match(component,/v2AutoSyncDisabled:true/);
 assert.match(component,/initialTransferApproved:push\+pull>0/);
-assert.match(component,/syncStatusUnavailable\(\)/);
+assert.match(component,/syncStatusUnavailable\(error\)/);
 assert.equal((component.match(/\.synchronize\(/g)||[]).length,4,
   "Only four gated V3 paths may synchronize: initial pull, manual, CDN recovery and reviewed reconnection");
 assert.match(component,/setSyncIssue\(describeSyncAudit\(audit\)\);\s*const result=await scoped\.runtime\.synchronize/,

@@ -28,13 +28,13 @@ const ALL_ACTIONS: RecordSyncAction[] = [
  */
 export async function auditSyncReadOnly(
   local: Pick<RecordRepository, "scope" | "list">,
-  cloud: Pick<CloudRecordAdapter, "provider" | "identity" | "accountScope" | "includeMedia" | "list">,
+  cloud: Pick<CloudRecordAdapter, "provider" | "identity" | "accountScope" | "includeMedia" | "list" | "listForSync">,
   baselines: Pick<RevisionBaselineStore, "read">,
 ): Promise<ReadOnlySyncAudit> {
   if (!local.scope || !cloud.identity.trim() || cloud.accountScope !== local.scope) {
     throw new Error("Sync audit account or provider identity mismatch");
   }
-  const [localRecords, cloudRows] = await Promise.all([local.list(), cloud.list()]);
+  const [localRecords, cloudRows] = await Promise.all([local.list(), (cloud.listForSync?.() ?? cloud.list())]);
   const locals = new Map(localRecords.map((row) => [row.id, row]));
   const remotes = new Map(cloudRows.map((row) => [row.record.id, row.record]));
   if (locals.size !== localRecords.length || remotes.size !== cloudRows.length) {
