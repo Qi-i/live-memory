@@ -1130,8 +1130,13 @@ export function V3RealWorkspace() {
             await scoped.runtime.resolveRecordConflict(item.id,side,item.localRevision,item.remoteRevision);
             if(accountRuntime.current!==scoped||scoped.scope!==currentStorageScope())throw Error("V3_ACCOUNT_SESSION_CHANGED");
             setReload(n=>n+1);setSyncRevision(n=>n+1);
-            const audit=await scoped.runtime.audit();
-            if(accountRuntime.current===scoped&&scoped.scope===currentStorageScope())setSyncIssue(describeSyncAudit(audit));
+            try{
+              const audit=await scoped.runtime.audit();
+              if(accountRuntime.current===scoped&&scoped.scope===currentStorageScope())setSyncIssue(describeSyncAudit(audit));
+            }catch(error){
+              // A failed subsequent read must not undo the reported committed choice.
+              if(accountRuntime.current===scoped&&scoped.scope===currentStorageScope())setSyncIssue(syncStatusUnavailable(error));
+            }
           }finally{syncInFlight.current=false;setSyncBusy(false);}
         }}/>}
       <div className="v3-real-topbar-stats"><b>{pageModel.records.length}<small>档案</small></b>
