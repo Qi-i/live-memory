@@ -3,7 +3,7 @@ import { RemoteRevisionChanged, type CloudRecordAdapter, type CloudRecordEnvelop
 import type { RecordRepository } from "../ports/RecordRepository";
 import type { RevisionBaselineStore, RevisionEntry } from "../sync/baselines";
 import { recordRevision, recordContentEqual } from "../sync/revision";
-import { decideRecordSync } from "../sync/policy";
+import { decideRecordSync, webEditClock } from "../sync/policy";
 import type { RecordSyncAction, SyncActivity } from "../sync/policy";
 
 export interface SyncReviewItem {
@@ -14,7 +14,7 @@ export interface SyncReviewItem {
 }
 
 export type SyncPhase = "account" | "ledger-read" | "read" | "compare" | "upload" | "download" | "ledger-write";
-export type SyncOptions = { newRecordPolicy?: "none" | "pull-only" | "both"; onPhase?: (phase: SyncPhase) => void };
+export type SyncOptions = { newRecordPolicy?: "none" | "pull-only" | "both"; onPhase?: (phase: SyncPhase) => void; webClock?:number };
 
 export interface SyncRunResult {
   downloadedIds: string[];
@@ -78,6 +78,7 @@ export async function synchronizeRecords(
   const mediaDeferredIds: string[] = [];
   const reviews: SyncReviewItem[] = [];
   const downloadCandidates: EventRecord[] = [];
+  const clockPullIds = new Set<string>();
   const toUpload: Array<{ record: EventRecord; expected: string | null }> = [];
   const toAcknowledge: RevisionEntry[] = [];
 
@@ -90,6 +91,8 @@ export async function synchronizeRecords(
       localRevision: onDevice ? await recordRevision(onDevice, cloud.includeMedia) : undefined,
       remoteRevision: inCloud ? await recordRevision(inCloud, cloud.includeMedia) : undefined,
       acknowledgedRevision: baselines.read(id),
+      editClock:options.webClock!==undefined&&onDevice&&inCloud&&!recordContentEqual(onDevice,inCloud,false)
+        ? webEditClock(cloud.provider,onDevice,inCloud,options.webClock):undefined,
     });
 
     switch (decision.action) {
@@ -99,7 +102,10 @@ export async function synchronizeRecords(
       case "pull-new":
         if (options.newRecordPolicy === "none") { deferred.add(id); break; }
       case "pull":
-        if (inCloud) downloadCandidates.push(inCloud);
+        if (inCloud) {
+          downloadCandidates.push(inCloud);
+          if(decision.reason.startsWith("cloud-edit-clearly-newer"))clockPullIds.add(id);
+        }
         break;
       case "push-new":
         if (options.newRecordPolicy === "none" || options.newRecordPolicy === "pull-only") { deferred.add(id); break; }
@@ -164,7 +170,18 @@ export async function synchronizeRecords(
         : candidate);}
       catch(error){if(mediaBlocked(error)){deferred.add(candidate.id);mediaDeferredIds.push(candidate.id);continue;}throw error;}
     }
-    const accepted = await local.applyRemoteIfUnchanged(snapshot, durableCandidates, { includeMedia: cloud.includeMedia });
+    let verified=durableCandidates;
+    if(durableCandidates.some(row=>clockPullIds.has(row.id))){
+      const latest=new Map((await (cloud.listForSync?.() ?? cloud.list())).map(row=>[row.record.id,row]));
+      verified=durableCandidates.filter(row=>{
+        if(!clockPullIds.has(row.id))return true;
+        const before=remoteById.get(row.id), current=latest.get(row.id);
+        if(before&&current&&before.serverRevision===current.serverRevision&&recordContentEqual(before.record,current.record,cloud.includeMedia))return true;
+        deferred.add(row.id);
+        return false;
+      });
+    }
+    const accepted = await local.applyRemoteIfUnchanged(snapshot, verified, { includeMedia: cloud.includeMedia });
     downloadedIds.push(...accepted.acceptedIds);
     accepted.deferredIds.forEach((id) => deferred.add(id));
     for (const acceptedId of accepted.acceptedIds) {

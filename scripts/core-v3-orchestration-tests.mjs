@@ -334,6 +334,49 @@ assert.equal(audit.describeSyncRun(result).detail,"1 条在网页和云端均有
 assert.equal(audit.describeSyncRun(cas).label,"待同步");
 console.log("37 App-side changes are pending downloads and sync without conflicts.");
 
+const at="2026-12-18T12:00:00Z",later="2026-12-18T12:08:00Z",now=Date.parse("2026-12-18T13:00:00Z");
+const dated={...first,createdAt:"2026-01-01T00:00:00Z",updatedAt:at};
+const old13=Array.from({length:13},(_,i)=>({...dated,id:"web-old-"+i}));
+const newer13=old13.map(r=>({...r,title:"App "+r.id,artists:["App artist"],sourceChannel:"大麦",updatedAt:later}));
+const oldBrowser=new MemoryRepo(old13), newerCloud=new MemoryCloud(newer13), emptyHistory=new MemoryBaselines();
+newerCloud.provider="secure-account";
+newerCloud.onCompareAndSwap=()=>{throw Error("Legacy Web rows must not upload")};
+newerCloud.prepareIncoming=async row=>{
+  if(row.id===old13[12].id)throw Error("V3_OFFLINE_MEDIA_UNAVAILABLE");
+  return row;
+};
+assert.equal((await audit.auditSyncReadOnly(oldBrowser,newerCloud,emptyHistory,now)).actions.pull,13);
+const recovered=await sync.synchronizeRecords(oldBrowser,newerCloud,emptyHistory,{webClock:now});
+assert.equal(recovered.downloadedIds.length,12);
+assert.deepEqual(recovered.mediaDeferredIds,[old13[12].id]);
+assert.deepEqual((await oldBrowser.list()).find(r=>r.id===old13[0].id),newer13[0]);
+assert.deepEqual((await oldBrowser.list()).find(r=>r.id===old13[12].id),old13[12]);
+assert.equal(emptyHistory.read(old13[12].id),undefined);
+
+function decision(local,remote,base){
+  return policy.decideRecordSync({localRevision:"local",remoteRevision:"remote",acknowledgedRevision:base,
+    editClock:{local,remote,now}}).action;
+}
+assert.equal(decision(at,later),"pull");
+assert.equal(decision("2026-12-17T11:50:00.000000Z","2026-12-17T12:07:32.801496Z"),"pull");
+assert.equal(decision("2026-12-17T11:50:00.000000Z","2026-12-17T12:07:32.801496+00:00"),"pull");
+assert.equal(decision(later,at),"unbased-divergence");
+assert.equal(decision(at,"2026-12-18T12:05:00Z","base"),"conflict");
+assert.equal(decision(at,"2026-12-18T12:05:00.001Z","base"),"pull");
+assert.equal(decision(later,at,"base"),"push");
+assert.equal(decision(at,"2026-12-18T14:00:00Z","base"),"conflict");
+assert.equal(decision(at,"2026-02-30T12:08:00Z"),"unbased-divergence");
+assert.equal(decision(undefined,later,"local"),"pull");
+assert.equal(decision(later,undefined,"remote"),"push");
+const raceLocal=new MemoryRepo([old13[0]]),raceCloud=new MemoryCloud([newer13[0]]),raceBase=new MemoryBaselines();
+raceCloud.provider="secure-account";
+raceCloud.prepareIncoming=async row=>{raceLocal.rows[0]={...old13[0],title:"Draft while downloading"};return row};
+const editedWhileDownloading=await sync.synchronizeRecords(raceLocal,raceCloud,raceBase,{webClock:now});
+assert.equal(editedWhileDownloading.downloadedIds.length,0);
+assert.equal((await raceLocal.list())[0].title,"Draft while downloading");
+assert.equal(raceBase.read(old13[0].id),undefined);
+console.log("Authenticated Web priority: thirteen clear cloud updates, media retry, strict five-minute boundary, unknown/fake dates, baseline priority and mid-flight draft preservation.");
+
 
 // An unrelated expired Storage signing call must not block a text-only
 // update. Changed private originals still require per-record verification.

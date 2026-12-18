@@ -46,7 +46,7 @@ export function RecordSyncCheck({inspect,accept,inspectOnOpen=false}:{inspect:()
     finally{setBusy(false);}
   }
   return <section className="v3-detail-sync" aria-label="本条档案同步">
-    <button type="button" disabled={busy} onClick={()=>void load()}>核对云端版本</button>
+    <button className="v3-settings-action-btn" type="button" disabled={busy} onClick={()=>void load()}>核对云端版本</button>
     {busy&&<p role="status">正在核对或保存这条档案…</p>}
     {status&&<p role="status">{status}</p>}
     {item&&<>
@@ -54,8 +54,10 @@ export function RecordSyncCheck({inspect,accept,inspectOnOpen=false}:{inspect:()
       <p>{["unbased-divergence","push","conflict"].includes(item.action)?
         "确认后，原网页版本会备份在本浏览器，云端及其他档案保持不变。":
         "采用后，这条网页档案以云端为准；云端和其他档案不变。"}</p>
-      <button type="button" disabled={busy} onClick={()=>void apply()}>确认用云端更新本条</button>
-      <button type="button" disabled={busy} onClick={()=>{setItem(null);setStatus("");}}>关闭对照</button>
+      <div className="v3-detail-sync-actions">
+        <button className="v3-settings-action-btn" type="button" disabled={busy} onClick={()=>void apply()}>确认用云端更新本条</button>
+        <button className="v3-settings-action-btn" type="button" disabled={busy} onClick={()=>{setItem(null);setStatus("");}}>关闭对照</button>
+      </div>
     </>}
   </section>;
 }

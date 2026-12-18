@@ -1,7 +1,7 @@
 /**
- * Explicit three-way decisions. A timestamp is diagnostic metadata, not a
- * conflict detector. Only different changes since the same acknowledged cloud
- * revision can produce an actual concurrent-edit conflict.
+ * Explicit three-way decisions. Only different changes since a shared
+ * acknowledged revision prove concurrent edits. The authenticated Web
+ * caller may opt into a cautious elapsed-time rule for choosing a version.
  */
 export type RecordSyncAction =
   | "unchanged"
@@ -18,6 +18,7 @@ export interface RecordSyncInput {
   remoteRevision?: string;
   /** Last successfully acknowledged *remote* revision for this scope/provider/id. */
   acknowledgedRevision?: string;
+  editClock?: {local?:string;remote?:string;now:number};
 }
 
 export interface RecordSyncDecision {
@@ -26,10 +27,25 @@ export interface RecordSyncDecision {
   reason: string;
 }
 
+const EDIT_GAP_US=5*60_000_000;
+export function webEditClock(provider:string,local?:{updatedAt:string;createdAt:string;deletedAt?:string},remote?:{updatedAt:string;createdAt:string;deletedAt?:string},now?:number){
+  if(provider!=="secure-account"||!local||!remote||now===undefined||local.deletedAt!==remote.deletedAt)return undefined;
+  if(Date.parse(local.updatedAt)<Date.parse(local.createdAt)||Date.parse(remote.updatedAt)<Date.parse(remote.createdAt))return undefined;
+  return {local:local.updatedAt,remote:remote.updatedAt,now};
+}
+function validEditClock(value:string|undefined,now:number){
+  if(!value||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|\+00:00)$/.test(value))return undefined;
+  const time=Date.parse(value);
+  if(!Number.isFinite(now)||!Number.isFinite(time)||time<Date.UTC(2000,0,1)||time>now||new Date(time).toISOString().slice(0,19)!==value.slice(0,19))return undefined;
+  const fraction=value.match(/\.(\d+)/)?.[1]??"";
+  return Math.floor(time/1000)*1_000_000+Number(fraction.padEnd(6,"0"));
+}
+
 export function decideRecordSync({
   localRevision: local,
   remoteRevision: remote,
   acknowledgedRevision: base,
+  editClock,
 }: RecordSyncInput): RecordSyncDecision {
   if (!local && !remote) return { action: "unchanged", needsUserReview: false, reason: "no-record" };
   // Known history + a missing side may indicate a local deletion or an
@@ -42,8 +58,12 @@ export function decideRecordSync({
     : { action: "pull-new", needsUserReview: false, reason: "missing-on-device" };
   if (local === remote) return { action: "unchanged", needsUserReview: false, reason: "semantically-identical" };
 
-  // An old installation may lack version history. Never label a simple
-  // timestamp mismatch a concurrent edit, or silently destroy either copy.
+  // Missing history is not proof of concurrent edits and never allows
+  // guessing that a local version should be uploaded.
+  const localTime=editClock&&validEditClock(editClock.local,editClock.now);
+  const remoteTime=editClock&&validEditClock(editClock.remote,editClock.now);
+  const gap=localTime!==undefined&&remoteTime!==undefined ? remoteTime-localTime : 0;
+  if(!base&&gap>EDIT_GAP_US)return {action:"pull",needsUserReview:false,reason:"cloud-edit-clearly-newer-no-baseline"};
   if (!base) return { action: "unbased-divergence", needsUserReview: true, reason: "baseline-migration-required" };
 
   const changedHere = local !== base;
@@ -55,6 +75,8 @@ export function decideRecordSync({
     return { action: "pull", needsUserReview: false, reason: "remote-only-change" };
   }
   if (changedHere && changedThere) {
+    if(gap>EDIT_GAP_US)return {action:"pull",needsUserReview:false,reason:"cloud-edit-clearly-newer"};
+    if(gap< -EDIT_GAP_US)return {action:"push",needsUserReview:false,reason:"local-edit-clearly-newer"};
     return { action: "conflict", needsUserReview: true, reason: "independent-changes-since-common-base" };
   }
   // Defensive fallback: equality is handled first.

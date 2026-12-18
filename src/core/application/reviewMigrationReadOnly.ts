@@ -2,8 +2,8 @@ import type { EventRecord } from "../../domain";
 import type { RecordRepository } from "../ports/RecordRepository";
 import type { CloudRecordAdapter } from "../ports/CloudRecordAdapter";
 import type { RevisionBaselineStore } from "../sync/baselines";
-import { canonicalRecord, recordRevision, stableSerialize } from "../sync/revision";
-import { decideRecordSync, type RecordSyncAction } from "../sync/policy";
+import { canonicalRecord, recordRevision, recordContentEqual, stableSerialize } from "../sync/revision";
+import { decideRecordSync, webEditClock, type RecordSyncAction } from "../sync/policy";
 
 /** Private in-browser inspection, never a public analytics or server log. */
 export interface MigrationReviewItem {
@@ -68,6 +68,7 @@ export async function reviewMigrationReadOnly(
   cloud: Pick<CloudRecordAdapter, "provider" | "identity" | "accountScope" | "includeMedia" | "list" | "listForSync">,
   baseline: Pick<RevisionBaselineStore, "read">,
   recordId?: string,
+  webClock?:number,
 ): Promise<MigrationReview> {
   if (!local.scope || cloud.accountScope !== local.scope || !cloud.identity.trim()) {
     throw new Error("V3 migration review identity mismatch");
@@ -87,6 +88,8 @@ export async function reviewMigrationReadOnly(
       localRevision,
       remoteRevision,
       acknowledgedRevision: baseline.read(id),
+      editClock:webClock!==undefined&&here&&there&&!recordContentEqual(here,there,false)
+        ? webEditClock(cloud.provider,here,there,webClock):undefined,
     });
     if (decision.action === "unchanged") continue;
     total += 1;

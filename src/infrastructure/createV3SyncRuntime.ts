@@ -51,7 +51,7 @@ export class V3SyncRuntime {
     const baseline = await this.ledger.snapshot();
     return auditSyncReadOnly(this.local, this.remote, {
       read: (id) => baseline.get(id),
-    });
+    }, Date.now());
   }
 
   /** Shows only private, in-browser conflict metadata. Never writes any record. */
@@ -59,7 +59,7 @@ export class V3SyncRuntime {
     const baseline = await this.ledger.snapshot();
     return reviewMigrationReadOnly(this.local, this.remote, {
       read: (id) => baseline.get(id),
-    }, recordId);
+    }, recordId, Date.now());
   }
 
   async recoverCloudHistory(selected:readonly import("../core/application/recoverUnbasedHistory").HistoryApproval[]){
@@ -336,6 +336,7 @@ export class V3SyncRuntime {
     }
     return synchronizeWithLedger(this.local, this.remote, this.ledger, {
       onPhase:options.onPhase,
+      webClock:Date.now(),
       newRecordPolicy: options.initialTransferApproved || automatic ? "both" : "none",
     });
   }

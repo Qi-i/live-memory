@@ -164,7 +164,12 @@
 
 .v3-detail-sync {margin:14px 0;padding:12px 0;border-block:1px solid var(--v3-border)}
 .v3-detail-sync p {margin:8px 0;font-size:.86rem;line-height:1.5;color:var(--v3-muted)}
-.v3-detail-sync button+button {margin-inline-start:8px}
+.v3-detail-sync-actions {display:flex;flex-wrap:wrap;gap:8px}
+.v3-detail-sync .v3-settings-action-btn {
+  min-height:36px;padding:6px 12px;border:1px solid var(--v3-border);border-radius:8px;
+  background:transparent;color:inherit;font:inherit;font-size:.85rem;line-height:1.3;cursor:pointer;
+}
+.v3-detail-sync .v3-settings-action-btn:disabled {opacity:.55;cursor:default}
 
 .v3-history-recovery {display:grid;gap:8px;padding:12px;border:1px solid var(--v3-border);border-radius:8px;margin:10px 0}
 .v3-history-recovery-list {display:grid;gap:5px;max-height:230px;overflow:auto}

@@ -1,8 +1,8 @@
 import type { RecordRepository } from "../ports/RecordRepository";
 import type { CloudRecordAdapter } from "../ports/CloudRecordAdapter";
 import type { RevisionBaselineStore } from "../sync/baselines";
-import { recordRevision } from "../sync/revision";
-import { decideRecordSync, type RecordSyncAction } from "../sync/policy";
+import { recordRevision, recordContentEqual } from "../sync/revision";
+import { decideRecordSync, webEditClock, type RecordSyncAction } from "../sync/policy";
 
 /** No record content or private IDs leave this report. */
 export interface ReadOnlySyncAudit {
@@ -30,6 +30,7 @@ export async function auditSyncReadOnly(
   local: Pick<RecordRepository, "scope" | "list">,
   cloud: Pick<CloudRecordAdapter, "provider" | "identity" | "accountScope" | "includeMedia" | "list" | "listForSync">,
   baselines: Pick<RevisionBaselineStore, "read">,
+  webClock?:number,
 ): Promise<ReadOnlySyncAudit> {
   if (!local.scope || !cloud.identity.trim() || cloud.accountScope !== local.scope) {
     throw new Error("Sync audit account or provider identity mismatch");
@@ -49,6 +50,8 @@ export async function auditSyncReadOnly(
       localRevision: onDevice ? await recordRevision(onDevice, cloud.includeMedia) : undefined,
       remoteRevision: inCloud ? await recordRevision(inCloud, cloud.includeMedia) : undefined,
       acknowledgedRevision: baselines.read(id),
+      editClock:webClock!==undefined&&onDevice&&inCloud&&!recordContentEqual(onDevice,inCloud,false)
+        ? webEditClock(cloud.provider,onDevice,inCloud,webClock):undefined,
     });
     actions[decision.action] += 1;
   }
