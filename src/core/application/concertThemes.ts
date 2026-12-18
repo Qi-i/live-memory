@@ -9,13 +9,14 @@ export type ArtistCollection={artist:string;records:EventRecord[];themes:ThemeGr
 const aliases:Record<string,readonly (readonly [string,RegExp])[]>={
   "周深":[["9.29Hz",/9[.．]29\s*(?:hz|赫[兹茲]|贺[兹茲]|赫芝)/iu],["深深的",/深深的/]],
   "薛之谦":[["天外来物",/天外来物/],["万兽之王",/万兽之王/]],
+  "刀郎":[["山歌响起的地方",/山歌响起的地方/u]],
 };
 // Keep normalization identical to the Dart implementation, including
 // full-width Latin letters, digits and punctuation.
 const clean=(s:string)=>s.replace(/[\u3000\uff01-\uff5e]/g,c=>c==="\u3000"?" ":String.fromCharCode(c.charCodeAt(0)-0xfee0)).trim().replace(/\s+/g," ");
 export const themeKey=(s:string)=>clean(s).toLowerCase().replace(/[\s·•・]/g,"");
 const themeTag=/^主题\s*[:：]\s*(.+)$/u;
-const generic=/^(?:演唱会|巡演|巡回演唱会|音乐会|个人演唱会|专场|现场|世界巡演|中国巡演|主题待确认|未识别|未知|unknown)$/iu;
+const generic=/^(?:演唱会|巡演|巡回|巡回演唱会|巡回音乐会|音乐会|个人演唱会|专场|现场|世界巡演|中国巡演|主题待确认|未识别|未知|unknown)$/iu;
 function usable(value:string,record:EventRecord,artist:string){
   const s=clean(value);
   return s.length>=2&&s.length<=48&&!generic.test(s)&&

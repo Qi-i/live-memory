@@ -46,3 +46,5 @@ assert.equal(shared.find(g=>g.shared).themes.find(t=>t.records[0].id==="bill").n
 assert.ok(shared.find(g=>g.shared).themes.some(t=>t.key==="unknown:untitled"));
 assert.equal(shared.find(g=>g.artist==="甲").records.length,1);
 assert.equal(groupConcertThemes([{...bill,title:"无主题",tags:["主题：夏夜"]}])[0].themes[0].name,"夏夜");
+assert.equal(identifyConcertTheme(record("tour-prefix","刀郎","山歌响起的地方·刀郎2025巡回演唱会·乌鲁木齐站"),"刀郎").name,"山歌响起的地方");
+assert.equal(identifyConcertTheme(record("generic-tour","歌手甲","歌手甲2025巡回演唱会"),"歌手甲").source,"unknown");
