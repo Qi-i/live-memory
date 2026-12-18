@@ -351,7 +351,7 @@ try {
   assert.match(shareStudio, /SHARE_POSTER_MAX_FRAME_ASPECT\s*=\s*0\.86/);
   assert.match(shareStudio, /fitPosterRowRatios/);
   assert.match(shareStudio, /is-poster-preserved/);
-  assert.match(shareStudio, /shareCityPositionCache/);
+  assert.match(shareStudio, /shareCityPlan/);
   assert.match(shareStudio, /shareCityFingerprint/);
   assert.match(shareStudioCss, /share-poster-frame\.is-preserved[\s\S]*object-fit:\s*contain/);
   assert.match(shareStudio, /正在从统一图片缓存准备海报/);
