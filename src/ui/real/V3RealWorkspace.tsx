@@ -349,7 +349,8 @@ export function V3RealWorkspace() {
       const layout=document.querySelector<HTMLDetailsElement>(".v3-archive-display-menu[open]");
       if(layout&&!layout.contains(event.target))layout.open=false;
       const panel=document.getElementById("v3-archive-filters");
-      if(panel&&!panel.contains(event.target)&&!filterTrigger.current?.contains(event.target))setAdvancedFilters(false);
+      const inFilterChip=event.target instanceof Element&&Boolean(event.target.closest(".v3-active-archive-filters"));
+      if(panel&&!panel.contains(event.target)&&!filterTrigger.current?.contains(event.target)&&!inFilterChip)setAdvancedFilters(false);
     };
     document.addEventListener("pointerdown",closeInactive);
     return ()=>document.removeEventListener("pointerdown",closeInactive);
