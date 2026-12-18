@@ -73,7 +73,7 @@ try {
   for(const name of ["统计","城市"]){const nav=page.getByRole("button",{name,exact:true}).filter({visible:true}).first();await nav.click();await watchMatches(page);}
   await page.getByLabel("更多工具").click();await page.getByRole("button",{name:"数据与设置",exact:true}).click();
   const settingsControl=await watchMatches(page);
-  await page.getByLabel("切换浅色或深色主题").click();await watchMatches(page);
+  await page.getByRole("group",{name:"外观模式"}).getByRole("button",{name:"深色",exact:true}).click();await watchMatches(page);
   console.log(JSON.stringify({width,control,settingsControl,alignedPosters:row.length,ticket}));await ctx.close();
  }
 }finally{await browser.close();}

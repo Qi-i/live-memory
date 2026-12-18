@@ -34,6 +34,7 @@ try{
     const refresh=top.getByRole("button",{name:"刷新档案",exact:true});
     await refresh.waitFor({state:"visible"});
     assert.equal(await top.getByText("账号档案",{exact:true}).count(),0);
+    assert.equal(await top.getByRole("button",{name:"切换浅色或深色主题"}).count(),0);
     assert.equal(await page.getByRole("button",{name:"添加演出",exact:true}).count(),0);
     if(mode==="device"){
       await page.evaluate(async()=>{
@@ -93,6 +94,13 @@ try{
     assert.equal(await settings.getByLabel("项目 URL",{exact:true}).count(),0);
     assert.equal(await settings.getByLabel("新密码",{exact:true}).count(),0);
     assert.ok(await settings.getByLabel("默认视图").isVisible());assert.ok(await settings.getByRole("group",{name:"外观模式"}).isVisible());
+    if(mode==="device"){
+      const appearance=settings.getByRole("group",{name:"外观模式"});
+      await appearance.getByRole("button",{name:"深色",exact:true}).click();
+      await page.waitForFunction(()=>document.documentElement.dataset.appearance==="dark");
+      await appearance.getByRole("button",{name:"浅色",exact:true}).click();
+      await page.waitForFunction(()=>document.documentElement.dataset.appearance==="light");
+    }
     await settings.getByLabel("选择原图完整备份").waitFor({state:"attached"});
     const rect=await settings.evaluate(el=>({width:el.clientWidth,overflow:el.scrollWidth-el.clientWidth,left:el.getBoundingClientRect().left,sections:[...el.querySelectorAll(".settings-chapter")].map(s=>Math.round(s.getBoundingClientRect().height))}));
     assert.ok(rect.width>0&&rect.overflow<=1,JSON.stringify(rect));

@@ -11,7 +11,7 @@ import { archiveFieldLabels, normalizeArchiveFields, concertCountdown, type Arch
 import { groupConcertThemes } from "../../core/application/concertThemes";
 import { describeSyncAudit, describeSyncRun, type SyncStatusMessage } from "../../core/application/auditSyncReadOnly";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Pencil, MapPin, Images, Sparkles, Ticket, Wallet, CalendarDays, List, Clock3, ChartBar, CircleDollarSign, CalendarCheck, MoreHorizontal, Eye, Share2, Copy, Trash2, Sun, Moon, Map as MapIcon, Upload, ExternalLink, RefreshCw, Settings } from "lucide-react";
+import { Pencil, MapPin, Images, Sparkles, Ticket, Wallet, CalendarDays, List, Clock3, ChartBar, CircleDollarSign, CalendarCheck, MoreHorizontal, Eye, Share2, Copy, Trash2, Map as MapIcon, Upload, ExternalLink, RefreshCw, Settings } from "lucide-react";
 import { BrandMark } from "../../brand";
 import { useAccess } from "../../access";
 import { useExperienceTheme, type AppearanceMode } from "../../experience";
@@ -1157,12 +1157,7 @@ export function V3RealWorkspace() {
           disabled={snapshot.busy||syncBusy} onClick={()=>{setReload(n=>n+1);reconnectCloud(true);}}>
           <RefreshCw size={16} aria-hidden="true"/>
         </button>
-        <button type="button" className="v3-theme-cycle-btn"
-          title={`当前外观：${appearance==="system"?"跟随系统":appearance==="dark"?"深色":"浅色"}（点击切换）`}
-          aria-label="切换浅色或深色主题"
-          disabled={profilePending} onClick={()=>changeAppearance(appearance==="system"?"light":appearance==="light"?"dark":"system")}>
-          {appearance==="dark"?<Moon size={15}/>:appearance==="light"?<Sun size={15}/>:<span className="v3-theme-auto-dot">A</span>}
-        </button>
+
         {page!=="数据"&&<details className="v3-real-more-tools" onKeyDown={e=>{
           if(e.key==="Escape"&&e.currentTarget.open){e.stopPropagation();e.currentTarget.open=false;e.currentTarget.querySelector("summary")?.focus();}
         }}>
