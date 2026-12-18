@@ -377,6 +377,46 @@ assert.equal((await raceLocal.list())[0].title,"Draft while downloading");
 assert.equal(raceBase.read(old13[0].id),undefined);
 console.log("Authenticated Web priority: thirteen clear cloud updates, media retry, strict five-minute boundary, unknown/fake dates, baseline priority and mid-flight draft preservation.");
 
+const instructions=await moduleFrom("../src/core/application/importInstructionNote.ts");
+const cleanup=await moduleFrom("../src/core/application/cleanImportInstructions.ts",{
+  "../ports/CloudRecordAdapter":ports,"../sync/revision":revisions,"./importInstructionNote":instructions,
+});
+const templateA="音乐节记录按每日独立保存，支持多艺人阵容和现场照片墙。";
+const templateB="由手机截图批量导入；可继续补充票根原图、座位图和现场精选照片。";
+const imported=Array.from({length:8},(_,i)=>({
+  ...first,id:"import-"+i,note:i===7?templateB:templateA,
+  media:[{id:"poster-"+i,recordId:"import-"+i,kind:"poster",src:"",storagePath:"private/original-"+i}]
+}));
+const realNotes=[{...first,id:"price-1",note:"公开票价 380–1280"},{...first,id:"price-2",note:"票档待更新 580"},
+  {...first,id:"manual",note:templateA+" 我的备注不应清除"}];
+const cleanupLocal=new MemoryRepo([...imported,...realNotes]);
+const cleanupCloud=new MemoryCloud([...imported,...realNotes]);
+const cleanupRead=()=>cleanupCloud.list();
+const approved=await cleanup.previewImportInstructions(cleanupLocal,cleanupRead,()=>{});
+assert.equal(approved.approvals.length,8);
+assert.equal(approved.skipped,0);
+assert.deepEqual((await cleanupCloud.list()).map(x=>x.record),[...imported,...realNotes]);
+// Two different failure points: stale local editor before the request; cloud CAS race after read.
+await cleanupLocal.upsert({...imported[0],note:"A local personal edit"});
+let CASCount=0;
+const cleaned=await cleanup.cleanImportInstructions(cleanupLocal,cleanupRead,async(next,before)=>{
+  CASCount++;
+  if(next.id===imported[1].id)cleanupCloud.updateFromOtherDevice({...imported[1],note:"A cloud personal edit"});
+  if(next.id===imported[2].id)await cleanupLocal.upsert({...imported[2],note:"A draft written during upload"});
+  assert.equal(next.note,undefined);
+  const {note,updatedAt,...originalFields}=before.record;
+  const {updatedAt:newTime,...resultFields}=next;
+  assert.deepEqual(resultFields,originalFields,"Only note and edit clock may change");
+  return cleanupCloud.compareAndSwap(next,before.serverRevision);
+},async()=>true,approved.approvals,()=>{});
+assert.equal(CASCount,7);
+assert.deepEqual(cleaned,{updated:6,skipped:2,localPending:1,uncertain:0,notAttempted:0});
+for(const note of realNotes)assert.deepEqual(cleanupCloud.byId.get(note.id).record,note);
+assert.equal(cleanupCloud.byId.get(imported[1].id).record.note,"A cloud personal edit");
+assert.equal((await cleanupLocal.list()).find(row=>row.id===imported[2].id).note,"A draft written during upload");
+assert.equal((await cleanup.previewImportInstructions(cleanupLocal,cleanupRead,()=>{})).approvals.length,0);
+console.log("Historical import cleanup: eight exact matches, no receipt/price/personal note loss, server CAS race and local draft preserved.");
+
 
 // An unrelated expired Storage signing call must not block a text-only
 // update. Changed private originals still require per-record verification.

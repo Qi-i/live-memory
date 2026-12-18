@@ -18,6 +18,7 @@ import { synchronizeWithLedger } from "../core/application/synchronizeWithLedger
 import { bootstrapEquivalentBaselines, type BaselineBootstrapReport } from "../core/application/bootstrapEquivalentBaselines";
 import type { SyncPhase, SyncRunResult } from "../core/application/synchronizeRecords";
 import type { CloudRecordEnvelope } from "../core/ports/CloudRecordAdapter";
+import {cleanImportInstructions,previewImportInstructions,type ImportInstructionApproval} from "../core/application/cleanImportInstructions";
 
 async function verifyAccountMediaCache<T>(operation: () => Promise<T>): Promise<T> {
   try { return await operation(); }
@@ -70,6 +71,27 @@ export class V3SyncRuntime {
     return recoverUnbasedHistory(this.local,this.remote,this.ledger,selected,
       records=>saveHistoryRecoveryBackup(scope,records),
       ()=>{if(currentStorageScope()!==scope)throw Error("V3_ACCOUNT_SESSION_CHANGED");});
+  }
+
+  private verifyImportCleanupScope(){
+    if(this.remote.provider!=="secure-account"||this.local.scope!==currentStorageScope())
+      throw Error("V3_ACCOUNT_SESSION_CHANGED");
+  }
+
+  async previewHistoricalImportCleanup(){
+    this.verifyImportCleanupScope();
+    if(await this.remote.writerMode()!=="v3")throw Error("V3_ACCOUNT_SESSION_CHANGED");
+    return previewImportInstructions(this.local,()=>this.remote.listMetadataOnly(),()=>this.verifyImportCleanupScope());
+  }
+
+  async cleanHistoricalImports(approved:readonly ImportInstructionApproval[]){
+    this.verifyImportCleanupScope();
+    if(await this.remote.writerMode()!=="v3")throw Error("V3_ACCOUNT_SESSION_CHANGED");
+    const baseline=await this.ledger.snapshot();
+    return cleanImportInstructions(this.local,()=>this.remote.listMetadataOnly(),
+      (next,before)=>this.remote.compareAndSwapQiHubMetadata(next,before),
+      async record=>!(await this.ledger.commitIfUnchanged(baseline,[{id:record.id,revision:await recordRevision(record)}])).deferredIds.length,
+      approved,()=>this.verifyImportCleanupScope());
   }
 
   async acceptRecordCloudVersion(item:MigrationReviewItem){

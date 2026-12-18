@@ -33,6 +33,7 @@ import { hasPersonalCloudConnection,loadUserProfileBinding,settingsFromProfileBi
 import { TicketWatchEntry } from "../../TicketWatchEntry";
 import { ConfirmDialog, ImageZoom, ImportDrawer } from "../../overlays";
 import { V3MigrationPanel } from "../system/V3MigrationPanel";
+import { ImportInstructionCleanup } from "../system/ImportInstructionCleanup";
 import { AccountSettingsCard } from "./AccountSettingsCard";
 import { ActionToolbar, WorkspaceShell } from "../system/WorkspaceShell";
 import { useDialogBehavior } from "../useDialogBehavior";
@@ -1461,6 +1462,26 @@ export function V3RealWorkspace() {
                 <a href="https://qiledger.pages.dev/" target="_blank" rel="noopener noreferrer">演出消费 · Qi-Ledger <ExternalLink size={13}/></a>
                 <a href="https://qihub.pages.dev/" target="_blank" rel="noopener noreferrer">QiHub 工作台 <ExternalLink size={13}/></a>
               </div>
+              {canEditAccount&&<ImportInstructionCleanup key={actualScope}
+                disabled={syncBusy||snapshot.busy}
+                preview={async()=>{
+                  const scoped=accountRuntime.current;
+                  if(!scoped||scoped.scope!==currentStorageScope())throw Error("V3_ACCOUNT_SESSION_CHANGED");
+                  const result=await scoped.runtime.previewHistoricalImportCleanup();
+                  if(scoped!==accountRuntime.current||scoped.scope!==currentStorageScope())throw Error("V3_ACCOUNT_SESSION_CHANGED");
+                  return result;
+                }}
+                clean={async approved=>{
+                  const scoped=accountRuntime.current;
+                  if(!scoped||scoped.scope!==currentStorageScope()||syncInFlight.current)throw Error("V3_ACCOUNT_SESSION_CHANGED");
+                  syncInFlight.current=true;
+                  try{
+                    return await scoped.runtime.cleanHistoricalImports(approved);
+                  }finally{
+                    syncInFlight.current=false;
+                    if(scoped===accountRuntime.current&&scoped.scope===currentStorageScope())setReload(n=>n+1);
+                  }
+                }}/>}
             </section>
           </aside>
         </div>
