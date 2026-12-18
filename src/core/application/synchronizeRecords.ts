@@ -2,7 +2,7 @@ import type { EventRecord } from "../../domain";
 import { RemoteRevisionChanged, type CloudRecordAdapter, type CloudRecordEnvelope } from "../ports/CloudRecordAdapter";
 import type { RecordRepository } from "../ports/RecordRepository";
 import type { RevisionBaselineStore, RevisionEntry } from "../sync/baselines";
-import { recordRevision, recordContentEqual } from "../sync/revision";
+import { recordRevision, recordContentEqual, canUseWebEditClock } from "../sync/revision";
 import { decideRecordSync, webEditClock } from "../sync/policy";
 import type { RecordSyncAction, SyncActivity } from "../sync/policy";
 
@@ -91,7 +91,7 @@ export async function synchronizeRecords(
       localRevision: onDevice ? await recordRevision(onDevice, cloud.includeMedia) : undefined,
       remoteRevision: inCloud ? await recordRevision(inCloud, cloud.includeMedia) : undefined,
       acknowledgedRevision: baselines.read(id),
-      editClock:options.webClock!==undefined&&onDevice&&inCloud&&!recordContentEqual(onDevice,inCloud,false)
+      editClock:options.webClock!==undefined&&onDevice&&inCloud&&canUseWebEditClock(onDevice,inCloud)
         ? webEditClock(cloud.provider,onDevice,inCloud,options.webClock):undefined,
     });
 

@@ -360,6 +360,9 @@ function decision(local,remote,base){
 assert.equal(decision(at,later),"pull");
 assert.equal(decision("2026-12-17T11:50:00.000000Z","2026-12-17T12:07:32.801496Z"),"pull");
 assert.equal(decision("2026-12-17T11:50:00.000000Z","2026-12-17T12:07:32.801496+00:00"),"pull");
+assert.equal(decision("2026-12-17T19:50:00.000000+08:00","2026-12-17T04:07:32.801496-08:00"),"pull");
+assert.equal(decision("2026-12-17T20:07:33+08:00","2026-12-17T04:07:32.801496-08:00"),"unbased-divergence");
+assert.equal(decision(at,"2026-02-30T20:08:00+08:00"),"unbased-divergence");
 assert.equal(decision(later,at),"unbased-divergence");
 assert.equal(decision(at,"2026-12-18T12:05:00Z","base"),"conflict");
 assert.equal(decision(at,"2026-12-18T12:05:00.001Z","base"),"pull");
@@ -375,6 +378,17 @@ const editedWhileDownloading=await sync.synchronizeRecords(raceLocal,raceCloud,r
 assert.equal(editedWhileDownloading.downloadedIds.length,0);
 assert.equal((await raceLocal.list())[0].title,"Draft while downloading");
 assert.equal(raceBase.read(old13[0].id),undefined);
+const stored={id:"stored-poster",kind:"poster",recordId:dated.id,src:"signed",storagePath:"private/original",width:300};
+const mediaOnlyLocal=new MemoryRepo([{...dated,media:[stored]}]);
+const mediaOnlyRemote=new MemoryCloud([{...dated,updatedAt:later,media:[{...stored,width:640}]}]);
+mediaOnlyRemote.provider="secure-account";
+const mediaOnlyBase=new MemoryBaselines();
+assert.equal((await audit.auditSyncReadOnly(mediaOnlyLocal,mediaOnlyRemote,mediaOnlyBase,now)).actions.pull,1);
+assert.equal((await sync.synchronizeRecords(mediaOnlyLocal,mediaOnlyRemote,mediaOnlyBase,{webClock:now})).downloadedIds.length,1);
+const pendingMedia=new MemoryRepo([{...dated,media:[{...stored,src:"data:image/png;base64,abc",storagePath:undefined}]}]);
+const pendingResult=await sync.synchronizeRecords(pendingMedia,mediaOnlyRemote,new MemoryBaselines(),{webClock:now});
+assert.equal(pendingResult.downloadedIds.length,0);
+assert.equal(pendingResult.reviews[0].action,"unbased-divergence");
 console.log("Authenticated Web priority: thirteen clear cloud updates, media retry, strict five-minute boundary, unknown/fake dates, baseline priority and mid-flight draft preservation.");
 
 const instructions=await moduleFrom("../src/core/application/importInstructionNote.ts");

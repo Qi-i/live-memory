@@ -34,11 +34,16 @@ export function webEditClock(provider:string,local?:{updatedAt:string;createdAt:
   return {local:local.updatedAt,remote:remote.updatedAt,now};
 }
 function validEditClock(value:string|undefined,now:number){
-  if(!value||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|\+00:00)$/.test(value))return undefined;
+  const match=value?.match(/^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,6}))?(Z|[+-]\d\d:\d\d)$/);
+  if(!value||!match)return undefined;
+  const [,wall,fraction="",zone]=match;
+  const hours=zone==="Z"?0:Number(zone.slice(1,3)),minutes=zone==="Z"?0:Number(zone.slice(4,6));
+  if(hours>14||minutes>59||(hours===14&&minutes!==0)||zone==="-00:00")return undefined;
+  const offset=(zone.startsWith("-")?-1:1)*(hours*60+minutes)*60_000;
   const time=Date.parse(value);
-  if(!Number.isFinite(now)||!Number.isFinite(time)||time<Date.UTC(2000,0,1)||time>now||new Date(time).toISOString().slice(0,19)!==value.slice(0,19))return undefined;
-  const fraction=value.match(/\.(\d+)/)?.[1]??"";
-  return Math.floor(time/1000)*1_000_000+Number(fraction.padEnd(6,"0"));
+  if(!Number.isFinite(now)||!Number.isFinite(time)||time<Date.UTC(2000,0,1)||time>now||new Date(time+offset).toISOString().slice(0,19)!==wall)return undefined;
+  const micros=Math.floor(time/1000)*1_000_000+Number(fraction.padEnd(6,"0"));
+  return micros<=now*1000?micros:undefined;
 }
 
 export function decideRecordSync({

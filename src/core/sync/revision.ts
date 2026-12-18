@@ -58,6 +58,20 @@ export function recordContentEqual(
     === stableSerialize(canonicalRecord(right, includeMedia));
 }
 
+/** Media-only differences may use a record edit clock only when the media
+ * originals and deletion history are identical. New, replaced or local-only
+ * bytes still need an acknowledged revision or an explicit decision. */
+export function canUseWebEditClock(local:EventRecord,remote:EventRecord):boolean{
+  if(!recordContentEqual(local,remote,false))return true;
+  if(local.media.length!==remote.media.length)return false;
+  const paths=new Map(local.media.map(asset=>[asset.id,asset.storagePath]));
+  if(paths.size!==local.media.length||
+     new Set(remote.media.map(asset=>asset.id)).size!==remote.media.length||
+     !remote.media.every(asset=>Boolean(asset.storagePath)&&paths.get(asset.id)===asset.storagePath))return false;
+  const tombstones=(r:EventRecord)=>stableSerialize([...(r.mediaTombstones??[])].sort((a,b)=>a.id.localeCompare(b.id)));
+  return tombstones(local)===tombstones(remote);
+}
+
 /**
  * SHA-256 makes persisted baselines compact without exposing private notes,
  * ticket information or image data in the metadata store.
