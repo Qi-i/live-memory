@@ -371,36 +371,53 @@ function TourThemes({records,onOpen,onEdit,onShareGroup,themeEvidence,onConfirmT
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState("");
   const selected=groups.find(g=>g.artist===artist);
-  const shown=selected?[selected]:groups;
+  const shown=(selected?[selected]:groups).filter(group=>!pendingOnly||group.themes.some(t=>t.key==="unknown"));
   return <section className="v3-collection v3-tour-collection" aria-label="巡演主题视图">
     <div className="v3-tour-topbar">
       <div className="v3-tour-filters">
         <label className="v3-collection-local-filter">艺人<select aria-label="巡演艺人" value={selected?.artist||""} onChange={e=>setArtist(e.target.value)}><option value="">全部艺人</option>{groups.map(g=><option key={g.artist}>{g.artist}</option>)}</select></label>
-        <label className="v3-collection-local-filter"><input type="checkbox" checked={pendingOnly} onChange={e=>setPendingOnly(e.target.checked)}/> 仅显示待确认主题</label>
+        <button className="v3-tour-button" type="button" aria-pressed={pendingOnly} onClick={()=>setPendingOnly(value=>!value)}>待确认</button>
+        <span className="v3-tour-result">{shown.length} 位艺人</span>
       </div>
     </div>
     {error&&<p role="alert">{error}</p>}
-    {!groups.length&&<p className="v3-collection-empty">暂无已填写艺人的演唱会档案</p>}
-    {shown.filter(group=>!pendingOnly||group.themes.some(t=>t.key==="unknown")).map(group=><section className="v3-tour-artist" key={group.artist}>
-      <div className="v3-tour-artist-heading"><div><h3>{group.artist}</h3><small>{group.records.length} 场 · {group.themes.filter(g=>g.key!=="unknown").length} 个已识别主题</small></div>
-        {onShareGroup&&<button type="button" onClick={()=>onShareGroup(group.records,group.artist+" · 我的现场")}>分享歌手全部场次</button>}</div>
-      <div className="v3-tour-grid">{group.themes.filter(t=>!pendingOnly||t.key==="unknown").map(theme=><article key={theme.key}
-        style={{"--tour-accent":theme.records[0]?.colors?.[0]} as CSSProperties}>
-        <div className="v3-tour-heading"><div><h4>{theme.name}</h4><small>{theme.records.length} 场 · {new Set(theme.records.map(r=>r.city).filter(Boolean)).size} 座城市 · {theme.key==="unknown"?"待核对":theme.sources.has("manual")?"含人工标注":theme.sources.has("learned")?"含档案辅助识别":"自动识别"}</small></div>
-          {onShareGroup&&<button type="button" onClick={()=>onShareGroup(theme.records,group.artist+" · "+theme.name)}>分享主题</button>}</div>
-        <div className="v3-tour-poster-strip">{theme.records.map(r=><button type="button" key={r.id} data-v3-record-id={r.id} onClick={()=>onOpen(r.id)} aria-label={"查看 "+r.title}><Artwork record={r}/><span>{r.city||"城市待补"}</span><small>{r.date||"日期待补"}</small></button>)}</div>
-        {(onEdit||(onConfirmTheme&&theme.key!=="unknown"&&theme.records.every(r=>r.artists.length===1)))&&<div className="v3-tour-footer-tools">
-          {onEdit&&<details className="v3-tour-corrections"><summary>编辑场次</summary>{theme.records.map(r=><button type="button" key={r.id} onClick={()=>onEdit(r)}>{r.city} · {r.date} · 编辑</button>)}</details>}
+    {!shown.length&&<p className="v3-collection-empty">{pendingOnly?"暂无待确认主题":"暂无已填写艺人的演唱会档案"}</p>}
+    <div className="v3-tour-catalog">{shown.map(group=><section className={`v3-tour-artist${!pendingOnly&&(group.records.length>3||group.themes.length>1)?" has-extended":""}`} key={group.artist}>
+      <div className="v3-tour-artist-heading"><h3>{group.artist}</h3><small>{group.records.length} 场</small>
+        {onShareGroup&&group.themes.length>1&&<button className="v3-tour-button" type="button" onClick={()=>onShareGroup(group.records,group.artist+" · 我的现场")}>分享全部</button>}</div>
+      <div className="v3-tour-grid">{group.themes.filter(t=>!pendingOnly||t.key==="unknown").map(theme=>{
+        const lead=theme.records.find(record=>Boolean(primaryMedia(record,["poster"])))||theme.records[0];
+        const multiple=theme.records.length>1;
+        const cities=[...new Set(theme.records.map(record=>record.city).filter(Boolean))];
+        const shortPlace=[lead.city,lead.venue].filter(Boolean).join(" · ");
+        return <article key={theme.key} className="v3-tour-card">
+        <div className="v3-tour-identity">
+          <button className="v3-tour-cover" type="button" onClick={()=>onOpen(lead.id)} aria-label={"查看 "+lead.title}><Artwork record={lead}/></button>
+          <div className="v3-tour-heading"><h4>{theme.name}</h4>
+            {multiple?<p>{theme.records.length} 场{cities.length>0&&" · "+cities.length+" 座城市"}</p>:
+              <button className="v3-tour-show v3-tour-single" type="button" data-v3-record-id={lead.id} aria-label={"查看场次 "+lead.title} onClick={()=>onOpen(lead.id)}><span>{shortPlace||"地点待补"}</span><time dateTime={lead.date}>{lead.date||"日期待补"}</time></button>}
+            <div className="v3-tour-actions">
+              {theme.key==="unknown"&&<small className="v3-tour-pending">待确认</small>}
+              {onShareGroup&&<button className="v3-tour-button" type="button" onClick={()=>onShareGroup(theme.records,group.artist+" · "+theme.name)}>分享主题</button>}
+              {onEdit&&!multiple&&<button className="v3-tour-button" type="button" onClick={()=>onEdit(lead)}>编辑</button>}
+            </div>
+          </div>
+        </div>
+        {multiple&&<ul className="v3-tour-sessions" aria-label={theme.name+"场次"}>{theme.records.map(r=><li key={r.id}>
+          <button className="v3-tour-show" type="button" data-v3-record-id={r.id} onClick={()=>onOpen(r.id)} aria-label={"查看 "+r.city+" "+r.date+" "+r.title}><span>{r.city||"地点待补"}{r.venue&&<small>{r.venue}</small>}</span><time dateTime={r.date}>{r.date||"日期待补"}</time></button>
+        </li>)}</ul>}
+        {((onEdit&&multiple)||(onConfirmTheme&&theme.key!=="unknown"&&theme.records.every(r=>r.artists.length===1)))&&<div className="v3-tour-footer-tools">
+          {onEdit&&multiple&&<details className="v3-tour-corrections"><summary>编辑场次</summary>{theme.records.map(r=><button className="v3-tour-button" type="button" key={r.id} onClick={()=>onEdit(r)}>{r.city} · {r.date} · 编辑</button>)}</details>}
           {onConfirmTheme&&theme.key!=="unknown"&&theme.records.every(r=>r.artists.length===1)&&<div className="v3-tour-corrections">
             {correction?.key===JSON.stringify([group.artist,theme.key])?<form onSubmit={async e=>{e.preventDefault();if(saving)return;setSaving(true);setError("");try{await onConfirmTheme(correction.rows,correction.artist,correction.name);setCorrection(null)}catch(e){setError(e instanceof Error?e.message:"批量确认未完成")}finally{setSaving(false)}}}>
               <label>确认当前筛选内 {correction.rows.length} 场<input aria-label="批量确认主题" value={correction.name} maxLength={48} required disabled={saving} onChange={e=>setCorrection({...correction,name:e.target.value})}/></label>
-              <p>仅修改主题标签，逐场检查记录版本。发生冲突时停止，不覆盖其他端修改。</p>
-              <button type="submit" disabled={saving}>{saving?"确认中":"保存这些场次"}</button><button type="button" disabled={saving} onClick={()=>setCorrection(null)}>取消</button>
-            </form>:<button type="button" disabled={saving} onClick={()=>{setError("");setCorrection({key:JSON.stringify([group.artist,theme.key]),name:theme.name,rows:theme.records,artist:group.artist})}}>批量确认 / 更名</button>}
+              <p>仅修改选中场次的主题标签。</p>
+              <div className="v3-tour-actions"><button className="v3-tour-button" type="submit" disabled={saving}>{saving?"确认中":"保存这些场次"}</button><button className="v3-tour-button" type="button" disabled={saving} onClick={()=>setCorrection(null)}>取消</button></div>
+            </form>:<button className="v3-tour-button" type="button" disabled={saving} onClick={()=>{setError("");setCorrection({key:JSON.stringify([group.artist,theme.key]),name:theme.name,rows:theme.records,artist:group.artist})}}>批量确认 / 更名</button>}
           </div>}
         </div>}
-      </article>)}</div>
-    </section>)}
+      </article>})}</div>
+    </section>)}</div>
   </section>;
 }
 export function V3ArchiveCollections({mode,records,onOpen,onOpenMenu,onEdit,onShare,onShareGroup,themeEvidence,onConfirmTheme,walletLayout,onWalletLayout,toolbarHost}:Props){

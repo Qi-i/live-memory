@@ -143,12 +143,12 @@ try {
   const themeCards=page.locator(".v3-tour-grid>article");
   if(await themeCards.count()!==2)throw Error("Expected two different tours under one artist");
   const groupCard=themeCards.filter({hasText:"合成巡演甲"});
-  if(await groupCard.locator(".v3-tour-poster-strip>button").count()!==1)throw Error("Tour group leaked another theme");
+  if(await groupCard.locator(".v3-tour-show").count()!==1)throw Error("Tour group leaked another theme");
   await groupCard.getByRole("button",{name:"分享主题",exact:true}).click();
   await page.locator(".share-headline-input").waitFor();
   if(await page.locator(".share-headline-input").inputValue()!=="测试艺人 · 合成巡演甲")throw Error("Incorrect scoped share title");
   if(await page.getByRole("checkbox",{name:/允许显示票务信息/}).isChecked())throw Error("Tour share exposes private data by default");
-  if(!(await page.locator(".share-studio-summary strong").innerText()).startsWith("1"))throw Error("Scoped share contains unrelated records");
+  if(!(await page.locator(".share-workbench-bar span").innerText()).startsWith("1 场"))throw Error("Scoped share contains unrelated records");
   await page.locator(".share-preview").waitFor();
   if((await page.locator(".share-preview").innerText()).includes("隐私座位测试"))throw Error("Private seat leaked in share preview");
   await page.keyboard.press("Escape");
