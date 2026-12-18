@@ -97,4 +97,3 @@ for(const [path,offline] of [["/offline-start",true],["/temporary-api-failure",f
 console.log("Edge sync inbox: 390/1440px; same-page field differences, one-click normal update, explicit concurrent choice, no navigation or overflow, Escape and focus restore.");
 console.log("Edge reconnect: cached archive opens offline without WAN work, online or manually retry an API failure in current drawer, duplicate signals start one attempt.");
 }finally{if(browser)await browser.close();server.close();}
-

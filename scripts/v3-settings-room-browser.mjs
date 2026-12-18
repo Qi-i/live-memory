@@ -64,4 +64,3 @@ try{
  }
  console.log("Settings browser passed. Screenshots: "+out);
 }finally{await browser.close()}
-
