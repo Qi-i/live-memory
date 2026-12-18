@@ -86,7 +86,8 @@
 .v3-real-metrics article strong { font-size:clamp(24px,2.6vw,36px); font-weight:600; font-variant-numeric:tabular-nums; }
 .v3-real-metrics article span { font-size:13px; color:var(--v3-muted); }
 .v3-real-breakdown { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
-.v3-real-breakdown > div { display:grid; align-content:start; gap:10px; border:1px solid var(--v3-card-border); border-radius:15px; background:var(--v3-control-bg); padding:15px; min-width:0; }
+.v3-breakdown-column { display:grid; align-content:start; gap:12px; min-width:0; }
+.v3-breakdown-column > div { display:grid; align-content:start; gap:10px; border:1px solid var(--v3-card-border); border-radius:15px; background:var(--v3-control-bg); padding:15px; min-width:0; }
 .v3-real-breakdown h2 { margin:0 0 5px; font-size:18px; }
 .v3-real-bar-row { display:grid; grid-template-columns:minmax(60px,.7fr) minmax(80px,1.4fr) 30px; gap:9px; align-items:center; min-width:0; font-size:13px; }
 .v3-real-bar-row > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -280,18 +281,41 @@
 .v3-stats-months b,.v3-stats-months small{font-size:11px;font-variant-numeric:tabular-nums}
 .v3-stats-months>div>span{display:flex;align-items:flex-end;background:#eff3ee;border-radius:5px;overflow:hidden}
 .v3-stats-months i{display:block;width:100%;background:#548b70;border-radius:5px 5px 0 0}
-.v3-city-workspace{--experience-border:var(--v3-card-border);--experience-surface:#fff;--experience-radius:12px;--experience-shadow:none;--experience-text:var(--v3-ink);--experience-muted:var(--v3-muted);--experience-accent:var(--v3-accent-tint);--experience-accent-2:#548b70;display:grid;gap:10px;min-width:0;flex:0 0 auto}
+.v3-city-workspace{--experience-border:var(--v3-card-border);--experience-surface:var(--v3-panel);--experience-radius:12px;--experience-shadow:none;--experience-text:var(--v3-ink);--experience-muted:var(--v3-muted);--experience-accent:var(--v3-accent-tint);--experience-accent-2:#548b70;display:grid;gap:10px;min-width:0;flex:0 0 auto}
 .v3-city-workspace>header{display:flex;align-items:center;gap:12px;padding:6px 4px}
 .v3-city-workspace>header h1{font-size:22px;margin:0}
 .v3-city-workspace>header span{display:flex;align-items:center;gap:4px;font-size:13px;color:var(--v3-muted)}
-.v3-city-workspace .archive-venue-view{align-items:start}
-.v3-city-workspace .venue-ranking{padding:12px}
-.v3-city-workspace .venue-ranking header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.v3-city-workspace .archive-venue-view{align-items:stretch;min-width:0;gap:10px}
+.v3-city-workspace .venue-ranking{display:flex;flex-direction:column;min-width:0;min-height:0;padding:14px}
+.v3-city-workspace .venue-ranking header{display:flex;flex:0 0 auto;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--experience-border)}
 .v3-city-workspace .venue-ranking h2{font-size:18px}
-.v3-city-workspace .venue-ranking header button{font-size:13px;font-weight:600}
+.v3-city-workspace .venue-ranking header button,.v3-city-workspace .venue-return-to-ranking{min-height:34px;border:1px solid var(--v3-card-border);border-radius:var(--v3-control-radius);background:var(--v3-control-bg);color:var(--v3-ink);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.v3-city-workspace .venue-ranking header button.is-active{background:var(--v3-accent-tint);color:var(--v3-accent)}
+.v3-city-workspace .venue-return-to-ranking{align-self:flex-start;padding:0 9px;margin-bottom:10px}
+.v3-city-workspace .venue-ranking-list{align-content:start;gap:2px}
+.v3-city-workspace .venue-ranking-list>button{grid-template-columns:minmax(0,1fr) minmax(45px,24%) 26px;min-height:50px;padding:6px 8px}
+.v3-city-workspace .venue-ranking-list>button span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v3-city-workspace .venue-ranking-list>button time{display:block;margin-top:2px;font-size:11px;font-weight:500;color:var(--v3-muted);font-variant-numeric:tabular-nums}
+.v3-city-workspace .venue-ranking-empty{color:var(--v3-muted);font-size:13px;padding:4px 8px;margin:0}
+.v3-city-workspace .venue-selected-records h3 small{margin-left:5px;font-weight:600}
 .v3-city-workspace .venue-map-art{min-height:0;padding-bottom:16px}
 .v3-city-workspace .venue-offline-grid{position:relative;inset:auto;margin:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
 .v3-city-workspace .venue-offline-grid button:nth-of-type(n){display:grid;position:relative;min-height:64px;transform:none;inset:auto}
+@media(min-width:901px){
+  .v3-workspace-content:has(>.v3-city-workspace){flex:1 1 auto}
+  .v3-city-workspace{flex:1 0 490px;min-height:490px;grid-template-rows:auto minmax(0,1fr)}
+  .v3-city-workspace .archive-venue-view{grid-template-columns:minmax(0,1fr) clamp(280px,29vw,470px);grid-template-rows:minmax(0,1fr)}
+  .v3-city-workspace .amap-map-shell,.v3-city-workspace .venue-map-state{min-height:0}
+  .v3-city-workspace .amap-map-host{position:absolute;inset:0;height:100%}
+  .v3-city-workspace .venue-offline-summary,.v3-city-workspace :is(.venue-ranking-list,.venue-selected-records){min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+  .v3-city-workspace .venue-ranking-list>button{min-height:clamp(50px,6.2dvh,68px)}
+}
+@media(max-width:900px){
+  .v3-city-workspace .archive-venue-view{grid-template-columns:minmax(0,1fr)}
+  .v3-city-workspace .amap-map-shell,.v3-city-workspace .venue-map-state{min-height:0}
+  .v3-city-workspace .amap-map-host{height:clamp(300px,44dvh,420px)}
+  .v3-city-workspace>header{flex-wrap:wrap;gap:8px}
+}
 .venue-selected-records{display:grid;gap:6px;border-top:1px solid var(--experience-border);padding-top:10px}
 .venue-selected-records h3{margin:0;font-size:15px}
 .venue-selected-records>button{display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;gap:10px;text-align:left;border:0;border-radius:8px;background:#f6f8f5;padding:6px;font:inherit;color:inherit;cursor:pointer}

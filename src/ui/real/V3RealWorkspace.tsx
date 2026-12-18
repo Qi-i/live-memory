@@ -268,12 +268,10 @@ function RealStatistics({ records }: { records: EventRecord[] }) {
         <article><strong>¥{total.toLocaleString("zh-CN",{maximumFractionDigits:2})}</strong><span>已看演出票价</span><small>{priced.length} 场有票价记录</small></article>
       </div>
       <div className="v3-real-breakdown">
+        <div className="v3-breakdown-column">
         <div><h2>{year||"历年"}月度观演</h2><div className="v3-stats-months">
           {months.map(m=><div key={m.label}><b>{m.total}</b><span><i style={{height:100*m.total/Math.max(1,...months.map(x=>x.total))+"%"}}/></span><small>{m.label}</small></div>)}
         </div></div>
-        <div><h2>常看艺人</h2>{ranked.map(([label,count])=><div className="v3-real-bar-row" key={label}>
-          <span title={label}>{label}</span><div><i style={{width:100*count/Math.max(1,...ranked.map(r=>r[1]))+"%"}}/></div><b>{count}</b>
-        </div>)}{!ranked.length&&<p>暂无已看艺人记录</p>}</div>
         <div><h2>年度分布</h2>
           {data.years.map(item => <div className="v3-real-bar-row" key={item.year}>
             <span>{item.year}</span>
@@ -281,12 +279,18 @@ function RealStatistics({ records }: { records: EventRecord[] }) {
             <b>{item.total}</b></div>)}
           {!data.years.length && <p>暂无有效日期记录。</p>}
         </div>
+        </div>
+        <div className="v3-breakdown-column">
         <div><h2>城市分布</h2>
           {data.cities.slice(0,20).map(item => <div className="v3-real-bar-row" key={item.city}>
             <span title={item.city}>{item.city}</span>
             <div><i style={{width:100*item.total/Math.max(1,...data.cities.map(r=>r.total))+"%"}} /></div>
             <b>{item.total}</b></div>)}
           {!data.cities.length && <p>暂无城市数据。</p>}
+        </div>
+        <div><h2>常看艺人</h2>{ranked.map(([label,count])=><div className="v3-real-bar-row" key={label}>
+          <span title={label}>{label}</span><div><i style={{width:100*count/Math.max(1,...ranked.map(r=>r[1]))+"%"}}/></div><b>{count}</b>
+        </div>)}{!ranked.length&&<p>暂无已看艺人记录</p>}</div>
         </div>
       </div>
     </section>
@@ -1469,6 +1473,7 @@ export function V3RealWorkspace() {
           <button type="button" className="v3-city-map-btn" onClick={openMapModal}><MapIcon size={14}/> 高德地图设置</button>
         </header>
         <VenueView key={mapRevision} records={describeRealArchive(records).records} mapSettings={readSettings().map}
+          workspaceLayout
           onOpenMapSettings={openMapModal}
           onOpen={record=>setSelectedId(record.id)}/>
       </section>}

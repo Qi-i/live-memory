@@ -299,7 +299,7 @@ try {
   await page.locator(".venue-ranking-list>button").first().waitFor();
   await page.locator(".venue-ranking-list>button").first().click();
   await page.locator(".venue-selected-records>button").first().waitFor();
-  await page.getByRole("button",{name:"地图设置",exact:true}).click();
+  await page.getByRole("button",{name:"高德地图设置",exact:true}).click();
   await page.getByRole("dialog",{name:"地图设置"}).waitFor();
   await page.getByRole("button",{name:"关闭地图设置"}).click();
   await page.screenshot({path:`${output}/cities-${width}.png`,fullPage:true});

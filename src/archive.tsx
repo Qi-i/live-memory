@@ -24,6 +24,7 @@ import {
   MouseEvent,
   ReactNode,
   SetStateAction,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -685,12 +686,29 @@ function buildPosterMarkerContent(group: PlaceGroup, posterSources: Map<string, 
   return markerContent;
 }
 
-export function VenueView({ records, mapSettings, onOpenMapSettings, onOpen }: { records: EventRecord[]; mapSettings: AppSettings["map"]; onOpenMapSettings: () => void; onOpen: (record: EventRecord) => void }) {
+export function VenueView({ records, mapSettings, onOpenMapSettings, onOpen, workspaceLayout = false }: { records: EventRecord[]; mapSettings: AppSettings["map"]; onOpenMapSettings: () => void; onOpen: (record: EventRecord) => void; workspaceLayout?: boolean }) {
   const [mode, setMode] = useState<PlaceMode>("city");
   const [selectedPlaceKey, setSelectedPlaceKey] = useState<string | null>(null);
   const [hoveredPlaceKey, setHoveredPlaceKey] = useState<string | null>(null);
   const [focusPlaceKey, setFocusPlaceKey] = useState<string | null>(null);
   const groups = useMemo(() => buildPlaceGroups(records, mode), [mode, records]);
+  const selectedGroup = groups.find(group => group.key === selectedPlaceKey);
+  const rankingRef = useRef<HTMLDivElement>(null);
+  const backToRankingRef = useRef<HTMLButtonElement>(null);
+  const rankRowRefs = useRef(new Map<string, HTMLButtonElement>());
+  const restoreRankFocus = useRef<string | null>(null);
+
+  const selectPlace = useCallback((key: string | null) => setSelectedPlaceKey(key), []);
+  useEffect(() => {
+    if (!workspaceLayout) return;
+    if (selectedPlaceKey) {
+      backToRankingRef.current?.focus({preventScroll:true});
+      if (window.matchMedia("(max-width: 900px)").matches) rankingRef.current?.scrollIntoView({block:"nearest"});
+    } else if (restoreRankFocus.current) {
+      rankRowRefs.current.get(restoreRankFocus.current)?.focus({preventScroll:true});
+      restoreRankFocus.current=null;
+    }
+  }, [selectedPlaceKey, workspaceLayout]);
 
   useEffect(() => {
     setSelectedPlaceKey(null);
@@ -709,46 +727,53 @@ export function VenueView({ records, mapSettings, onOpenMapSettings, onOpen }: {
       selectedPlaceKey={selectedPlaceKey}
       hoveredPlaceKey={hoveredPlaceKey}
       focusPlaceKey={focusPlaceKey}
-      onSelectPlace={setSelectedPlaceKey}
+      onSelectPlace={selectPlace}
       onHoverPlace={setHoveredPlaceKey}
       onOpen={onOpen}
+      workspaceLayout={workspaceLayout}
     />;
   } else if (mapSettings.provider === "baidu") {
     mapPanel = <div className="venue-map-state" data-map-mode="baidu-not-ready"><MapIcon /><strong>百度地图尚未接入当前足迹视图</strong><p>为避免“切换了但底图没变化”的假状态，这里不再回退到其他地图。</p><button type="button" onClick={onOpenMapSettings}>切换地图来源</button></div>;
   } else {
-    mapPanel = <div className="venue-map-art venue-offline-summary" data-map-mode="offline-summary"><div className="venue-map-heading"><span>MEMORY PLACES</span><strong>离线城市摘要</strong><small>无需 API · 只显示已记录城市，不模拟行政边界</small></div><div className="venue-offline-grid">{groups.slice(0, 18).map((group) => <button key={group.key} type="button" style={{ "--weight": group.heat, "--heat-color": placeHeatColor(group.heat) } as CSSProperties} onClick={() => setSelectedPlaceKey(group.key)}><b>{group.label}</b><span>{group.count} 场</span></button>)}</div><button className="venue-enable-map" type="button" onClick={onOpenMapSettings}>启用高德地图</button></div>;
+    mapPanel = <div className="venue-map-art venue-offline-summary" data-map-mode="offline-summary"><div className="venue-map-heading"><span>MEMORY PLACES</span><strong>离线城市摘要</strong><small>无需 API · 只显示已记录城市，不模拟行政边界</small></div><div className="venue-offline-grid">{groups.slice(0, 18).map((group) => <button key={group.key} type="button" style={{ "--weight": group.heat, "--heat-color": placeHeatColor(group.heat) } as CSSProperties} onClick={() => selectPlace(group.key)}><b>{group.label}</b><span>{group.count} 场</span></button>)}</div><button className="venue-enable-map" type="button" onClick={onOpenMapSettings}>启用高德地图</button></div>;
   }
+
+  const recordsAtPlace = selectedGroup && <section className="venue-selected-records" aria-label="地点演出">
+    <h3>{selectedGroup.label} <small>{selectedGroup.count} 场</small></h3>
+    {selectedGroup.records.map(record => <button key={record.id} type="button" onClick={() => onOpen(record)}>
+      <span><RecordMedia media={primaryMedia(record, ["poster"])} alt="" fallback="演" /></span>
+      <div><strong>{record.title}</strong><small>{record.date} · {record.venue || record.city}</small></div>
+    </button>)}
+  </section>;
 
   return (
     <section className="archive-venue-view">
       {mapPanel}
-      <div className="venue-ranking">
-        <header><h2>{mode === "city" ? "常去城市" : "常去场馆"}</h2><div><button className={mode === "city" ? "is-active" : ""} type="button" onClick={() => setMode("city")}>城市</button><button className={mode === "venue" ? "is-active" : ""} type="button" onClick={() => setMode("venue")}>场馆</button><button type="button" onClick={onOpenMapSettings}>地图设置</button></div></header>
-        <div className="venue-ranking-list">
+      <div className="venue-ranking" ref={rankingRef}>
+        <header><h2>{mode === "city" ? "常去城市" : "常去场馆"}</h2><div><button className={mode === "city" ? "is-active" : ""} aria-pressed={mode === "city"} type="button" onClick={() => setMode("city")}>城市</button><button className={mode === "venue" ? "is-active" : ""} aria-pressed={mode === "venue"} type="button" onClick={() => setMode("venue")}>场馆</button>{!workspaceLayout && <button type="button" onClick={onOpenMapSettings}>地图设置</button>}</div></header>
+        {workspaceLayout && selectedGroup ? <>
+          <button ref={backToRankingRef} className="venue-return-to-ranking" type="button" onClick={() => { restoreRankFocus.current=selectedGroup.key; setSelectedPlaceKey(null); setFocusPlaceKey(null); }}>‹ 返回列表</button>
+          {recordsAtPlace}
+        </> : <div className="venue-ranking-list">
+          {!groups.length && workspaceLayout && <p className="venue-ranking-empty">暂无地点记录</p>}
           {groups.map((group) => <button
             key={group.key}
+            ref={node=>{if(node)rankRowRefs.current.set(group.key,node);else rankRowRefs.current.delete(group.key);}}
             type="button"
             className={`${selectedPlaceKey === group.key ? "is-selected " : ""}${hoveredPlaceKey === group.key ? "is-hovered" : ""}`.trim()}
             style={{ "--ratio": `${group.heat * 100}%`, "--heat": group.heat, "--heat-color": placeHeatColor(group.heat) } as CSSProperties}
             onMouseEnter={() => setHoveredPlaceKey(group.key)}
             onMouseLeave={() => setHoveredPlaceKey(null)}
             onClick={() => { setSelectedPlaceKey(group.key); setFocusPlaceKey(group.key); }}
-          ><span>{group.label}</span><i /><b>{group.count}</b></button>)}
-        </div>
-        <div className="venue-heat-legend"><span>低频</span><i /><span>高频</span></div>
-        {selectedPlaceKey && <section className="venue-selected-records" aria-label="地点演出">
-          <h3>{selectedPlaceKey} · {groups.find(group=>group.key===selectedPlaceKey)?.count||0} 场</h3>
-          {groups.find(group=>group.key===selectedPlaceKey)?.records.map(record=><button key={record.id} type="button" onClick={()=>onOpen(record)}>
-            <span><RecordMedia media={primaryMedia(record,["poster"])} alt="" fallback="演"/></span>
-            <div><strong>{record.title}</strong><small>{record.date} · {record.venue}</small></div>
-          </button>)}
-        </section>}
+          ><span>{group.label}{workspaceLayout && group.records[0]?.date && <time dateTime={group.records[0].date}>{group.records[0].date}</time>}</span><i /><b>{group.count}</b></button>)}
+        </div>}
+        {!workspaceLayout && <><div className="venue-heat-legend"><span>低频</span><i /><span>高频</span></div>{recordsAtPlace}</>}
       </div>
     </section>
   );
 }
 
-function AmapFootprintMap({ groups, mode, mapSettings, selectedPlaceKey, hoveredPlaceKey, focusPlaceKey, onSelectPlace, onHoverPlace, onOpen }: {
+function AmapFootprintMap({ groups, mode, mapSettings, selectedPlaceKey, hoveredPlaceKey, focusPlaceKey, onSelectPlace, onHoverPlace, onOpen, workspaceLayout }: {
   groups: PlaceGroup[];
   mode: PlaceMode;
   mapSettings: AppSettings["map"];
@@ -758,6 +783,7 @@ function AmapFootprintMap({ groups, mode, mapSettings, selectedPlaceKey, hovered
   onSelectPlace: (key: string | null) => void;
   onHoverPlace: (key: string | null) => void;
   onOpen: (record: EventRecord) => void;
+  workspaceLayout: boolean;
 }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<AMapMapInstance | null>(null);
@@ -781,6 +807,7 @@ function AmapFootprintMap({ groups, mode, mapSettings, selectedPlaceKey, hovered
           zoom: 4.1,
           viewMode: "2D",
           resizeEnable: false,
+          ...(workspaceLayout && { resizeEnable: true }),
         });
         mapRef.current = map;
 
@@ -821,7 +848,7 @@ function AmapFootprintMap({ groups, mode, mapSettings, selectedPlaceKey, hovered
       mapRef.current?.destroy();
       mapRef.current = null;
     };
-  }, [mapFingerprint, mapSettings.amapKey, mapSettings.amapSecurityCode, onHoverPlace, onSelectPlace]);
+  }, [mapFingerprint, mapSettings.amapKey, mapSettings.amapSecurityCode, onHoverPlace, onSelectPlace, workspaceLayout]);
 
   useEffect(() => {
     markerElementsRef.current.forEach((element, key) => {
@@ -840,7 +867,7 @@ function AmapFootprintMap({ groups, mode, mapSettings, selectedPlaceKey, hovered
     <div className="venue-map-heading"><strong>{mode === "city" ? "城市海报足迹" : "场馆海报足迹"}</strong><small>{status === "ready" ? (mode==="city"?"未记录场馆坐标时使用城市中心位置":"显示有坐标的场馆") : status === "error" ? "地图加载失败，请检查地图设置" : "正在载入高德地图…"}</small></div>
     <div ref={hostRef} className="amap-map-host" data-amap-status={status} />
     <div className="map-heat-legend"><span>低频</span><i /><span>高频</span></div>
-    {selectedGroup && <div className="venue-place-picker" data-place-key={selectedGroup.key}>
+    {selectedGroup && !workspaceLayout && <div className="venue-place-picker" data-place-key={selectedGroup.key}>
       <header><div><span>{mode === "city" ? "城市" : "场馆"}</span><strong>{selectedGroup.label}</strong><small>{selectedGroup.count} 场 · 选择海报打开详情</small></div><button type="button" aria-label="关闭地点演出选择" onClick={() => onSelectPlace(null)}>×</button></header>
       <div className={selectedGroup.count === 1 ? "is-single" : "is-multiple"}>
         {selectedGroup.records.map((record) => <button data-archive-record-id={record.id} key={record.id} type="button" onClick={() => onOpen(record)}>
