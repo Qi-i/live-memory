@@ -1397,7 +1397,7 @@ export function V3RealWorkspace() {
             {access.mode==="account"&&validScope&&<section className="v3-real-advanced-data">
               <button type="button" className="v3-advanced-toggle" aria-expanded={showLegacyDiagnostics}
                 onClick={()=>setShowLegacyDiagnostics(open=>!open)}>
-                <span>同步记录与冲突处理</span>
+                <span>同步记录与版本核对</span>
                 <small>{showLegacyDiagnostics?"收起":"展开"}</small>
               </button>
               {showLegacyDiagnostics&&<div className="v3-advanced-body">

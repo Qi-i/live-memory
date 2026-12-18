@@ -381,3 +381,7 @@ assert.equal(photoCaseBase.read("cache-blocked"),undefined);
 // Session-scope changes still fail closed rather than being treated as media issues.
 photoCaseCloud.prepareIncoming=async()=>{throw Error("V3_OFFLINE_ACCOUNT_CHANGED");};
 await assert.rejects(sync.synchronizeRecords(photoCaseLocal,photoCaseCloud,photoCaseBase,{newRecordPolicy:"both"}),/V3_OFFLINE_ACCOUNT_CHANGED/);
+
+assert.equal(audit.describeRecordSyncStatus({missingHistory:13}).label,"版本待对齐");
+assert.equal(audit.describeRecordSyncStatus({conflicts:1}).label,"两端改动待合并");
+assert.equal(audit.describeRecordSyncStatus({download:13}).label,"待同步");

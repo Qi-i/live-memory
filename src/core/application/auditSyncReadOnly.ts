@@ -80,7 +80,7 @@ export function describeRecordSyncStatus(counts: {
     reconcile ? `${reconcile} 条待重新核对，未覆盖原档案` : "",
   ].filter(Boolean);
   return details.length ? {
-    label: conflicts||missingHistory ? "同步需核对" : "待同步",
+    label: conflicts ? "两端改动待合并" : missingHistory ? "版本待对齐" : "待同步",
     detail: details.join("；")+"。",
   } : null;
 }
@@ -104,6 +104,6 @@ export function describeSyncRun(result: {
     reconcile:Math.max(0,result.deferredIds.length-mediaCount),
   });
   if (!mediaCount) return other;
-  return { label:other?.label==="同步需核对" ? other.label : "图片待核验",
+  return { label:other?.label&&other.label!=="待同步" ? other.label : "图片待核验",
     detail:(other?.detail??"")+mediaCount+" 条档案的图片未能核验，已保留本机原件。" };
 }

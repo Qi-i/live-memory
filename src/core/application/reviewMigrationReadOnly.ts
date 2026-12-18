@@ -17,6 +17,8 @@ export interface MigrationReviewItem {
   differences?: {field:string;local:string;cloud:string}[];
   localRevision?: string;
   remoteRevision?: string;
+  localModifiedAt?: string;
+  remoteModifiedAt?: string;
 }
 export interface MigrationReview {
   total: number;
@@ -99,6 +101,8 @@ export async function reviewMigrationReadOnly(
       remotePresent: Boolean(there),
       differingFields,
       localRevision,remoteRevision,
+      localModifiedAt: here?.updatedAt,
+      remoteModifiedAt: there?.updatedAt,
       ...(here&&there?{differences:differingFields.map(field=>({field,local:displayValue(here,field),cloud:displayValue(there,field)}))}:{}),
     });
   }

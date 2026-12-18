@@ -14,7 +14,7 @@ type Provider = "account" | "personal";
 const REVIEW_LABELS: Record<MigrationReviewItem["action"], string> = {
   "push-new": "仅本机", "pull-new": "仅云端",
   "push": "本机单端更新", "pull": "云端单端更新",
-  "conflict": "本机和云端均有修改", "unbased-divergence": "两端内容不同",
+  "conflict": "两端均有修改，待合并", "unbased-divergence": "缺少同步记录，版本待对齐",
   "defer-absence": "曾同步的档案缺失",
 };
 const FIELD_LABELS:Record<string,string>={title:"演出名称",date:"演出日期",time:"时间",city:"城市",venue:"场馆",address:"地址",coordinates:"坐标",artists:"艺人",lineup:"阵容",price:"票价",publicPriceRange:"票价范围",seat:"座位",companions:"同行人",tags:"标签",note:"备注",setlist:"歌单",sourceChannel:"购票渠道",sourceUrl:"来源链接",media:"图片",mediaTombstones:"图片删除记录",status:"观看状态",recordState:"场次状态",deletedAt:"回收站状态",favorite:"收藏",category:"演出类型",colors:"配色",importConfidence:"导入识别信息"};
@@ -38,6 +38,12 @@ interface Props {
  * mutations. Only user-invoked, identical-content baseline metadata adoption.
  * The V2 app remains authoritative until the complete cutover gate passes.
  */
+function reviewTime(value?:string){
+  if(!value)return "未记录";
+  const date=new Date(value);
+  return Number.isFinite(date.getTime())?new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(date)+"（北京）":"未记录";
+}
+
 export function V3MigrationPanel({ settings, records, personalConnected, secureAccount=false, maintenance=false,onRecordsChanged }: Props) {
   const backupAudit = useMemo(() => auditBackupPortability(records), [records]);
   const [states, setStates] = useState<Partial<Record<Provider, ProviderState>>>({});
@@ -524,7 +530,7 @@ export function V3MigrationPanel({ settings, records, personalConnected, secureA
                     <span>云端 <b>{state.audit.remoteRecords}</b></span>
                     <span>待上传 <b>{state.audit.actions.push+state.audit.actions["push-new"]}</b></span>
                     <span>待下载 <b>{state.audit.actions.pull+state.audit.actions["pull-new"]}</b></span>
-                    <span>需核对 <b>{state.audit.actions.conflict+state.audit.actions["unbased-divergence"]}</b></span>
+                    <span>版本待对齐 <b>{state.audit.actions["unbased-divergence"]}</b></span><span>两端均有修改 <b>{state.audit.actions.conflict}</b></span>
                   </div>
                   <p>{describeSyncAudit(state.audit)?.detail??"当前没有待同步的档案。"}</p>
 
@@ -538,6 +544,7 @@ export function V3MigrationPanel({ settings, records, personalConnected, secureA
                           <div key={item.id} className="v3-migration-review-item">
                             <strong title={item.title}>{item.title}</strong>
                             <span>{REVIEW_LABELS[item.action]}</span>
+                            {item.localPresent&&item.remotePresent&&<small>网页修改：{reviewTime(item.localModifiedAt)} · 云端修改：{reviewTime(item.remoteModifiedAt)}</small>}
                             <small>{item.differingFields.length?item.differingFields.map(field=>FIELD_LABELS[field]||field).join("、"):item.localPresent?"本机有记录":"云端有记录"}</small>
                             {item.differences?.length? <div className="v3-sync-field-comparison">{item.differences.map(diff=><div key={diff.field}><b>{FIELD_LABELS[diff.field]||diff.field}</b><div><small>本机</small><span>{diff.local}</span></div><div><small>云端</small><span>{diff.cloud}</span></div></div>)}</div>:null}
                             {secureAccount&&["conflict","unbased-divergence"].includes(item.action)&&<div className="v3-migration-actions"><button type="button" disabled={resolving} onClick={()=>setChoice({item,side:"local"})}>使用本机内容</button><button type="button" disabled={resolving} onClick={()=>setChoice({item,side:"cloud"})}>使用云端内容</button></div>}
