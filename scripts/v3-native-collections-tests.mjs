@@ -76,8 +76,6 @@ assert.match(migration,/role="status"\s*aria-live="polite"/);
 assert.match(migration,/已开始原图私有复制/);
 assert.match(workspace,/savedArchiveMode/);
 assert.match(workspace,/localStorage.setItem\(viewPreferenceKey,mode\)/);
-assert.match(viewCSS,/\.v3-collection-calendar\{overflow-x:auto\}/,
-  "Mobile calendar must scroll instead of collapsing labels");
 assert.match(viewCSS,/\.v3-collection-cost-list>button strong\{grid-column:1;grid-row:1;/,
   "Mobile cost records keep titles and values readable");
 assert.match(shareCSS,/grid-template-areas:\s*"bar" "canvas" "panel"/,
@@ -89,8 +87,12 @@ assert.match(ui,/aria-label="纯净截图展示"/);
 assert.match(ui,/aria-label="退出纯净展示"/);
 assert.match(ui,/v3-collection-calendar-agenda/,
   "Mobile calendar must offer a date/title/venue agenda instead of tiny cells");
-assert.match(viewCSS,/@container\(max-width:570px\)[\s\S]*?\.v3-collection-calendar-grid\{display:none\}/,
-  "Mobile width must display the readable agenda instead of a 660px-wide grid");
+assert.match(ui,/aria-label="选择演出年份"/);
+assert.match(ui,/aria-label="选择演出月份"/);
+assert.match(ui,/aria-label="输入年份或年月"/);
+assert.match(ui,/v3-calendar-year-grid/,"Year view must show all month entry cards");
+assert.match(await readFile(new URL("../src/ui/real/archiveCatalogPages.css",import.meta.url),"utf8"),/--archive-day-size:36px/,
+  "Mobile uses a compact date grid paired with the readable agenda");
 assert.match(ui,/data-capture=\{presentation\|\|undefined\}/,"Capture uses the live gallery");
 assert.doesNotMatch(ui,/\bis-presentation\b/,"Do not repaint or reframe the gallery in screenshot mode");
 assert.match(ui,/event\.key==="Escape"/,"Desktop capture exits with Escape");

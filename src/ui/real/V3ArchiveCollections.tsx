@@ -209,11 +209,26 @@ function Stubs({records,onOpen,onOpenMenu,onEdit,onShare}:Omit<Props,"mode">){
     </div>
   </section>;
 }
+const calendarKey=(year:number,month:number)=>year+"-"+String(month).padStart(2,"0");
+const currentCalendarMonth=()=>{const now=new Date();return calendarKey(now.getFullYear(),now.getMonth()+1);};
 function Calendar({records,onOpen}:Pick<Props,"records"|"onOpen">){
-  const months=[...new Set(records.filter(r=>/^\d{4}-(0[1-9]|1[0-2])/.test(r.date)).map(r=>r.date.slice(0,7)))].sort().reverse();
-  const newest=months[0];
-  const [selectedMonth,setSelectedMonth]=useState(newest||new Date().toISOString().slice(0,7));
+  const months=useMemo(()=>{
+    const map=new Map<string,EventRecord[]>();
+    for(const row of records){
+      if(!/^\d{4}-(0[1-9]|1[0-2])-\d\d$/.test(row.date))continue;
+      const key=row.date.slice(0,7);
+      if(!map.has(key))map.set(key,[]);
+      map.get(key)!.push(row);
+    }
+    return map;
+  },[records]);
+  const [selectedMonth,setSelectedMonth]=useState(()=>[...months.keys()].reduce((latest,key)=>latest>key?latest:key,"")||currentCalendarMonth());
+  const [period,setPeriod]=useState<"month"|"year">("month");
   const [picked,setPicked]=useState("");
+  const [jump,setJump]=useState("");
+  const [jumpError,setJumpError]=useState("");
+  const monthHeading=useRef<HTMLHeadingElement>(null);
+  const focusMonthHeading=useRef(false);
   const [year,month]=selectedMonth.split("-").map(Number);
   const start=new Date(year,month-1,1);
   const offset=(start.getDay()+6)%7;
@@ -225,20 +240,72 @@ function Calendar({records,onOpen}:Pick<Props,"records"|"onOpen">){
     [records,selectedMonth]);
   const selectedDay=agenda.some(record=>record.date===picked)?picked:"";
   const visibleAgenda=selectedDay?agenda.filter(record=>record.date===selectedDay):agenda;
-  function chooseMonth(value:string){if(value){setPicked("");setSelectedMonth(value);}}
+  const years=[...new Set([...months.keys(),selectedMonth,currentCalendarMonth()].map(key=>Number(key.slice(0,4))))].sort((a,b)=>b-a);
+  const yearCount=Array.from({length:12},(_,i)=>months.get(calendarKey(year,i+1))?.length??0).reduce((a,b)=>a+b,0);
+  useEffect(()=>{if(period==="month"&&focusMonthHeading.current){focusMonthHeading.current=false;monthHeading.current?.focus({preventScroll:true});}},[period]);
+  function chooseMonth(value:string){setPicked("");setJump("");setJumpError("");setSelectedMonth(value);}
+  function drillDown(value:string){chooseMonth(value);focusMonthHeading.current=true;setPeriod("month");}
   function move(delta:number){
+    if(period==="year"){if(year+delta>=1000&&year+delta<=9999)chooseMonth(calendarKey(year+delta,month));return;}
     const next=new Date(year,month-1+delta,1);
-    chooseMonth(`${next.getFullYear()}-${String(next.getMonth()+1).padStart(2,"0")}`);
+    if(next.getFullYear()>=1000&&next.getFullYear()<=9999)chooseMonth(calendarKey(next.getFullYear(),next.getMonth()+1));
+  }
+  function submitJump(){
+    const value=jump.trim().replace(/\s/g,"");
+    const ym=value.match(/^(\d{4})(?:[-/.]|年)(\d{1,2})月?$/);
+    if(ym&&Number(ym[1])>=1000&&Number(ym[2])>=1&&Number(ym[2])<=12){
+      const target=calendarKey(Number(ym[1]),Number(ym[2]));
+      if(period==="year")drillDown(target);else chooseMonth(target);
+    }else if(/^\d{4}$/.test(value)&&Number(value)>=1000){
+      chooseMonth(calendarKey(Number(value),month));setPeriod("year");
+    }else setJumpError("请输入有效年份或年月，如 2025 或 2025-8。");
   }
   return <section className="v3-collection v3-collection-calendar" aria-label="日历视图">
-    <header><h2>演出日历</h2></header>
-    <div className="v3-collection-month-nav">
-      <button type="button" onClick={()=>move(-1)} aria-label="上个月">‹</button>
-      <label className="v3-calendar-month-picker"><input aria-label="选择演出月份" type="month" value={selectedMonth} onChange={e=>chooseMonth(e.target.value)}/></label>
-      <button type="button" onClick={()=>move(1)} aria-label="下个月">›</button>
-      <button type="button" onClick={()=>{const now=new Date();chooseMonth(now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0"));}}>本月</button>
+    <header className="v3-calendar-header"><h2>演出日历</h2>
+      <div className="v3-calendar-period-picker" role="group" aria-label="日历范围">
+        <button type="button" aria-pressed={period==="month"} onClick={()=>setPeriod("month")}>月视图</button>
+        <button type="button" aria-pressed={period==="year"} onClick={()=>setPeriod("year")}>年视图</button>
+      </div>
+    </header>
+    <div className="v3-calendar-toolbar">
+      <div className="v3-collection-month-nav">
+        <button type="button" onClick={()=>move(-1)} aria-label={period==="year"?"上一年":"上个月"}>‹</button>
+        <label className="v3-calendar-select"><select aria-label="选择演出年份" value={year} onChange={e=>chooseMonth(calendarKey(Number(e.target.value),month))}>
+          {years.map(y=><option key={y} value={y}>{y} 年</option>)}
+        </select></label>
+        {period==="month"&&<label className="v3-calendar-select"><select aria-label="选择演出月份" value={month} onChange={e=>chooseMonth(calendarKey(year,Number(e.target.value)))}>
+          {Array.from({length:12},(_,i)=><option key={i+1} value={i+1}>{i+1} 月</option>)}
+        </select></label>}
+        <button type="button" onClick={()=>move(1)} aria-label={period==="year"?"下一年":"下个月"}>›</button>
+        <button type="button" onClick={()=>chooseMonth(currentCalendarMonth())}>{period==="year"?"今年":"本月"}</button>
+      </div>
+      <form className="v3-calendar-jump" onSubmit={e=>{e.preventDefault();submitJump();}}>
+        <input aria-label="输入年份或年月" placeholder="YYYY / YYYY-MM" maxLength={12} value={jump}
+          aria-invalid={!!jumpError} onChange={e=>{setJump(e.target.value);setJumpError("");}}/>
+        <button type="submit">跳转</button>
+      </form>
     </div>
-    <div className="v3-calendar-spread">
+    {jumpError&&<p className="v3-calendar-jump-error" role="alert">{jumpError}</p>}
+    {period==="year"?<section className="v3-year-overview" aria-label={year+"年演出日历"}>
+      <h3>{year}年演出 <small>{yearCount} 场</small></h3>
+      <div className="v3-calendar-year-grid">
+        {Array.from({length:12},(_,i)=>{
+          const index=i+1,key=calendarKey(year,index),events=months.get(key)||[];
+          const days=new Date(year,index,0).getDate(),start=(new Date(year,index-1,1).getDay()+6)%7;
+          const activeDays=new Set(events.map(row=>Number(row.date.slice(8,10))));
+          return <button key={key} type="button" className="v3-year-month" data-active={events.length>0}
+            aria-label={year+"年"+index+"月，"+events.length+"场演出"} onClick={()=>drillDown(key)}>
+            <span className="v3-year-month-title"><strong>{index} 月</strong><small>{events.length?events.length+" 场":"无演出"}</small></span>
+            <span className="v3-year-days" aria-hidden="true">
+              {Array.from({length:42},(_,n)=>{
+                const day=n-start+1,inMonth=day>=1&&day<=days;
+                return <i key={n} data-day={inMonth} data-active={inMonth&&activeDays.has(day)}>{inMonth?day:""}</i>;
+              })}
+            </span>
+          </button>;
+        })}
+      </div>
+    </section>:<div className="v3-calendar-spread">
     <div className="v3-collection-calendar-grid" role="grid" aria-label={selectedMonth+" 演出日历"}>
       {["一","二","三","四","五","六","日"].map(day=><span className="v3-collection-calendar-weekday" key={day}>{day}</span>)}
       {Array.from({length:cells},(_,index)=>{
@@ -255,7 +322,7 @@ function Calendar({records,onOpen}:Pick<Props,"records"|"onOpen">){
       })}
     </div>
     <div className="v3-collection-calendar-agenda" aria-label="本月演出列表">
-      <div className="v3-agenda-heading" aria-live="polite"><h3>{month}月{selectedDay?Number(selectedDay.slice(-2))+"日":""}演出 <small>{visibleAgenda.length} 场</small></h3>
+      <div className="v3-agenda-heading" aria-live="polite"><h3 ref={monthHeading} tabIndex={-1}>{month}月{selectedDay?Number(selectedDay.slice(-2))+"日":""}演出 <small>{visibleAgenda.length} 场</small></h3>
         {selectedDay&&<button type="button" onClick={()=>setPicked("")}>查看整月</button>}</div>
       {agenda.length===0?<p className="v3-collection-agenda-empty">本月还没有演出记录</p>:
         visibleAgenda.map(record=><button key={record.id} type="button" data-v3-record-id={record.id}
@@ -270,7 +337,7 @@ function Calendar({records,onOpen}:Pick<Props,"records"|"onOpen">){
           <ArrowUpRight size={18}/>
         </button>)}
     </div>
-    </div>
+    </div>}
   </section>;
 }
 // CSS multi-columns can leave entire desktop columns unused when one group is tall.

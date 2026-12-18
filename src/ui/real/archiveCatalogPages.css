@@ -1,6 +1,7 @@
 /* Archive pages share typography and separators; the information architecture changes with the view. */
 .v3-workspace-shell[data-ui-system="v3"] {
   & .v3-real-index-list[data-display-tint] {gap:0 18px}
+  & .v3-real-index-list[data-list-columns="1"] {max-width:66rem}
   & .v3-real-index-list .v3-real-index-row {
     display:grid;grid-template-columns:42px minmax(0,1.4fr) minmax(0,1fr) 38px;
     gap:12px;align-items:center;min-height:66px;padding:6px 8px;
@@ -21,7 +22,7 @@
   & .v3-real-chronicle {padding:12px 16px;border:0;box-shadow:none;background:var(--v3-card-bg)}
   & .v3-real-year-group {grid-template-columns:78px minmax(0,1fr);align-items:start;gap:12px;padding:10px 0}
   & .v3-real-year-group>h3 {display:grid;gap:2px;padding:8px 0;margin:0;border:0;font-size:19px}
-  & .v3-real-timeline {display:block;width:100%;max-width:68rem;min-width:0;box-sizing:border-box;border-left:1px solid var(--v3-card-border);padding-left:14px}
+  & .v3-real-timeline {display:block;width:100%;max-width:57rem;min-width:0;box-sizing:border-box;border-left:1px solid var(--v3-card-border);padding-left:14px}
   & .v3-real-chronicle .v3-real-timeline>button {
     position:relative;grid-template-columns:48px 34px minmax(0,1.15fr) minmax(0,1fr) minmax(3.2rem,.22fr);gap:10px;width:100%;min-height:64px;
     border:0;border-bottom:1px solid var(--v3-card-border);border-radius:0;padding:6px 4px;box-shadow:none;background:transparent;
@@ -70,22 +71,45 @@
     grid-row:span var(--catalog-span,1);margin:0;
   }
   & .v3-collection-calendar {overflow:visible}
-  & .v3-collection-calendar>header,& .v3-collection-month-nav {justify-content:flex-start}
+  & .v3-collection-calendar>.v3-calendar-header {
+    display:flex;justify-content:flex-start;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:8px;
+  }
+  & .v3-calendar-period-picker {
+    display:inline-flex;padding:2px;gap:2px;border:1px solid var(--v3-card-border);
+    border-radius:var(--v3-control-radius,8px);background:var(--v3-control-bg);
+  }
+  & :is(.v3-calendar-period-picker,.v3-calendar-jump,.v3-calendar-toolbar .v3-collection-month-nav)>button,
+  & .v3-calendar-select>select,& .v3-calendar-jump>input {
+    min-height:36px;border:1px solid var(--v3-card-border);border-radius:var(--v3-control-radius,8px);
+    padding:4px 9px;background:var(--v3-card-bg);color:var(--v3-ink);
+    font:inherit;font-size:13px;line-height:1.35;box-shadow:none;
+  }
+  & :is(.v3-calendar-period-picker,.v3-calendar-jump,.v3-calendar-toolbar .v3-collection-month-nav)>button {cursor:pointer}
+  & .v3-calendar-period-picker>button {min-height:32px;border-color:transparent;background:transparent}
+  & .v3-calendar-period-picker>button[aria-pressed="true"] {background:var(--v3-accent-tint);color:var(--v3-accent);font-weight:680}
+  & .v3-calendar-toolbar {display:flex;align-items:center;flex-wrap:wrap;gap:7px 16px;margin-bottom:10px}
+  & .v3-calendar-toolbar>.v3-collection-month-nav {margin:0;padding:0;justify-content:flex-start;gap:5px}
+  & .v3-calendar-toolbar .v3-collection-month-nav>button[aria-label] {min-width:36px;font-size:20px;font-weight:450}
+  & .v3-calendar-jump {display:flex;align-items:center;gap:5px;margin:0}
+  & .v3-calendar-jump>input {width:9rem}
+  & .v3-calendar-jump>button:hover,& .v3-year-month:hover {border-color:var(--v3-accent)}
+  & .v3-calendar-jump-error {margin:0 0 8px;color:var(--v3-accent);font-size:13px}
   & .v3-calendar-spread {grid-template-columns:minmax(0,1.25fr) minmax(280px,1fr);gap:clamp(14px,2vw,30px)}
-  & .v3-collection-calendar-grid {min-width:0;gap:3px}
+  & .v3-collection-calendar-grid {--archive-day-size:clamp(62px,8.5svh,108px);min-width:0;gap:3px}
   & .v3-collection-calendar-grid [role=gridcell] {
-    min-width:0;height:62px;min-height:0;padding:0;border:0;border-radius:6px;background:var(--v3-control-bg);box-shadow:none;overflow:hidden;
+    min-width:0;height:var(--archive-day-size);min-height:0;padding:0;border:0;border-radius:6px;background:var(--v3-control-bg);box-shadow:none;overflow:hidden;
   }
   & .v3-collection-calendar-grid [role=gridcell]>time {padding:7px 8px}
   & .v3-collection-calendar-grid [role=gridcell].outside-month {background:transparent}
   & .v3-collection-calendar-grid [role=gridcell]>.v3-calendar-day {
-    display:grid;align-content:start;gap:4px;width:100%;height:62px;min-width:0;min-height:0;
+    display:grid;align-content:start;gap:4px;width:100%;height:var(--archive-day-size);min-width:0;min-height:0;
     padding:7px 8px;line-height:1.25;border:0;border-radius:6px;
     color:var(--v3-ink);background:var(--v3-accent-tint);text-align:start;box-shadow:none;
   }
   & .v3-calendar-day time {color:var(--v3-accent);font-size:13px}
   & .v3-calendar-day>span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:12px}
   & .v3-collection-calendar-grid [role=gridcell]>.v3-calendar-day[aria-pressed=true] {box-shadow:inset 0 0 0 2px var(--v3-accent)}
+  & .v3-collection-calendar-grid [role=gridcell]>.v3-calendar-day:focus-visible {outline-offset:-2px}
   & .v3-agenda-heading {display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:29px}
   & .v3-collection-calendar-agenda {gap:0}
   & .v3-collection-calendar-agenda>.v3-collection-agenda-item {
@@ -93,9 +117,44 @@
   }
   & .v3-collection-agenda-date {flex-basis:40px}
   & .v3-calendar-poster {flex-basis:32px}
+  & .v3-year-overview {margin-top:14px;color:var(--v3-ink)}
+  & .v3-year-overview>h3 {font-size:16px;margin:0 0 9px}
+  & .v3-year-overview>h3 small {font-size:12px;color:var(--v3-muted);font-weight:500;margin-inline-start:4px}
+  & .v3-calendar-year-grid {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;max-width:81rem}
+  & .v3-year-month {
+    display:grid;gap:9px;align-content:start;min-width:0;padding:10px;
+    border:1px solid var(--v3-card-border);border-radius:10px;
+    background:var(--v3-card-bg);color:var(--v3-ink);text-align:left;font:inherit;cursor:pointer;box-shadow:none;
+  }
+  & .v3-year-month[data-active="true"] {background:color-mix(in srgb,var(--v3-accent-tint) 36%,var(--v3-card-bg))}
+  & .v3-year-month-title {display:flex;justify-content:space-between;align-items:baseline;gap:4px}
+  & .v3-year-month-title strong {font-size:15px}
+  & .v3-year-month-title small {font-size:12px;color:var(--v3-muted)}
+  & .v3-year-days {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+  & .v3-year-days>i {
+    display:grid;place-items:center;height:16px;border-radius:3px;background:transparent;
+    font-size:9px;font-style:normal;color:var(--v3-muted);font-variant-numeric:tabular-nums;
+  }
+  & .v3-year-days>i[data-day="true"] {background:color-mix(in srgb,var(--v3-muted) 7%,transparent)}
+  & .v3-year-days>i[data-active="true"] {background:var(--v3-accent-tint);color:var(--v3-accent);font-weight:760}
 }
 @container (max-width:940px) {
   .v3-workspace-shell[data-ui-system="v3"] .v3-calendar-spread {grid-template-columns:1fr}
+}
+@container (max-width:810px) {
+  .v3-workspace-shell[data-ui-system="v3"] .v3-calendar-year-grid {grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@container (max-width:570px) {
+  .v3-workspace-shell[data-ui-system="v3"] .v3-calendar-year-grid {grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .v3-workspace-shell[data-ui-system="v3"] .v3-year-month {padding:7px}
+  .v3-workspace-shell[data-ui-system="v3"] .v3-year-days {gap:1px}
+  .v3-workspace-shell[data-ui-system="v3"] .v3-year-days>i {height:12px;font-size:8px}
+  .v3-workspace-shell[data-ui-system="v3"] .v3-collection-calendar-grid {display:grid;--archive-day-size:36px}
+  .v3-workspace-shell[data-ui-system="v3"] .v3-collection-calendar-grid [role=gridcell] {min-width:0;min-height:0}
+  .v3-workspace-shell[data-ui-system="v3"] .v3-collection-calendar-grid [role=gridcell]>time {padding:5px;text-align:center}
+  .v3-workspace-shell[data-ui-system="v3"] .v3-collection-calendar-grid [role=gridcell]>.v3-calendar-day {padding:4px;place-content:center;place-items:center;gap:2px}
+  .v3-workspace-shell[data-ui-system="v3"] .v3-calendar-day>span {width:4px;height:4px;border-radius:50%;background:var(--v3-accent);font-size:0}
+  .v3-workspace-shell[data-ui-system="v3"] .v3-calendar-day time {font-size:12px}
 }
 @container (max-width:650px) {
   .v3-workspace-shell[data-ui-system="v3"] .v3-real-index-list[data-display-tint] .v3-real-index-row {
@@ -116,13 +175,20 @@
   .v3-workspace-shell[data-ui-system="v3"] .v3-real-timeline .v3-timeline-art {width:28px}
   .v3-workspace-shell[data-ui-system="v3"] .v3-real-timeline .v3-timeline-copy strong {font-size:14px}
   .v3-workspace-shell[data-ui-system="v3"] .v3-calendar-spread {grid-template-columns:1fr}
+  .v3-workspace-shell[data-ui-system="v3"] .v3-real-index-list[data-list-columns="3"] {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(min-width:681px){
- .v3-workspace-shell[data-ui-system="v3"] .v3-real-index-list[data-list-columns="2"] .v3-real-index-row {
+ .v3-workspace-shell[data-ui-system="v3"] .v3-real-index-list:is([data-list-columns="2"],[data-list-columns="3"]) .v3-real-index-row {
     grid-template-columns:36px minmax(0,1fr) 32px;grid-template-rows:auto auto;gap:2px 7px;
  }
- .v3-workspace-shell[data-ui-system="v3"] .v3-real-index-list[data-list-columns="2"] .v3-index-logistics {grid-column:2;grid-row:2;display:flex;flex-wrap:wrap;gap:0 7px}
+ .v3-workspace-shell[data-ui-system="v3"] .v3-real-index-list:is([data-list-columns="2"],[data-list-columns="3"]) .v3-index-logistics {grid-column:2;grid-row:2;display:flex;flex-wrap:wrap;gap:0 7px}
 }
-@media(min-width:1480px) {
+@media(min-width:1120px) {
  .v3-workspace-shell[data-ui-system="v3"] .v3-real-index-list[data-list-columns="auto"] {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(min-width:1780px) {
+ .v3-workspace-shell[data-ui-system="v3"] .v3-real-index-list[data-list-columns="auto"] {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(681px <= width < 1120px) {
+ .v3-workspace-shell[data-ui-system="v3"] .v3-real-index-list[data-list-columns="3"] {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
