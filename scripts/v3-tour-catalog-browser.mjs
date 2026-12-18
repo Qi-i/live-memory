@@ -68,12 +68,24 @@ try{
       assert.ok(box.width<=440&&box.height<=160,JSON.stringify({width,scenario,box}));
       assert.equal(await one.locator(".v3-collection-artwork").count(),1);
       assert.equal(await one.locator(".v3-tour-show").count(),1);
+      assert.equal(await one.locator(".v3-tour-footer-tools").count(),0);
+      const actionBoxes=await one.locator(".v3-tour-actions>button").evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON()));
+      assert.equal(actionBoxes.length,3);
+      assert.equal(new Set(actionBoxes.map(rect=>rect.y)).size,1);
+      assert.ok(actionBoxes.every(rect=>rect.height>=29&&rect.x+rect.width<=box.x+box.width));
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
       if(process.env.TOUR_VISUAL_DIR){
         await mkdir(process.env.TOUR_VISUAL_DIR,{recursive:true});
         await page.screenshot({path:path.join(process.env.TOUR_VISUAL_DIR,`${width}-${scenario}.jpg`),quality:65});
       }
-      if(scenario==="single")continue;
+      if(scenario==="single"){
+        await one.getByRole("button",{name:"更改主题",exact:true}).click();
+        await one.getByRole("textbox",{name:"更改本场主题",exact:true}).fill("白夜回响");
+        await one.getByRole("button",{name:"保存本场主题",exact:true}).click();
+        await page.getByRole("heading",{name:"白夜回响",exact:true}).waitFor();
+        assert.deepEqual(await page.evaluate(()=>window.historyCalls),[["rename",["solo"],"林音","白夜回响"]]);
+        continue;
+      }
       const multi=page.locator(".v3-tour-card").filter({hasText:"海风来信"});
       assert.equal(await multi.locator(".v3-collection-artwork").count(),1);
       assert.equal(await multi.locator(".v3-tour-show").count(),5);

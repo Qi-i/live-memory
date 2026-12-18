@@ -390,6 +390,13 @@ function TourThemes({records,onOpen,onEdit,onShareGroup,themeEvidence,onConfirmT
         const multiple=theme.records.length>1;
         const cities=[...new Set(theme.records.map(record=>record.city).filter(Boolean))];
         const shortPlace=[lead.city,lead.venue].filter(Boolean).join(" · ");
+        const correctionKey=JSON.stringify([group.artist,theme.key]);
+        const editingTheme=correction?.key===correctionKey;
+        const canConfirm=Boolean(onConfirmTheme&&theme.key!=="unknown"&&theme.records.every(r=>r.artists.length===1));
+        const chooseCorrection=()=>{
+          setError("");
+          setCorrection({key:correctionKey,name:theme.name,rows:theme.records,artist:group.artist});
+        };
         return <article key={theme.key} className="v3-tour-card">
         <div className="v3-tour-identity">
           <button className="v3-tour-cover" type="button" onClick={()=>onOpen(lead.id)} aria-label={"查看 "+lead.title}><Artwork record={lead}/></button>
@@ -400,20 +407,21 @@ function TourThemes({records,onOpen,onEdit,onShareGroup,themeEvidence,onConfirmT
               {theme.key==="unknown"&&<small className="v3-tour-pending">待确认</small>}
               {onShareGroup&&<button className="v3-tour-button" type="button" onClick={()=>onShareGroup(theme.records,group.artist+" · "+theme.name)}>分享主题</button>}
               {onEdit&&!multiple&&<button className="v3-tour-button" type="button" onClick={()=>onEdit(lead)}>编辑</button>}
+              {!multiple&&canConfirm&&!editingTheme&&<button className="v3-tour-button" type="button" disabled={saving} onClick={chooseCorrection}>更改主题</button>}
             </div>
           </div>
         </div>
         {multiple&&<ul className="v3-tour-sessions" aria-label={theme.name+"场次"}>{theme.records.map(r=><li key={r.id}>
           <button className="v3-tour-show" type="button" data-v3-record-id={r.id} onClick={()=>onOpen(r.id)} aria-label={"查看 "+r.city+" "+r.date+" "+r.title}><span>{r.city||"地点待补"}{r.venue&&<small>{r.venue}</small>}</span><time dateTime={r.date}>{r.date||"日期待补"}</time></button>
         </li>)}</ul>}
-        {((onEdit&&multiple)||(onConfirmTheme&&theme.key!=="unknown"&&theme.records.every(r=>r.artists.length===1)))&&<div className="v3-tour-footer-tools">
+        {((onEdit&&multiple)||(canConfirm&&(multiple||editingTheme)))&&<div className="v3-tour-footer-tools">
           {onEdit&&multiple&&<details className="v3-tour-corrections"><summary>编辑场次</summary>{theme.records.map(r=><button className="v3-tour-button" type="button" key={r.id} onClick={()=>onEdit(r)}>{r.city} · {r.date} · 编辑</button>)}</details>}
-          {onConfirmTheme&&theme.key!=="unknown"&&theme.records.every(r=>r.artists.length===1)&&<div className="v3-tour-corrections">
-            {correction?.key===JSON.stringify([group.artist,theme.key])?<form onSubmit={async e=>{e.preventDefault();if(saving)return;setSaving(true);setError("");try{await onConfirmTheme(correction.rows,correction.artist,correction.name);setCorrection(null)}catch(e){setError(e instanceof Error?e.message:"批量确认未完成")}finally{setSaving(false)}}}>
-              <label>确认当前筛选内 {correction.rows.length} 场<input aria-label="批量确认主题" value={correction.name} maxLength={48} required disabled={saving} onChange={e=>setCorrection({...correction,name:e.target.value})}/></label>
+          {onConfirmTheme&&canConfirm&&(multiple||editingTheme)&&<div className="v3-tour-corrections">
+            {editingTheme&&correction?<form onSubmit={async e=>{e.preventDefault();if(saving)return;setSaving(true);setError("");try{await onConfirmTheme(correction.rows,correction.artist,correction.name);setCorrection(null)}catch(e){setError(e instanceof Error?e.message:"主题更新未完成")}finally{setSaving(false)}}}>
+              <label>{multiple?`确认当前筛选内 ${correction.rows.length} 场`:"更改本场的主题"}<input aria-label={multiple?"批量确认主题":"更改本场主题"} value={correction.name} maxLength={48} required disabled={saving} onChange={e=>setCorrection({...correction,name:e.target.value})}/></label>
               <p>仅修改选中场次的主题标签。</p>
-              <div className="v3-tour-actions"><button className="v3-tour-button" type="submit" disabled={saving}>{saving?"确认中":"保存这些场次"}</button><button className="v3-tour-button" type="button" disabled={saving} onClick={()=>setCorrection(null)}>取消</button></div>
-            </form>:<button className="v3-tour-button" type="button" disabled={saving} onClick={()=>{setError("");setCorrection({key:JSON.stringify([group.artist,theme.key]),name:theme.name,rows:theme.records,artist:group.artist})}}>批量确认 / 更名</button>}
+              <div className="v3-tour-actions"><button className="v3-tour-button" type="submit" disabled={saving}>{saving?"确认中":multiple?"保存这些场次":"保存本场主题"}</button><button className="v3-tour-button" type="button" disabled={saving} onClick={()=>setCorrection(null)}>取消</button></div>
+            </form>:<button className="v3-tour-button" type="button" disabled={saving} onClick={chooseCorrection}>批量确认 / 更名</button>}
           </div>}
         </div>}
       </article>})}</div>

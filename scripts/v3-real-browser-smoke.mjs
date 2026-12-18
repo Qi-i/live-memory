@@ -321,9 +321,9 @@ try {
     await page.getByRole("button",{name:"档案",exact:true}).first().click();
     await selectMode("巡演主题");
     const theme=page.locator(".v3-tour-grid>article").filter({hasText:"合成巡演甲"});
-    await theme.getByRole("button",{name:"批量确认 / 更名",exact:true}).click();
-    await theme.getByRole("textbox",{name:"批量确认主题"}).fill("合成巡演甲确认版");
-    await theme.getByRole("button",{name:"保存这些场次"}).click();
+    await theme.getByRole("button",{name:"更改主题",exact:true}).click();
+    await theme.getByRole("textbox",{name:"更改本场主题"}).fill("合成巡演甲确认版");
+    await theme.getByRole("button",{name:"保存本场主题"}).click();
     await page.locator(".v3-tour-heading").getByRole("heading",{name:"合成巡演甲确认版",exact:true}).waitFor();
     const changed=await page.evaluate(async()=>{
       const db=await new Promise((resolve,reject)=>{const request=indexedDB.open("echo-archive-v2:device-local",1);request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error)});
