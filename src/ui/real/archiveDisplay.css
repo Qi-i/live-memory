@@ -56,3 +56,7 @@
   .v3-workspace-shell[data-ui-system="v3"] .v3-real-index-list .v3-real-index-thumb{width:32px}
   .v3-wallet-compact-row{grid-template-columns:minmax(0,1fr) auto}
 }
+
+.v3-card-fields{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;border:0;border-top:1px solid var(--v3-card-border);padding:8px 0 0;margin:0;min-width:0}
+.v3-card-fields legend{padding-right:8px;font-size:12px;font-weight:650}
+.v3-real-poster-meta:empty{display:none!important}

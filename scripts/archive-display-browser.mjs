@@ -35,7 +35,10 @@ try{
     await page.locator('.v3-display-options summary').click();
     await page.getByLabel('内嵌海报',{exact:true}).check();
     await page.getByLabel('海报配色',{exact:true}).uncheck();
-    await page.getByLabel('票务信息',{exact:true}).uncheck();
+    await page.getByLabel('票价',{exact:true}).uncheck();
+    await page.getByLabel('座位号',{exact:true}).uncheck();
+    await page.getByLabel('演出名称',{exact:true}).uncheck();
+    assert.equal(await page.locator('.v3-real-poster-meta strong').count(),0);
     assert.equal(await page.locator('.v3-real-poster-grid').getAttribute('data-display-inset'),'true');
     assert.equal(await page.locator('.v3-poster-ticket-line').count(),0);
     const boxes=await page.locator('.v3-real-poster-card').evaluateAll(cards=>cards.map(c=>({top:c.offsetTop,height:c.offsetHeight})));
@@ -47,7 +50,9 @@ try{
     if(!await options.evaluate(el=>el.open))await options.locator('summary').click();
     await options.getByLabel('列数').selectOption('2');
     await options.getByLabel('海报配色',{exact:true}).check();
-    await options.getByLabel('票务信息',{exact:true}).check();
+    await options.getByLabel('票价',{exact:true}).check();
+    await options.getByLabel('座位号',{exact:true}).check();
+    assert.ok(await page.locator('.v3-real-index-heading strong').count());
     const list=page.locator('.v3-real-index-list');
     assert.equal(await list.getAttribute('data-list-columns'),'2');
     const geometry=await list.locator('.v3-real-index-row').evaluateAll(rows=>rows.map(row=>{const r=row.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,overflow:row.scrollWidth-row.clientWidth,children:[...row.children].filter(c=>getComputedStyle(c).display!=='none').map(c=>{const b=c.getBoundingClientRect();return b.left>=r.left-1&&b.right<=r.right+1})}}));
@@ -57,6 +62,10 @@ try{
     await page.getByRole('button',{name:'海报',exact:true}).filter({visible:true}).first().click();
     assert.equal(await page.locator('.v3-real-poster-grid').getAttribute('data-display-tint'),'false');
     assert.equal(await page.locator('.v3-poster-ticket-line').count(),0);
+    if(await page.locator('.v3-view-library').isVisible())await page.locator('.v3-view-library').getByRole('button',{name:'画报',exact:true}).click();else await page.getByLabel('更多档案视图').selectOption('画报');
+    await page.locator('.v3-collection-showcase-image').first().waitFor();
+    assert.equal(await page.locator('.v3-collection-showcase-caption').count(),0);
+    assert.equal(await page.locator('.v3-collection-showcase-image[aria-label]').count(),6);
     if(await page.locator('.v3-view-library').isVisible())await page.locator('.v3-view-library').getByRole('button',{name:'票夹',exact:true}).click();else await page.getByLabel('更多档案视图').selectOption('票夹');
     await page.getByRole('button',{name:'紧凑票夹',exact:true}).click();
     assert.equal(await page.locator('.v3-wallet-compact-row').count(),6);

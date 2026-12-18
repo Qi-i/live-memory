@@ -1,5 +1,8 @@
+import { archiveFieldLabels, normalizeArchiveFields, concertCountdown, type ArchiveFields, type ArchiveField, type ArchiveCardFields, type ArchiveCardMode } from "./archiveCardFields";
+import { groupConcertThemes } from "../../core/application/concertThemes";
+import { describeSyncAudit, describeSyncRun, type SyncStatusMessage } from "../../core/application/auditSyncReadOnly";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Pencil, MapPin, CloudAlert, Images, Sparkles, Ticket, Wallet, CalendarDays, List, Clock3, ChartBar, CircleDollarSign, BookOpen, CalendarCheck, MoreHorizontal, Eye, Share2, Copy, Trash2, Sun, Moon, Map as MapIcon, Upload, ShieldCheck, ExternalLink, Settings } from "lucide-react";
+import { Pencil, MapPin, CloudAlert, CloudDownload, Images, Sparkles, Ticket, Wallet, CalendarDays, List, Clock3, ChartBar, CircleDollarSign, BookOpen, CalendarCheck, MoreHorizontal, Eye, Share2, Copy, Trash2, Sun, Moon, Map as MapIcon, Upload, ShieldCheck, ExternalLink, Settings } from "lucide-react";
 import { BrandMark } from "../../brand";
 import { useAccess } from "../../access";
 import { useExperienceTheme, type AppearanceMode } from "../../experience";
@@ -84,13 +87,29 @@ function backToV2() {
   }
   window.location.assign(url.href);
 }
-function PosterCard({record,onOpen,onOpenMenu,frameRatio,onNaturalRatio,details}:{
+function ArchiveCardCopy({record,fields,theme,compact=false}:{record:EventRecord;fields:ArchiveFields;theme?:string;compact?:boolean}){
+  const date=compact?"":[fields.date&&record.date,fields.time&&record.time].filter(Boolean).join(" ");
+  const place=[!compact&&fields.city&&record.city,fields.venue&&record.venue].filter(Boolean).join(" · ");
+  const context=[fields.status&&statusLabels[effectiveStatus(record)],fields.countdown&&concertCountdown(record)].filter(Boolean).join(" · ");
+  const ticket=[fields.seat&&record.seat,fields.price&&record.price!=null?`¥${record.price}`:""].filter(Boolean);
+  return <>
+    {context&&<small>{context}</small>}
+    {fields.title&&<strong title={record.title}>{record.title}</strong>}
+    {fields.artists&&record.artists.length>0&&<small>{record.artists.join(" · ")}</small>}
+    {fields.theme&&theme&&<small>{theme}</small>}
+    {date&&<small>{date}</small>}
+    {place&&<small>{place}</small>}
+    {ticket.length>0&&<small className="v3-poster-ticket-line">{ticket.map((value,i)=><span key={i}>{value}</span>)}</small>}
+  </>;
+}
+function PosterCard({record,onOpen,onOpenMenu,frameRatio,onNaturalRatio,fields,theme}:{
   record:EventRecord;
   onOpen:(id:string)=>void;
   onOpenMenu:(record:EventRecord,pos:{x:number;y:number})=>void;
   frameRatio:number;
   onNaturalRatio:(id:string,ratio:number)=>void;
-  details:boolean;
+  fields:ArchiveFields;
+  theme?:string;
 }){
   const src=useCachedMediaSrc(primaryMedia(record));
   return <article className="v3-real-poster-card v3-interactive-card"
@@ -102,10 +121,7 @@ function PosterCard({record,onOpen,onOpenMenu,frameRatio,onNaturalRatio,details}
         alt={record.title+"海报"} frameRatio={frameRatio}
         onNaturalRatio={ratio=>onNaturalRatio(record.id,ratio)}/>
       <span className="v3-real-poster-meta">
-        <strong title={record.title}>{record.title}</strong>
-        <small>{[record.date,record.time].filter(Boolean).join(" ")}</small>
-        <small>{[record.city,details&&record.venue].filter(Boolean).join(" · ")}</small>
-        {details&&(record.seat||record.price!=null)&&<small className="v3-poster-ticket-line"><span>{record.seat}</span>{record.price!=null&&<b>¥{record.price}</b>}</small>}
+        <ArchiveCardCopy record={record} fields={fields} theme={theme}/>
       </span>
     </button>
     <button className="v3-real-poster-edit v3-more-trigger" type="button"
@@ -195,23 +211,22 @@ function TimelineArt({record}:{record:EventRecord}){
   const src=useCachedMediaSrc(primaryMedia(record,["poster"]));
   return <AdaptivePoster className="v3-timeline-art" src={src} alt="" frameRatio={2/3}/>;
 }
-function RecordIndexCard({record,onOpen,onOpenMenu,frameRatio,details}:{
+function RecordIndexCard({record,onOpen,onOpenMenu,frameRatio,fields,theme}:{
   record:EventRecord;
   onOpen:(id:string)=>void;
   onOpenMenu:(record:EventRecord,pos:{x:number;y:number})=>void;
   frameRatio:number;
-  details:boolean;
+  fields:ArchiveFields;
+  theme?:string;
 }){
   const src=useCachedMediaSrc(primaryMedia(record));
   return <article className="v3-real-index-row" data-record-id={record.id} data-v3-record-id={record.id} style={{"--poster-a":record.colors[0],"--poster-b":record.colors[1]} as CSSProperties}>
     <AdaptivePoster className="v3-real-index-thumb" src={src} alt="" frameRatio={frameRatio}/>
-    <button type="button" className="v3-real-index-heading" onClick={()=>onOpen(record.id)}>
-      <strong>{record.title}</strong>
-      <small>{[record.artists.join(" · "),record.city,record.venue].filter(Boolean).join(" · ")}</small>
-      {details&&(record.seat||record.price!=null)&&<small>{[record.seat,record.price!=null?`¥${record.price}`:null].filter(Boolean).join(" · ")}</small>}
+    <button type="button" className="v3-real-index-heading" aria-label={"查看 "+record.title} onClick={()=>onOpen(record.id)}>
+      <ArchiveCardCopy record={record} fields={fields} theme={theme} compact/>
     </button>
-    <time>{[record.date,record.time].filter(Boolean).join(" ")}</time>
-    <span className="v3-real-index-place">{record.city||"城市待补"}</span>
+    <time>{[fields.date&&record.date,fields.time&&record.time].filter(Boolean).join(" ")}</time>
+    <span className="v3-real-index-place">{fields.city?record.city:""}</span>
     <div className="v3-real-index-actions">
       <button type="button" className="v3-more-trigger" aria-label={"更多操作 "+record.title} title="更多操作（或右键行）"
         onClick={e=>{e.stopPropagation();const r=e.currentTarget.getBoundingClientRect();onOpenMenu(record,{x:r.right,y:r.bottom+6});}}>
@@ -323,7 +338,7 @@ export function V3RealWorkspace() {
     const timer=window.setTimeout(()=>setNotice(""),Math.min(14000,Math.max(5000,notice.length*90)));
     return ()=>window.clearTimeout(timer);
   },[notice]);
-  const [syncIssue,setSyncIssue]=useState("");
+  const [syncIssue,setSyncIssue]=useState<SyncStatusMessage | null>(null);
   const [mapEditor,setMapEditor]=useState<{scope:string;map:AppSettings["map"]}|null>(null);
   const [mapRevision,setMapRevision]=useState(0);
   const [cloudMode,setCloudMode]=useState<{scope:string;mode:"v2"|"v3";error:string}>({
@@ -341,6 +356,21 @@ export function V3RealWorkspace() {
   const [posters,setPosters]=useState<Array<{id:string;title:string;city:string;src?:string}>>([]);
   const [posterRatios,setPosterRatios]=useState<Record<string,number>>({});
   const actualScope=currentStorageScope();
+  const cardFieldsKey=actualScope ? `live-memory-v3-card-fields:${actualScope}` : "";
+  const [cardFieldOverride,setCardFieldOverride]=useState<{key:string;value:ArchiveCardFields}|null>(null);
+  const cardFields=useMemo(()=>{
+    if(cardFieldOverride&&cardFieldOverride.key===cardFieldsKey)return cardFieldOverride.value;
+    let raw:unknown=null;
+    try{if(cardFieldsKey)raw=JSON.parse(localStorage.getItem(cardFieldsKey)||"null");}catch{/* restore defaults */}
+    return normalizeArchiveFields(raw,display);
+  },[cardFieldOverride,cardFieldsKey,display]);
+  const updateCardField=(mode:ArchiveCardMode,field:ArchiveField,checked:boolean)=>{
+    if(!cardFieldsKey||actualScope!==currentStorageScope())return;
+    const next={...cardFields,[mode]:{...cardFields[mode],[field]:checked}};
+    setCardFieldOverride({key:cardFieldsKey,value:next});
+    try{localStorage.setItem(cardFieldsKey,JSON.stringify(next));}catch{/* retain session choice */}
+  };
+
   const accountEndpoint=String(import.meta.env.VITE_ACCOUNT_SUPABASE_URL||"");
   useEffect(()=>{
     const scope=currentStorageScope();
@@ -414,6 +444,7 @@ export function V3RealWorkspace() {
     let alive=true;
     const scope=currentStorageScope();
     accountRuntime.current=null;
+    setSyncIssue(null);
     const cached=access.mode==="account"&&validScope&&knownLocalWriter(localStorage,scope,accountEndpoint);
     setCloudMode(cached?{scope,mode:"v3",error:""}:{scope:"",mode:"v2",error:""});
     setTransferApproval(null);
@@ -456,7 +487,7 @@ export function V3RealWorkspace() {
               }
               const review=await runtime.audit();
               if(!alive||currentStorageScope()!==scope)return;
-              setSyncIssue(reviewMessage(review));
+              setSyncIssue(describeSyncAudit(review));
             }
             readyForRescue=true;
           }catch{
@@ -464,9 +495,9 @@ export function V3RealWorkspace() {
               try{
                 const audit=await runtime.audit();
                 if(alive&&currentStorageScope()===scope)
-                  setSyncIssue(reviewMessage(audit));
+                  setSyncIssue(describeSyncAudit(audit));
               }catch{
-                if(alive&&currentStorageScope()===scope)setSyncIssue("暂时无法核对云端档案，请重试同步。");
+                if(alive&&currentStorageScope()===scope)setSyncIssue(syncStatusUnavailable());
               }
             }
           }
@@ -496,7 +527,7 @@ export function V3RealWorkspace() {
         if(alive&&currentStorageScope()===scope){
           if(knownLocalWriter(localStorage,scope,accountEndpoint)){
             setCloudMode({scope,mode:"v3",error:""});
-            setSyncIssue("网络暂不可用，档案可继续编辑，联网后自动同步。");
+            setSyncIssue(syncStatusUnavailable());
           }else setCloudMode({scope,mode:"v2",error:"首次连接尚未完成账号核验，请联网后重试。"});
         }
       });
@@ -539,8 +570,18 @@ export function V3RealWorkspace() {
     });
     return ()=>{alive=false;};
   },[access.mode,access.user?.id,validScope,reload]);
-  useEffect(()=>{setNotice("");setSyncIssue("");setMapEditor(null);setRestorePreview(null);setSharing(false);setCardMenu(null);},[access.mode,access.user?.id]);
+  useEffect(()=>{setNotice("");setSyncIssue(syncStatusUnavailable());setMapEditor(null);setRestorePreview(null);setSharing(false);setCardMenu(null);},[access.mode,access.user?.id]);
   const records=snapshot.scope===actualScope?snapshot.records:[];
+  const captionsNeedThemes=mode==="海报"?cardFields.poster.theme:mode==="列表"&&cardFields.list.theme;
+  const captionThemes=useMemo(()=>{
+    const result=new Map<string,string>();
+    if(captionsNeedThemes)for(const group of groupConcertThemes(snapshot.scope===actualScope?snapshot.records:[])){
+      for(const theme of group.themes)if(theme.key!=="unknown")for(const record of theme.records){
+        if(!result.has(record.id))result.set(record.id,theme.name);
+      }
+    }
+    return result;
+  },[actualScope,captionsNeedThemes,snapshot.records,snapshot.scope]);
   const catalogReplySent=useRef("");
   useEffect(()=>{
     const request=readConcertCatalogRequest(window.location.search);
@@ -921,23 +962,24 @@ export function V3RealWorkspace() {
       if(await scoped.runtime.writerMode()!=="v3"||currentStorageScope()!==scoped.scope)
         throw Error("V3_ACCOUNT_WRITER_NOT_ACTIVE");
       const audit=await scoped.runtime.audit();
-      if(audit.requiresMigrationReview)setSyncIssue(`${audit.unresolved} 条档案存在版本差异，其余档案可正常同步。`);
+      if(currentStorageScope()!==scoped.scope)return;
+      setSyncIssue(describeSyncAudit(audit));
       const push=audit.actions["push-new"],pull=audit.actions["pull-new"];
       const result=await scoped.runtime.synchronize({
         v2AutoSyncDisabled:true, initialTransferApproved:push+pull>0,
       });
       if(currentStorageScope()!==scoped.scope)throw Error("V3_ACCOUNT_SESSION_CHANGED");
       setTransferApproval(null);
-      const pending=result.reviews.length+result.deferredIds.length;
-      setSyncIssue(pending?`${result.reviews.length} 条版本冲突，${result.deferredIds.length} 条待重试。`:"");
-      setNotice(`${pending?"部分同步完成":"同步完成"}：上传 ${result.uploadedIds.length} 条、下载 ${result.downloadedIds.length} 条，冲突 ${result.reviews.length} 条，待重试 ${result.deferredIds.length} 条。`);
+      const pending=describeSyncRun(result);
+      setSyncIssue(pending);
+      setNotice(`上传 ${result.uploadedIds.length} 条，下载 ${result.downloadedIds.length} 条。${pending?.detail??""}`);
       setReload(n=>n+1);
-    }catch(error){
-      const reason=error instanceof Error?error.message:"";
-      setSyncIssue("同步待处理");
-      setNotice(reason.includes("V3_SYNC_MIGRATION_REVIEW_REQUIRED")
-        ? "云端或本机存在需要审查的历史差异；没有进行覆盖式同步。"
-        : "同步未完成：身份变化、网络故障或云端版本冲突。已保留本机记录，请重新检查。");
+    }catch{
+      if(currentStorageScope()!==scoped.scope)return;
+      const status=syncStatusUnavailable();
+      setSyncIssue(status);
+      setNotice(status.detail);
+
     }finally{syncInFlight.current=false;setSyncBusy(false);}
   };
   useEffect(()=>{
@@ -959,18 +1001,18 @@ export function V3RealWorkspace() {
           currentStorageScope()!==scoped.scope)return;
         const audit=await scoped.runtime.audit();
         if(!active||currentStorageScope()!==scoped.scope)return;
-        if(audit.requiresMigrationReview)setSyncIssue(`${audit.unresolved} 条档案存在版本差异。`);
+        setSyncIssue(describeSyncAudit(audit));
         const result=await scoped.runtime.synchronize({
           v2AutoSyncDisabled:true,initialTransferApproved:false,ongoingAutoSync:true,
         });
-        if(active&&currentStorageScope()===scoped.scope)setSyncIssue(result.reviews.length||result.deferredIds.length?`${result.reviews.length} 条版本冲突，${result.deferredIds.length} 条待处理。`:"");
+        if(active&&currentStorageScope()===scoped.scope)setSyncIssue(describeSyncRun(result));
         if(active&&currentStorageScope()===scoped.scope&&
           (result.uploadedIds.length||result.downloadedIds.length)){
           setReload(n=>n+1);
           setNotice(`网络恢复后已自动同步：上传 ${result.uploadedIds.length} 条、下载 ${result.downloadedIds.length} 条；尚有 ${result.deferredIds.length} 条待处理。`);
         }
       }catch{
-        if(active&&currentStorageScope()===scoped.scope)setSyncIssue("同步暂未完成，请检查网络或重试。");
+        if(active&&currentStorageScope()===scoped.scope)setSyncIssue(syncStatusUnavailable());
       }finally{running=false;syncInFlight.current=false;}
     };
     const online=()=>{lastAutoSyncAt.current=0;void check();};
@@ -1019,10 +1061,10 @@ export function V3RealWorkspace() {
           : canEditAccount?"云端同步可用"
           : canEditLegacyAccount?"本机待同步"
           : "正在连接"}</small></div>
-      {syncIssue&&<details className="v3-sync-status"><summary><CloudAlert size={15}/> 同步待处理</summary>
-        <div className="v3-glass-popover"><p>{syncIssue}</p><div className="v3-popover-actions">
+      {syncIssue&&<details className="v3-sync-status" data-sync-pending={syncIssue.label==="待同步"?"true":undefined}><summary>{syncIssue.label==="待同步"?<CloudDownload size={15}/>:<CloudAlert size={15}/>} {syncIssue.label}</summary>
+        <div className="v3-glass-popover"><p>{syncIssue.detail}</p><div className="v3-popover-actions">
           <button type="button" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setPage("数据");setShowLegacyDiagnostics(true);}}>查看待同步档案</button>
-          {canEditAccount&&<button type="button" className="is-accent" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");void safeSync();}} disabled={syncBusy}>重试同步</button>}
+          {canEditAccount&&<button type="button" className="is-accent" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");void safeSync();}} disabled={syncBusy}>{syncIssue.label==="待同步"?"立即同步":"重试同步"}</button>}
         </div></div>
       </details>}
       <div className="v3-real-topbar-stats"><b>{visibleModel.records.length}<small>档案</small></b>
@@ -1219,7 +1261,14 @@ export function V3RealWorkspace() {
           </select></label>}
           {(mode==="海报"||mode==="列表")&&<details className="v3-display-options"><summary>布局</summary><div className="v3-display-options-body">
             <label><input type="checkbox" checked={mode==="列表"?display.listTint:display.tint} onChange={e=>updateDisplay(mode==="列表"?{listTint:e.target.checked}:{tint:e.target.checked})}/>海报配色</label>
-            <label><input type="checkbox" checked={mode==="列表"?display.listDetails:display.details} onChange={e=>updateDisplay(mode==="列表"?{listDetails:e.target.checked}:{details:e.target.checked})}/>票务信息</label>
+            <fieldset className="v3-card-fields">
+              <legend>卡片信息</legend>
+              {(Object.keys(archiveFieldLabels) as ArchiveField[]).map(field=><label key={field}>
+                <input type="checkbox" checked={cardFields[mode==="列表"?"list":"poster"][field]}
+                  onChange={e=>updateCardField(mode==="列表"?"list":"poster",field,e.target.checked)}/>
+                {archiveFieldLabels[field]}
+              </label>)}
+            </fieldset>
             {mode==="海报"?<><label><input type="checkbox" checked={display.inset} onChange={e=>updateDisplay({inset:e.target.checked})}/>内嵌海报</label><label>比例<select value={display.ratio} onChange={e=>updateDisplay({ratio:Number(e.target.value)})}>{[[0,"自动"],[.5,"1:2"],[2/3,"2:3"],[.75,"3:4"],[.8,"4:5"],[1,"1:1"]].map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label></>:<label>列数<select value={display.listColumns} onChange={e=>updateDisplay({listColumns:e.target.value==="2"?2:1})}><option value="1">1列</option><option value="2">2列</option></select></label>}
             <label>字号<select value={mode==="列表"?display.listCaptionSize:display.captionSize} onChange={e=>updateDisplay(mode==="列表"?{listCaptionSize:Number(e.target.value)}:{captionSize:Number(e.target.value)})}><option value={.85}>小</option><option value={1}>标准</option><option value={1.15}>大</option></select></label>
           </div></details>}
@@ -1243,7 +1292,7 @@ export function V3RealWorkspace() {
             {active.map(record=><PosterCard key={record.id} record={record}
               onOpen={setSelectedId}
               onOpenMenu={(rec,pos)=>openRecordMenu(rec,pos.x,pos.y)}
-              frameRatio={display.ratio||frameRatio} onNaturalRatio={measurePoster} details={display.details}/>)}
+              frameRatio={display.ratio||frameRatio} onNaturalRatio={measurePoster} fields={cardFields.poster} theme={captionThemes.get(record.id)}/>)}
           </div></section>:
         mode==="时间线"?<section className="v3-real-panel v3-real-chronicle">
           <header><h2>演出时间线</h2></header>
@@ -1264,7 +1313,7 @@ export function V3RealWorkspace() {
             {active.map(record=><RecordIndexCard key={record.id} record={record}
               onOpen={setSelectedId}
               onOpenMenu={(rec,pos)=>openRecordMenu(rec,pos.x,pos.y)}
-              frameRatio={2/3} details={display.listDetails}/>)}
+              frameRatio={2/3} fields={cardFields.list} theme={captionThemes.get(record.id)}/>)}
           </div>
         </section>}
       </>}
@@ -1325,7 +1374,7 @@ export function V3RealWorkspace() {
               {showLegacyDiagnostics&&<div className="v3-advanced-body">
                 {access.mode==="account" && validScope &&
                   <V3MigrationPanel settings={readSettings()} records={records}
-                    personalConnected={hasPersonalCloudConnection(readSettings())} secureAccount={canEditAccount} onRecordsChanged={()=>{setReload(n=>n+1);void accountRuntime.current?.runtime.audit().then(audit=>setSyncIssue(reviewMessage(audit))).catch(()=>{});}}/>}
+                    personalConnected={hasPersonalCloudConnection(readSettings())} secureAccount={canEditAccount} onRecordsChanged={()=>{setReload(n=>n+1);const scoped=accountRuntime.current;void scoped?.runtime.audit().then(audit=>{if(accountRuntime.current===scoped&&currentStorageScope()===scoped.scope)setSyncIssue(describeSyncAudit(audit));}).catch(()=>{});}}/>}
               </div>}
             </section>}
           </div>
@@ -1430,8 +1479,10 @@ export function V3RealWorkspace() {
   </WorkspaceShell>;
 }
 
-function reviewMessage(audit: { requiresMigrationReview: boolean; unresolved: number; actions: { "push-new": number; "pull-new": number } }) {
-  if (audit.requiresMigrationReview) return `${audit.unresolved} 条档案存在版本冲突，点击查看具体差异。`;
-  if (audit.actions["push-new"] || audit.actions["pull-new"]) return `${audit.actions["push-new"]} 条待上传，${audit.actions["pull-new"]} 条待下载。`;
-  return "";
+
+
+function syncStatusUnavailable(): SyncStatusMessage {
+  return navigator.onLine
+    ? {label:"同步未完成",detail:"本次同步未完成，请重试。"}
+    : {label:"网络未连接",detail:"联网后可继续同步。"};
 }

@@ -122,10 +122,10 @@ assert.match(component,/await scoped\.runtime\.writerMode\(\)!=="v3"/,
   "Manual sync must revalidate server cutover before every transfer");
 assert.match(component,/v2AutoSyncDisabled:true/);
 assert.match(component,/initialTransferApproved:push\+pull>0/);
-assert.match(component,/V3_SYNC_MIGRATION_REVIEW_REQUIRED/);
+assert.match(component,/syncStatusUnavailable\(\)/);
 assert.equal((component.match(/\.synchronize\(/g)||[]).length,4,
   "Only four gated V3 paths may synchronize: initial pull, manual, CDN recovery and reviewed reconnection");
-assert.match(component,/if\(audit\.requiresMigrationReview\)setSyncIssue\([^\n]+\);\s*const result=await scoped\.runtime\.synchronize/,
+assert.match(component,/setSyncIssue\(describeSyncAudit\(audit\)\);\s*const result=await scoped\.runtime\.synchronize/,
   "WAN reconnection reports conflicts and still transfers independent records");
 assert.match(component,/if\(local\.length===0\)/,
   "Automatic first-device restore must never overwrite pre-existing local history");

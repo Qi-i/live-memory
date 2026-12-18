@@ -1,3 +1,4 @@
+import { describeSyncAudit } from "../../core/application/auditSyncReadOnly";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { currentStorageScope } from "../../storage";
 import type { AppSettings, EventRecord } from "../../domain";
@@ -509,11 +510,9 @@ export function V3MigrationPanel({ settings, records, personalConnected, secureA
                     <span>云端 <b>{state.audit.remoteRecords}</b></span>
                     <span>待上传 <b>{state.audit.actions.push+state.audit.actions["push-new"]}</b></span>
                     <span>待下载 <b>{state.audit.actions.pull+state.audit.actions["pull-new"]}</b></span>
-                    <span>待处理 <b>{state.audit.unresolved}</b></span>
+                    <span>需核对 <b>{state.audit.actions.conflict+state.audit.actions["unbased-divergence"]}</b></span>
                   </div>
-                  <p>{state.audit.requiresMigrationReview
-                    ? "有内容不同的档案。其他新增或单端修改可以继续同步。"
-                    : "当前检查未发现档案冲突。"}</p>
+                  <p>{describeSyncAudit(state.audit)?.detail??"当前没有待同步的档案。"}</p>
 
                   {state.review && (
                     <div className="v3-migration-review" role="region" aria-label={label + "差异明细"}>

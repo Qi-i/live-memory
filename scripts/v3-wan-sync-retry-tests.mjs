@@ -4,9 +4,9 @@ const source=readFileSync(new URL("../src/ui/real/V3RealWorkspace.tsx",import.me
 assert.match(source,/live-memory-v3-auto-sync/);
 assert.match(source,/window\.addEventListener\("online",online\)/);
 assert.match(source,/document\.addEventListener\("visibilitychange",visible\)/);
-assert.match(source,/if\(audit\.requiresMigrationReview\)setSyncIssue\([^\n]+\);\s*const result=await scoped\.runtime\.synchronize/);
+assert.match(source,/setSyncIssue\(describeSyncAudit\(audit\)\);\s*const result=await scoped\.runtime\.synchronize/);
 assert.match(source,/audit\.actions\["pull-new"\]/);
 assert.match(source,/initialTransferApproved:false/);
-assert.match(source,/result\.deferredIds\.length/);
+assert.match(source,/setSyncIssue\(describeSyncRun\(result\)\)/);
 assert.match(source,/开启联网自动同步/);
 console.log("Live Memory opt-in WAN retry, conflict guard, manual cutover and no fake ACK passed");

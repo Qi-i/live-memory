@@ -304,3 +304,32 @@ unrelated.accountScope = "another-account";
 await assert.rejects(sync.synchronizeRecords(local, unrelated, bases), /scope/i);
 
 console.log("V3 application sync tests passed: normal edits, remote-only updates, real concurrency, legacy migration, in-flight edits, CAS and scope.");
+
+
+const audit = await moduleFrom("../src/core/application/auditSyncReadOnly.ts", {
+  "../sync/revision": revisions, "../sync/policy": policy,
+});
+const oldArchive=Array.from({length:36},(_,i)=>({...first,id:"archive-"+i}));
+const browser=new MemoryRepo(oldArchive), appCloud=new MemoryCloud(oldArchive), browserBase=new MemoryBaselines();
+appCloud.provider="secure-account";
+await sync.synchronizeRecords(browser,appCloud,browserBase);
+for(const day of [15,16,17]){
+  for(const row of oldArchive)appCloud.updateFromOtherDevice({
+    ...row,title:"phone edit "+day+" "+row.id,updatedAt:`2026-12-${day}T00:00:00Z`,
+  });
+}
+appCloud.updateFromOtherDevice({...first,id:"new-from-app"});
+const beforePull=await audit.auditSyncReadOnly(browser,appCloud,browserBase);
+assert.equal(beforePull.actions.pull,36);
+assert.equal(beforePull.actions["pull-new"],1);
+assert.equal(beforePull.unresolved,0);
+assert.deepEqual(audit.describeSyncAudit(beforePull),{label:"待同步",detail:"37 条待从云端下载。"});
+appCloud.onCompareAndSwap=()=>{throw Error("A pull must not write the cloud")};
+const pulled=await sync.synchronizeRecords(browser,appCloud,browserBase,{newRecordPolicy:"both"});
+assert.equal(pulled.downloadedIds.length,37);
+assert.equal(audit.describeSyncRun(pulled),null);
+assert.equal(audit.describeSyncAudit(await audit.auditSyncReadOnly(browser,appCloud,browserBase)),null);
+assert.equal(audit.describeSyncRun(legacy).detail,"1 条缺少上次同步记录，需核对两端内容。");
+assert.equal(audit.describeSyncRun(result).detail,"1 条在网页和云端均有修改，需核对。");
+assert.equal(audit.describeSyncRun(cas).label,"待同步");
+console.log("37 App-side changes are pending downloads and sync without conflicts.");

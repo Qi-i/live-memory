@@ -63,3 +63,41 @@ export async function auditSyncReadOnly(
     requiresMigrationReview: unresolved > 0,
   };
 }
+
+
+export type SyncStatusMessage = {label: string; detail: string};
+
+export function describeRecordSyncStatus(counts: {
+  upload?: number; download?: number; conflicts?: number;
+  missingHistory?: number; reconcile?: number;
+}): SyncStatusMessage | null {
+  const {upload=0, download=0, conflicts=0, missingHistory=0, reconcile=0}=counts;
+  const details=[
+    download ? `${download} 条待从云端下载` : "",
+    upload ? `${upload} 条待上传` : "",
+    conflicts ? `${conflicts} 条在网页和云端均有修改，需核对` : "",
+    missingHistory ? `${missingHistory} 条缺少上次同步记录，需核对两端内容` : "",
+    reconcile ? `${reconcile} 条待重新核对，未覆盖原档案` : "",
+  ].filter(Boolean);
+  return details.length ? {
+    label: conflicts||missingHistory ? "同步需核对" : "待同步",
+    detail: details.join("；")+"。",
+  } : null;
+}
+
+export function describeSyncAudit({actions}: Pick<ReadOnlySyncAudit, "actions">): SyncStatusMessage | null {
+  return describeRecordSyncStatus({
+    upload:actions.push+actions["push-new"], download:actions.pull+actions["pull-new"],
+    conflicts:actions.conflict, missingHistory:actions["unbased-divergence"], reconcile:actions["defer-absence"],
+  });
+}
+
+export function describeSyncRun(result: {
+  reviews: ReadonlyArray<{action: "conflict" | "unbased-divergence"}>;
+  deferredIds: readonly string[];
+}): SyncStatusMessage | null {
+  const conflicts=result.reviews.filter(item=>item.action==="conflict").length;
+  return describeRecordSyncStatus({
+    conflicts, missingHistory:result.reviews.length-conflicts, reconcile:result.deferredIds.length,
+  });
+}

@@ -87,12 +87,6 @@ function Showcase({records,onOpen,onOpenMenu,onEdit,onShare}:Omit<Props,"mode">)
           aria-label={"查看 "+record.title} onClick={e=>{e.stopPropagation();onOpen(record.id);}}>
           <Artwork record={record} natural/>
         </button>
-        <div className="v3-collection-showcase-caption">
-          <strong>{record.title}</strong>
-          {record.artists.length>0&&<span className="v3-collection-artists">{record.artists.join(" · ")}</span>}
-          <Meta record={record}/>
-          {record.venue&&<span className="v3-collection-venue"><MapPin size={12}/>{record.venue}</span>}
-        </div>
       </article>)}
     </div>
   </section>;

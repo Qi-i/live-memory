@@ -191,6 +191,13 @@
   font-weight: 650;
 }
 
+/* Normal App/Web lag is a quiet transfer state, not a warning. */
+.v3-workspace-shell[data-ui-system="v3"]:not([data-v3-surface="editorial"]) .v3-sync-status[data-sync-pending="true"] > summary {
+  border-color: var(--v3-card-border);
+  background: transparent;
+  color: var(--v3-ink);
+}
+
 .v3-workspace-shell[data-ui-system="v3"]:not([data-v3-surface="editorial"]) .v3-sync-status > div,
 .v3-workspace-shell[data-ui-system="v3"]:not([data-v3-surface="editorial"]) .v3-real-more-menu {
   position: absolute;

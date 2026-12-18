@@ -13,7 +13,8 @@ assert.match(ui, /await runtime\.audit\(\)/);
 assert.match(ui, /await runtime\.bootstrapMatchingHistory\(\)/);
 assert.match(ui, /onClick=\{\(\) => void inspect\(provider, false, true\)\}/);
 assert.match(ui, /onClick=\{\(\) => void inspect\(provider, true\)\}/);
-assert.match(ui, /state\.audit\.unresolved/);
+assert.match(ui, /describeSyncAudit\(state\.audit\)/);
+assert.match(ui, /state\.audit\.actions\.conflict\+state\.audit\.actions\["unbased-divergence"\]/);
 assert.match(ui, /state\.bootstrap\.deferred/);
 assert.doesNotMatch(ui, /\.synchronize\(|\.compareAndSwap\(|\.upsert\(|\.delete\(|replaceAllRecords|localStorage\.clear|\.upload\(/,
   "Migration diagnostics may not invoke V3 record writes or modify V2 archives");
