@@ -1293,7 +1293,7 @@ export function V3RealWorkspace() {
         {activeArchiveTags.some(Boolean)&&<div className="v3-active-archive-filters" role="group" aria-label="已选筛选与排序">
           {activeArchiveTags.map(tag=>tag&&<button key={tag.key} type="button" aria-label={"清除 "+tag.label} onClick={tag.clear}>{tag.label}<span aria-hidden="true">×</span></button>)}
         </div>}
-          {(mode==="海报"||mode==="列表")&&<details className="v3-display-options v3-collection-display-menu v3-archive-display-menu"><summary>布局{mode==="海报"&&<span className="v3-poster-size-wide"> · {sharedSettings.posterColumns} 列</span>}</summary><div className="v3-display-options-body v3-collection-display-panel">
+          {(mode==="海报"||mode==="列表")&&<details className="v3-display-options v3-collection-display-menu v3-archive-display-menu" onKeyDown={e=>{if(e.key==="Escape"&&e.currentTarget.open){e.stopPropagation();e.currentTarget.open=false;e.currentTarget.querySelector("summary")?.focus();}}}><summary>布局{mode==="海报"&&<span className="v3-poster-size-wide">{sharedSettings.posterColumns} 列</span>}</summary><div className="v3-display-options-body v3-collection-display-panel" aria-label="档案布局设置">
           {mode==="海报"&&<><label className="v3-poster-size v3-poster-size-wide">每行<select aria-label="海报每行数量" disabled={profilePending} value={sharedSettings.posterColumns} onChange={e=>void saveSharedSettings({...readSettings(),posterColumns:Number(e.target.value)}).catch(error=>setNotice(error.message))}>
             {Array.from({length:11},(_,i)=>i+2).map(count=><option key={count} value={count}>{count} 张</option>)}
           </select></label><label className="v3-poster-size v3-poster-size-narrow">每行<select aria-label="窄屏每行海报数量" value={display.mobileColumns} onChange={e=>updateDisplay({mobileColumns:Number(e.target.value) as ArchiveDisplay["mobileColumns"]})}>{([1,2,3,4] as const).map(n=><option key={n} value={n}>{n} 张</option>)}</select></label></>}
@@ -1303,7 +1303,7 @@ export function V3RealWorkspace() {
               {(Object.keys(archiveFieldLabels) as ArchiveField[]).map(field=><label key={field}>
                 <input type="checkbox" checked={cardFields[mode==="列表"?"list":"poster"][field]}
                   onChange={e=>updateCardField(mode==="列表"?"list":"poster",field,e.target.checked)}/>
-                {archiveFieldLabels[field]}
+                <span>{archiveFieldLabels[field]}</span>
               </label>)}
             </fieldset>
             {mode==="海报"?<><label><input type="checkbox" checked={display.inset} onChange={e=>updateDisplay({inset:e.target.checked})}/>内嵌海报</label><label>比例<select value={display.ratio} onChange={e=>updateDisplay({ratio:Number(e.target.value)})}>{[[0,"自动"],[.5,"1:2"],[2/3,"2:3"],[.75,"3:4"],[.8,"4:5"],[1,"1:1"]].map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label></>:<label>列数<select value={display.listColumns} onChange={e=>updateDisplay({listColumns:e.target.value==="2"?2:1})}><option value="1">1列</option><option value="2">2列</option></select></label>}

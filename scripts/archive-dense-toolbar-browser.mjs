@@ -25,6 +25,18 @@ try{
   const [menu,search]=await Promise.all([layout.boundingBox(),toolbar.locator(".archive-search-toggle").boundingBox()]);
   assert.ok(Math.abs(menu.y+menu.height/2-search.y-search.height/2)<6);
   await layout.click();
+  const panel=toolbar.locator(".v3-archive-display-menu > .v3-collection-display-panel");
+  const panelBox=await panel.boundingBox();
+  assert.ok(panelBox.x>=0 && panelBox.x+panelBox.width<=width+1);
+  const checks=await panel.locator(".v3-card-fields label").evaluateAll(labels=>labels.map(label=>{
+    const check=label.querySelector("input").getBoundingClientRect(),caption=label.querySelector("span").getBoundingClientRect();
+    return {gap:caption.left-check.right,spacing:getComputedStyle(label).justifyContent};
+  }));
+  assert.ok(checks.length>5&&checks.every(c=>c.gap>=5&&c.gap<=10),JSON.stringify({width,checks}));
+  if(process.env.ARCHIVE_LAYOUT_PROOF)await panel.screenshot({path:process.env.ARCHIVE_LAYOUT_PROOF+"-"+width+".jpg",quality:82});
+  await page.keyboard.press("Escape");
+  assert.equal(await panel.isVisible(),false);
+  await layout.click();
   const columns=toolbar.getByLabel(width===390?"窄屏每行海报数量":"海报每行数量");
   await columns.selectOption(width===390?"2":"12");
   await page.waitForFunction(n=>getComputedStyle(document.querySelector(".v3-real-poster-grid")).gridTemplateColumns.split(/\s+/).length===n,width===390?2:12);
