@@ -45,6 +45,8 @@ import "./v3ArchiveRefinements.css";
 import "./v3Collections.css";
 import "./v3LiquidSystem.css";
 import "./archiveDisplay.css";
+import { ArchiveSearchEntry } from "./ArchiveSearchEntry";
+import "./archiveToolbar.css";
 
 type Page = "档案" | "统计" | "城市" | "数据";
 type Mode = "海报"|"时间线"|"列表"|CollectionMode;
@@ -1080,20 +1082,20 @@ export function V3RealWorkspace() {
           disabled={!records.length}>制作分享图</button>
         {canEdit && <button type="button" onClick={()=>setImportOpen(true)}
           disabled={snapshot.busy||syncBusy||restoreBusy}>批量导入</button>}
-        {canEdit && <button type="button" onClick={()=>void exportVerifiedLocalBackup()}
-          disabled={exportBusy||restoreBusy||snapshot.busy}>
-          {exportBusy?"备份中…":"导出可恢复本机备份"}</button>}
         <button type="button" className="v3-theme-cycle-btn"
           title={`当前外观：${appearance==="system"?"跟随系统":appearance==="dark"?"深色":"浅色"}（点击切换）`}
           aria-label="切换浅色或深色主题"
           disabled={profilePending} onClick={()=>changeAppearance(appearance==="system"?"light":appearance==="light"?"dark":"system")}>
           {appearance==="dark"?<Moon size={15}/>:appearance==="light"?<Sun size={15}/>:<span className="v3-theme-auto-dot">A</span>}
         </button>
-        <button type="button" onClick={()=>{setReload(n=>n+1);if(access.mode==="account"&&cloudMode.mode!=="v3")setConnectionReload(n=>n+1);}}
-          disabled={snapshot.busy||syncBusy}>刷新</button>
         <details className="v3-real-more-tools">
           <summary aria-label="更多工具">更多</summary>
           <div className="v3-real-more-menu">
+        <button type="button" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");setReload(n=>n+1);if(access.mode==="account"&&cloudMode.mode!=="v3")setConnectionReload(n=>n+1);}}
+          disabled={snapshot.busy||syncBusy}>刷新</button>
+        {canEdit && <button type="button" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");void exportVerifiedLocalBackup();}}
+          disabled={exportBusy||restoreBusy||snapshot.busy}>
+          {exportBusy?"备份中…":"导出可恢复本机备份"}</button>}
             <button type="button" onClick={event=>{
               event.currentTarget.closest("details")?.removeAttribute("open");
               openMapModal();
@@ -1203,8 +1205,7 @@ export function V3RealWorkspace() {
       {page==="档案" && <>
         <div id="v3-real-archive-controls" className="v3-real-archive-controls">
           <ActionToolbar
-            search={<input aria-label="搜索真实档案" value={search}
-            placeholder="搜索演出、艺人、场馆、歌单、备注…" onChange={event=>setSearch(event.target.value)}/>}
+            search={<ArchiveSearchEntry value={search} onChange={setSearch}/>}
             modes={archiveModes.map(item=><button type="button" key={item}
               aria-pressed={mode===item} onClick={()=>setMode(item)}>{item}</button>)}
             actions={<><button className="v3-filter-trigger" type="button" aria-label="筛选演出" aria-controls="v3-archive-filters" aria-expanded={advancedFilters} onClick={()=>setAdvancedFilters(v=>!v)}>筛选{filterCount?` · ${filterCount}`:""}</button><select className="v3-real-extra-views" aria-label="更多档案视图"
@@ -1217,6 +1218,7 @@ export function V3RealWorkspace() {
         <nav className="v3-view-library" aria-label="全部档案视图">
           {viewGroups.map(group=><div key={group.label}><span>{group.label}</span>{group.items.map(([label,Icon])=><button key={label} type="button" aria-pressed={mode===label} onClick={()=>setMode(label)}><Icon size={15}/>{label}</button>)}</div>)}
         </nav>
+        <span className="v3-real-results" role="status">{filterApplied?<><span>筛选结果</span> <b>{active.length}</b> / {visibleModel.records.length} 场</>:<><span>全部演出</span> <b>{visibleModel.records.length}</b> 场</>}</span>
         {advancedFilters&&<div id="v3-archive-filters" className="v3-real-refine-bar v3-filter-panel" aria-label="档案筛选和排序">
           <label>状态<select aria-label="按观演状态筛选" value={filterStatus}
             onChange={e=>setFilterStatus(e.target.value as typeof filterStatus)}>
@@ -1272,7 +1274,6 @@ export function V3RealWorkspace() {
             {mode==="海报"?<><label><input type="checkbox" checked={display.inset} onChange={e=>updateDisplay({inset:e.target.checked})}/>内嵌海报</label><label>比例<select value={display.ratio} onChange={e=>updateDisplay({ratio:Number(e.target.value)})}>{[[0,"自动"],[.5,"1:2"],[2/3,"2:3"],[.75,"3:4"],[.8,"4:5"],[1,"1:1"]].map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label></>:<label>列数<select value={display.listColumns} onChange={e=>updateDisplay({listColumns:e.target.value==="2"?2:1})}><option value="1">1列</option><option value="2">2列</option></select></label>}
             <label>字号<select value={mode==="列表"?display.listCaptionSize:display.captionSize} onChange={e=>updateDisplay(mode==="列表"?{listCaptionSize:Number(e.target.value)}:{captionSize:Number(e.target.value)})}><option value={.85}>小</option><option value={1}>标准</option><option value={1.15}>大</option></select></label>
           </div></details>}
-          <span className="v3-real-results" aria-live="polite">{filterApplied?"筛选结果":"全部演出"} <b>{active.length}</b> / {visibleModel.records.length} 场</span>
         </div>
         </div>
         {mode==="海报"&&featuredOpen&&!filterApplied&&<V3FeaturedHero posters={posters} frameRatio={frameRatio}

@@ -10,7 +10,7 @@ const root=resolve('dist');
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2'};
 const browser=await chromium.launch({headless:true,...(process.env.V3_BROWSER_EXECUTABLE?{executablePath:process.env.V3_BROWSER_EXECUTABLE}:{})});
 try{
-  for(const width of [390,1440]){
+  for(const width of [360,390,768,1280,1440,1920]){
     const context=await browser.newContext({viewport:{width,height:900},serviceWorkers:'block'});
     await context.route('**/*',async route=>{
       const url=new URL(route.request().url());
@@ -32,6 +32,33 @@ try{
       await new Promise((resolve,reject)=>{const tx=db.transaction('records','readwrite');for(let i=0;i<6;i++){const id=`display-${i}`;tx.objectStore('records').put({schemaVersion:2,id,title:i===0?'一个相对较长的演唱会测试标题':'演出 '+i,city:'北京',venue:'测试场馆',date:'2026-09-27',time:'19:30',status:'watched',recordState:'normal',category:'concert',artists:['测试艺人'],lineup:[],companions:[],tags:[],setlist:[],seat:'A区',price:380,media:[{id:'poster-'+i,recordId:id,kind:'poster',src,width:240,height:360,source:'local',createdAt:date,updatedAt:date}],sourceChannel:'',favorite:false,colors:['#6554AE','#94A3B8'],createdAt:date,updatedAt:date});}tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});db.close();
     });
     await page.reload();await page.locator('.v3-real-poster-card').first().waitFor();
+    const controls=page.locator("#v3-real-archive-controls");
+    const searchEntry=controls.getByRole("button",{name:"搜索演出",exact:true});
+    const count=controls.locator(".v3-real-results");
+    assert.equal(await count.innerText(),"全部演出 6 场");
+    const [entryBox,countBox]=await Promise.all([searchEntry.boundingBox(),count.boundingBox()]);
+    assert.ok(entryBox.width<=90,JSON.stringify(entryBox));
+    assert.ok(Math.abs(entryBox.y+entryBox.height/2-countBox.y-countBox.height/2)<3,
+      'Search and count must share one toolbar row at '+width+'px: '+JSON.stringify({entryBox,countBox}));
+    assert.ok(countBox.x+countBox.width<=width,'Toolbar count must fit '+width+'px');
+    await searchEntry.click();
+    const query=controls.getByRole('searchbox',{name:'搜索真实档案'});
+    assert.equal(await query.evaluate(el=>el===document.activeElement),true);
+    await query.fill('演出 5');
+    await page.waitForFunction(()=>document.querySelector('.v3-real-results')?.textContent?.includes('1 / 6'));
+    await query.press('Escape');
+    assert.equal(await query.count(),0);
+    assert.equal(await controls.getByRole('button',{name:/当前关键词/}).evaluate(el=>el===document.activeElement),true);
+    await controls.getByRole('button',{name:/当前关键词/}).click();
+    await controls.getByRole('button',{name:'清除搜索'}).click();
+    await query.press('Enter');
+    assert.equal(await count.innerText(),"全部演出 6 场");
+    await controls.getByRole('button',{name:'筛选演出'}).click();
+    await controls.getByLabel('按观演状态筛选').selectOption('planned');
+    assert.match(await count.innerText(),/0.*6/);
+    await controls.getByRole('button',{name:'重置',exact:true}).click();
+    await controls.getByRole('button',{name:'完成',exact:true}).click();
+    if(process.env.V3_TOOLBAR_PROOF_DIR)await page.screenshot({path:resolve(process.env.V3_TOOLBAR_PROOF_DIR,'archive-'+width+'.png')});
     await page.locator('.v3-display-options summary').click();
     await page.getByLabel('内嵌海报',{exact:true}).check();
     await page.getByLabel('海报配色',{exact:true}).uncheck();
@@ -67,6 +94,10 @@ try{
     assert.equal(await page.locator('.v3-collection-showcase-caption').count(),0);
     assert.equal(await page.locator('.v3-collection-showcase-image[aria-label]').count(),6);
     if(await page.locator('.v3-view-library').isVisible())await page.locator('.v3-view-library').getByRole('button',{name:'票夹',exact:true}).click();else await page.getByLabel('更多档案视图').selectOption('票夹');
+    const walletBar=controls.locator('.v3-archive-display-bar');
+    assert.equal(await walletBar.isVisible(),false,'Wallet must not create a row for count alone');
+    assert.equal(await count.innerText(),"全部演出 6 场");
+    if(process.env.V3_TOOLBAR_PROOF_DIR)await page.screenshot({path:resolve(process.env.V3_TOOLBAR_PROOF_DIR,'wallet-'+width+'.png')});
     await page.getByRole('button',{name:'紧凑票夹',exact:true}).click();
     assert.equal(await page.locator('.v3-wallet-compact-row').count(),6);
     await page.getByLabel('纯净截图展示').click();
