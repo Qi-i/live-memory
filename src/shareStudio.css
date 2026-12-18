@@ -419,6 +419,26 @@
 .share-layout-poster.is-hero figcaption span { font-size: 14px; }
 .share-layout-poster.is-hero figcaption b { font-size: 22px; }
 
+.share-preview.share-layout-magazine {
+  background: var(--share-bg-a);
+}
+.share-preview.share-layout-magazine .share-preview-aura {display:none;}
+.share-layout-poster.is-editorial {
+  border-width:1px;border-radius:7px;box-shadow:none;
+  background:var(--share-surface);
+}
+.share-layout-poster.is-editorial .share-poster-frame {
+  height:calc(100% - var(--editorial-caption-height,0px));
+  border-radius:0;
+}
+.share-layout-poster.is-editorial .share-poster-frame::after {display:none;}
+.share-layout-poster.is-editorial figcaption {
+  box-sizing:border-box;height:var(--editorial-caption-height);align-content:center;
+  gap:3px;padding:0 10px;color:var(--share-text);background:var(--share-surface);
+}
+.share-layout-poster.is-editorial figcaption span {color:var(--share-muted);font-size:11px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.share-layout-poster.is-editorial figcaption b {font-size:15px;font-weight:700;}
+
 
 .share-timeline-band {
   position: absolute;

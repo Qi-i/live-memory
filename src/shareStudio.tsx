@@ -32,6 +32,7 @@ import { loadMediaImage, preloadPrimaryRecordMedia, useCachedMediaSrc } from "./
 import "./shareStudio.css";
 import { useDialogBehavior } from "./ui/useDialogBehavior";
 import { curateFeaturedRecords } from "./ui/real/curateFeaturedRecords";
+import { editorialCaptionHeight, fivePosterGeometry } from "./shareEditorialGeometry";
 
 export type ShareFormat =
   | "adaptive-landscape"
@@ -49,7 +50,7 @@ type ItemLimit = 12 | 20 | 30 | "all";
 type SortMode = "date-desc" | "date-asc";
 
 type Rect = { x: number; y: number; width: number; height: number };
-type PosterSlot = { record: EventRecord; rect: Rect; emphasis?: "hero" | "feature" | "normal" };
+type PosterSlot = { record: EventRecord; rect: Rect; emphasis?: "hero" | "feature" | "normal"; editorial?: true };
 type TimelineBand = { label: string; count: number; rect: Rect; headerHeight: number; slots: PosterSlot[] };
 type CityChip = { label: string; count: number };
 
@@ -234,14 +235,18 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
     return sortMode === "date-desc" ? order : -order;
   }), [scopedRecords, sortMode]);
 
-  const selectedRecords = useMemo(
-    () => itemLimit === "all" ? sortedRecords : sortedRecords.slice(0, itemLimit),
-    [itemLimit, sortedRecords],
-  );
+  const [editorialLeadId,setEditorialLeadId]=useState("");
+  const selectedRecords = useMemo(()=>{
+    const chosen=itemLimit==="all" ? sortedRecords : sortedRecords.slice(0,itemLimit);
+    if(layout!=="magazine"||chosen.length!==5||!editorialLeadId)return chosen;
+    const lead=chosen.find(record=>record.id===editorialLeadId);
+    return lead ? [lead,...chosen.filter(record=>record.id!==lead.id)] : chosen;
+  },[editorialLeadId,itemLimit,layout,sortedRecords]);
 
   const distinctArtistPicks = useMemo(
-    () => curateFeaturedRecords(eligibleRecords.filter(record => !record.deletedAt),
-      record => Boolean(primaryMedia(record)), 5),
+    () => curateFeaturedRecords(eligibleRecords.filter(record => !record.deletedAt)
+      .sort((a,b)=>Number(effectiveStatus(b)==="watched")-Number(effectiveStatus(a)==="watched")),
+      record => Boolean(primaryMedia(record,["poster"])), 5),
     [eligibleRecords],
   );
 
@@ -251,12 +256,15 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
     setCategories(new Set<EventCategory>());
     setScope("manual");
     setSelectedIds(new Set(distinctArtistPicks.map(record => record.id)));
+    setEditorialLeadId(distinctArtistPicks[0].id);
     setItemLimit("all");
     setLayout("magazine");
-    setPalette("jade");
+    setPalette("paper");
     setHeadline("我的精选现场");
-    setShowDetails(true);
-    setFormat("adaptive-landscape");
+    setShowDetails(false);
+    setShowBrand(false);
+    setShowStats(false);
+    setFormat("landscape-16-9");
   }
 
   function selectV3AllArchive() {
@@ -324,7 +332,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
     const next = format === "long"
       ? Math.min(1, availableWidth / spec.width)
       : Math.min(1, availableWidth / spec.width, availableHeight / spec.height);
-    setFitScale(clamp(next, 0.14, 1));
+    setFitScale(clamp(next, 0.05, 1));
   }, [format, spec.height, spec.width]);
 
   useLayoutEffect(() => {
@@ -399,7 +407,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
         }));
         for(const valid of inspected)if(!valid)unavailable++;
         if(unavailable){
-          setError(`有 ${unavailable} 张海报无法取得可导出的原图，已停止生成，避免出现缺图分享图。可在原图恢复后重试，或主动启用下方的占位色块选项。`);
+          setError(`有 ${unavailable} 张海报无法取得可导出的原图。可移除缺图场次，或在「配色与显示」中允许占位后重新下载。`);
           return;
         }
       }
@@ -420,7 +428,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
       window.setTimeout(() => setSaved(false), 2400);
     } catch (caught) {
       console.error("Share PNG export failed", caught);
-      setError("图片生成失败。请稍后重试；无法读取的图片会自动改用标题色块。");
+      setError("PNG 未能生成。请稍后重试，或减少选入的海报。");
     } finally {
       setSaving(false);
     }
@@ -446,8 +454,15 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
     <section ref={shareRef} role="dialog" aria-label="分享工作室" aria-modal="true" className={`share-studio-stage share-theme-${palette}${experience === "v3" ? " is-v3" : ""}`} onMouseDown={(event) => {
       if (event.target === event.currentTarget) requestClose();
     }}>
+      {experience === "v3" && <header className="share-workbench-bar">
+        <button type="button" className="share-workbench-close" aria-label="退出分享制作" disabled={saving} onClick={requestClose}><X /></button>
+        <div><strong>分享工作室</strong><span>{selectedRecords.length} 场 · {spec.width} × {spec.height}</span></div>
+        <button className="share-export-button" type="button" disabled={saving || preparing || !selectedRecords.length} onClick={() => void savePng()}>
+          <Download />{preparing ? "准备中" : saving ? "生成中" : saved ? "已下载" : "下载 PNG"}
+        </button>
+      </header>}
       <aside className="share-studio-panel" aria-label="分享图设置">
-        <header className="share-studio-heading">
+        {experience !== "v3" && <><header className="share-studio-heading">
           <BrandLockup compact size={38} />
           <button type="button" aria-label="退出分享制作" title="关闭（Esc）" disabled={saving} onClick={requestClose}><X /></button>
         </header>
@@ -456,42 +471,58 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
           <span>{experience === "v3" ? "LIVE MEMORY · V3 STORY STUDIO" : "现场分享图"}</span>
           <h2>{experience === "v3" ? "把每一场现场，编成故事" : "选择真正想分享的现场"}</h2>
           <p>从类型、时间和具体场次中筛选，再选择适合内容的版式。</p>
-        </div>
+        </div></>}
 
         {experience === "v3" && <div className="share-v3-presets" aria-label="V3 快速分享方案">
-          <div className="share-v3-preset-intro">
-            <strong>一键编排</strong>
-            <small>选择成图方案，再自由调整海报、时间范围、主题和画布比例。默认包含全部有效演出。</small>
-          </div>
+          <div className="share-v3-preset-intro"><strong>版式</strong></div>
           <div className="share-v3-preset-actions">
             <button type="button" className="share-v3-preset-featured"
-              onClick={selectV3EditorialPicks} disabled={!distinctArtistPicks.length}>
-              精选画报 <small>{distinctArtistPicks.length} 位不同艺人</small>
+              aria-pressed={layout==="magazine"} onClick={selectV3EditorialPicks} disabled={!distinctArtistPicks.length}>
+              精选画报
             </button>
-            <button type="button" onClick={selectV3AllArchive}>
-              海报墙 <small>全部 {eligibleRecords.length} 场</small>
+            <button type="button" aria-pressed={layout==="wall"} onClick={selectV3AllArchive}>
+              海报墙
             </button>
-            <button type="button" onClick={selectV3TicketAlbum}>
-              纪念票根 <small>票根聚合</small>
+            <button type="button" aria-pressed={layout==="tickets"} onClick={selectV3TicketAlbum}>
+              纪念票根
             </button>
-            <button type="button" onClick={selectV3LongTimeline}>
-              时间长卷 <small>按日期回顾</small>
+            <button type="button" aria-pressed={layout==="timeline"} onClick={selectV3LongTimeline}>
+              时间长卷
             </button>
-            <button type="button" onClick={selectV3CityStory}>
-              城市足迹 <small>高德地图</small>
+            <button type="button" aria-pressed={layout==="cities"} onClick={selectV3CityStory}>
+              城市足迹
             </button>
           </div>
         </div>}
 
-        <div className="share-studio-summary">
+        {experience !== "v3" && <div className="share-studio-summary">
           <strong>{selectedRecords.length}</strong><span>项档案进入成图</span><small>{period} · {cities} 个城市 · {sortMode === "date-desc" ? "最新在前" : "最早在前"}</small>
-        </div>
+        </div>}
 
         <section className="share-control-group">
           <strong>分享标题</strong>
           <input className="share-headline-input" value={headline} maxLength={24} onChange={(event) => setHeadline(event.target.value)} placeholder="输入分享图标题" />
         </section>
+        {layout==="magazine"&&selectedRecords.length===5&&<label className="share-control-group">
+          <strong>主海报</strong>
+          <select className="share-headline-input" value={selectedRecords[0].id} onChange={event=>setEditorialLeadId(event.target.value)}>
+            {selectedRecords.map(record=><option key={record.id} value={record.id}>{record.title}</option>)}
+          </select>
+        </label>}
 
+        <section className="share-control-group">
+          <strong>画布比例</strong>
+          <div className="share-format-control">
+            {(["adaptive-landscape", "adaptive-portrait", "landscape-4-3", "landscape-16-9", "portrait-3-4", "portrait-9-16", "square", "long"] as ShareFormat[]).map((item) => (
+              <button className={format === item ? "is-active" : ""} aria-pressed={format === item} key={item} type="button" onClick={() => setFormat(item)}>
+                {formatLabel(item)}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <details className="share-workbench-details" open={experience !== "v3" ? true : undefined}>
+        <summary>选片与排序 <small>{selectedRecords.length} 场</small></summary>
         <section className="share-control-group">
           <strong>演出类型 <small>可多选</small></strong>
           <div className="share-category-control">
@@ -561,18 +592,12 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
           </div>
         </section>
 
-        <section className="share-control-group">
-          <strong>成图比例 <small>智能尺寸会按海报数量自动计算</small></strong>
-          <div className="share-format-control">
-            {(["adaptive-landscape", "adaptive-portrait", "landscape-4-3", "landscape-16-9", "portrait-3-4", "portrait-9-16", "square", "long"] as ShareFormat[]).map((item) => (
-              <button className={format === item ? "is-active" : ""} key={item} type="button" onClick={() => setFormat(item)}>
-                {formatLabel(item)}
-              </button>
-            ))}
-          </div>
-        </section>
         </div>
+        </details>
 
+        <details className="share-workbench-details" open={experience !== "v3" ? true : undefined}>
+        <summary>配色与显示</summary>
+        {experience !== "v3" && (
         <section className="share-control-group">
           <strong>分享布局 <small>五种布局会真实改变内容组织方式</small></strong>
           <div className="share-layout-control">
@@ -583,6 +608,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
             ))}
           </div>
         </section>
+        )}
 
         <section className="share-control-group">
           <strong><Palette />主题风格</strong>
@@ -602,11 +628,12 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
           <label><input type="checkbox" checked={showBrand} onChange={(event) => setShowBrand(event.target.checked)} /><span><b>品牌标识</b><small>显示 Live Memory Logo 与 GitHub 项目。</small></span></label>
           <label><input type="checkbox" checked={showStats} onChange={(event) => setShowStats(event.target.checked)} /><span><b>档案统计</b><small>显示城市数和已看场次。</small></span></label>
         </section>
+        </details>
 
-        {error && <p className="share-export-error">{error}</p>}
-        <button className="share-export-button" type="button" disabled={saving || preparing || !selectedRecords.length} onClick={() => void savePng()}>
+        {error && experience !== "v3" && <p className="share-export-error" role="alert">{error}</p>}
+        {experience !== "v3" && <button className="share-export-button" type="button" disabled={saving || preparing || !selectedRecords.length} onClick={() => void savePng()}>
           <Download />{preparing ? "正在准备海报…" : saving ? "正在生成…" : saved ? "已保存到下载目录" : `保存 ${selectedRecords.length} 项档案的 PNG`}
-        </button>
+        </button>}
       </aside>
 
       <main ref={previewAreaRef} className={`share-preview-area ${format === "long" ? "is-long" : "is-fixed"}`} onMouseDown={(event) => event.stopPropagation()}>
@@ -616,11 +643,12 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
           <strong>{Math.round(effectiveScale * 100)}%</strong>
           <button type="button" aria-label="放大预览" onClick={() => nudgeScale(0.08)}><Plus /></button>
         </div>
+        {error && experience==="v3" && <p className="share-export-error" role="alert">{error}</p>}
         <div className="share-preview-viewport" style={viewportStyle}>
           <article className={`share-preview share-preview-${format} share-layout-${layout}`} style={previewStyle}>
             <span className="share-preview-aura" aria-hidden="true" />
             <header>
-              <div><span>LIVE MEMORY · CONCERT ARCHIVE</span><h1>{headline.trim() || "我的现场档案"}</h1><p>{period} · {selectedRecords.length} 场演出 · {sortMode === "date-desc" ? "最新在前" : "最早在前"}</p></div>
+              <div><span>{layout === "magazine" ? "LIVE MEMORY / LIVE EDIT" : "LIVE MEMORY · CONCERT ARCHIVE"}</span><h1>{headline.trim() || "我的现场档案"}</h1><p>{period} · {selectedRecords.length} 场演出{layout !== "magazine" && (sortMode === "date-desc" ? " · 最新在前" : " · 最早在前")}</p></div>
               {showBrand ? <BrandLockup compact inverse={isDarkPalette(palette)} size={44} /> : null}
             </header>
             {preparing
@@ -758,19 +786,20 @@ function ShareTicketCard({ slot, origin }: { slot: PosterSlot; origin: Rect }) {
 }
 
 function PosterFigure({ slot, origin, showDetails }: { slot: PosterSlot; origin: Rect; showDetails: boolean }) {
-  const preserveFullPoster = slot.rect.width / Math.max(1, slot.rect.height) > SHARE_POSTER_MAX_FRAME_ASPECT;
+  const preserveFullPoster = Boolean(slot.editorial) || slot.rect.width / Math.max(1, slot.rect.height) > SHARE_POSTER_MAX_FRAME_ASPECT;
+  const captionHeight=slot.editorial&&showDetails?editorialCaptionHeight(slot.rect):0;
   return (
     <figure
-      className={`share-layout-poster is-${slot.emphasis || "normal"}${preserveFullPoster ? " is-poster-preserved" : ""}`}
-      style={localRectStyle(slot.rect, origin)}
+      className={`share-layout-poster is-${slot.emphasis || "normal"}${preserveFullPoster ? " is-poster-preserved" : ""}${slot.editorial ? " is-editorial" : ""}`}
+      style={{...localRectStyle(slot.rect, origin),"--editorial-caption-height":`${captionHeight}px`} as CSSProperties}
     >
-      <SharePoster record={slot.record} preserveFull={preserveFullPoster} />
+      <SharePoster record={slot.record} preserveFull={preserveFullPoster} matteOnly={slot.editorial} />
       {showDetails ? <figcaption><span>{slot.record.date} · {slot.record.city || categoryLabels[slot.record.category]}</span><b>{slot.record.title}</b></figcaption> : null}
     </figure>
   );
 }
 
-function SharePoster({ record, preserveFull = false }: { record: EventRecord; preserveFull?: boolean }) {
+function SharePoster({ record, preserveFull = false, matteOnly = false }: { record: EventRecord; preserveFull?: boolean; matteOnly?:boolean }) {
   const media = primaryMedia(record);
   const src = useCachedMediaSrc(media);
   const style = {
@@ -780,7 +809,7 @@ function SharePoster({ record, preserveFull = false }: { record: EventRecord; pr
   } as CSSProperties;
   if (!src) return <span className={`share-poster-frame${preserveFull ? " is-preserved" : ""}`} style={style}><span className="share-poster-fallback">{record.title.slice(0, 4)}</span></span>;
   return <span className={`share-poster-frame${preserveFull ? " is-preserved" : ""}`} style={style}>
-    {preserveFull ? <img className="share-poster-backdrop" src={src} alt="" aria-hidden="true" decoding="async" /> : null}
+    {preserveFull&&!matteOnly ? <img className="share-poster-backdrop" src={src} alt="" aria-hidden="true" decoding="async" /> : null}
     <img className="share-poster-foreground" src={src} alt={record.title} decoding="async" />
   </span>;
 }
@@ -1064,6 +1093,10 @@ function orderMagazineRecords(records: EventRecord[]) {
 function buildMagazineSlots(records: EventRecord[], area: Rect, spec: CanvasSpec): PosterSlot[] {
   if (!records.length) return [];
   const gap = clamp(12 * (spec.width / 1600), 8, 20);
+  if(records.length===5){
+    return fivePosterGeometry(area,gap,records.map(recordPosterRatio)).map((rect,index)=>({
+      record:records[index],rect,emphasis:index===0?"hero":"normal",editorial:true}));
+  }
   const { ordered, featuredIds } = orderMagazineRecords(records);
   const featuredCount = ordered.filter((record) => featuredIds.has(record.id)).length;
   const weights = ordered.map((record, index) => {
@@ -1567,7 +1600,10 @@ async function exportSharePng(options: ExportOptions) {
   await document.fonts?.ready;
 
   const palette = palettes[options.palette];
-  drawBackground(context, spec.width, spec.height, palette);
+  if(options.layout==="magazine"){
+    context.fillStyle=palette.background[0];
+    context.fillRect(0,0,spec.width,spec.height);
+  }else drawBackground(context, spec.width, spec.height, palette);
   drawShareHeader(context, spec, options, palette);
   const area = contentArea(spec);
 
@@ -1577,7 +1613,7 @@ async function exportSharePng(options: ExportOptions) {
     for (const slot of buildTicketSlots(options.records, area, spec)) await drawTicket(context, slot.record, slot.rect, palette);
   } else {
     const slots = options.layout === "magazine" ? buildMagazineSlots(options.records, area, spec) : buildWallFillSlots(options.records, area, spec);
-    for (const slot of slots) await drawPoster(context, slot.record, slot.rect, palette, options.showDetails, slot.emphasis);
+    for (const slot of slots) await drawPoster(context, slot.record, slot.rect, palette, options.showDetails, slot.emphasis,slot.editorial);
   }
 
   drawShareFooter(context, spec, options, palette);
@@ -1747,10 +1783,11 @@ async function drawPoster(
   palette: PaletteDefinition,
   showDetails: boolean,
   emphasis: PosterSlot["emphasis"] = "normal",
+  editorial=false,
 ) {
   context.save();
-  const radius = Math.max(5, Math.min(slot.width, slot.height) * 0.045);
-  context.shadowColor = emphasis === "hero" ? "rgba(0,0,0,.3)" : "rgba(0,0,0,.2)";
+  const radius = editorial?7:Math.max(5, Math.min(slot.width, slot.height) * 0.045);
+  context.shadowColor = editorial?"transparent":emphasis === "hero" ? "rgba(0,0,0,.3)" : "rgba(0,0,0,.2)";
   context.shadowBlur = emphasis === "hero" ? 28 : 14;
   context.shadowOffsetY = emphasis === "hero" ? 12 : 6;
   roundedPath(context, slot.x, slot.y, slot.width, slot.height, radius);
@@ -1761,7 +1798,28 @@ async function drawPoster(
   context.clip();
 
   const image = await loadMediaImage(primaryMedia(record));
-  if (image) {
+  if(editorial){
+    const caption=showDetails?editorialCaptionHeight(slot):0;
+    const artHeight=slot.height-caption;
+    context.save();
+    context.beginPath(); context.rect(slot.x,slot.y,slot.width,artHeight); context.clip();
+    if(image){
+      context.fillStyle=palette.surface;
+      context.fillRect(slot.x,slot.y,slot.width,artHeight);
+      drawContain(context,image,slot.x,slot.y,slot.width,artHeight,0);
+    }else drawFallback(context,record,slot.x,slot.y,slot.width,artHeight);
+    context.restore();
+    if(caption){
+      const x=slot.x+10,y=slot.y+artHeight;
+      const textSize=Math.round(Math.min(16,caption*.32));
+      context.fillStyle=palette.muted;
+      context.font=`600 ${Math.round(textSize*.78)}px system-ui, sans-serif`;
+      context.fillText(`${record.date} · ${record.city||categoryLabels[record.category]}`,x,y+caption*.39,slot.width-20);
+      context.fillStyle=palette.text;
+      context.font=`700 ${textSize}px system-ui, sans-serif`;
+      context.fillText(trimText(context,record.title,slot.width-20),x,y+caption*.77);
+    }
+  }else if (image) {
     const preserveFullPoster = slot.width / Math.max(1, slot.height) > SHARE_POSTER_MAX_FRAME_ASPECT;
     if (preserveFullPoster) {
       context.save();
@@ -1775,11 +1833,11 @@ async function drawPoster(
       drawCover(context, image, slot.x, slot.y, slot.width, slot.height, palette.surface);
     }
   } else drawFallback(context, record, slot.x, slot.y, slot.width, slot.height);
-  if (showDetails) drawDetails(context, record, slot, palette);
+  if (showDetails&&!editorial) drawDetails(context, record, slot, palette);
   context.restore();
 
   context.strokeStyle = palette.border;
-  context.lineWidth = emphasis === "hero" ? 3 : 1.5;
+  context.lineWidth = editorial?1:emphasis === "hero" ? 3 : 1.5;
   roundedPath(context, slot.x, slot.y, slot.width, slot.height, radius);
   context.stroke();
 }
@@ -1788,13 +1846,13 @@ function drawShareHeader(context: CanvasRenderingContext2D, spec: CanvasSpec, op
   const x = spec.padding;
   context.fillStyle = palette.accent;
   context.font = `800 ${Math.max(16, Math.round(spec.width * 0.013))}px system-ui, sans-serif`;
-  context.fillText("LIVE MEMORY · CONCERT ARCHIVE", x, spec.padding * 0.72);
+  context.fillText(options.layout==="magazine" ? "LIVE MEMORY / LIVE EDIT" : "LIVE MEMORY · CONCERT ARCHIVE", x, spec.padding * 0.72);
   context.fillStyle = palette.text;
   context.font = `900 ${Math.round(spec.width * (isLandscapeFormat(options.format) ? 0.037 : 0.049))}px system-ui, sans-serif`;
   context.fillText(trimText(context, options.headline, spec.width - spec.padding * 4.5), x, spec.padding + spec.headerHeight * 0.46);
   context.fillStyle = palette.muted;
   context.font = `700 ${Math.max(14, Math.round(spec.width * 0.012))}px system-ui, sans-serif`;
-  context.fillText(`${formatPeriod(options.records)} · ${options.records.length} 场演出 · ${options.sortMode === "date-desc" ? "最新在前" : "最早在前"}`, x, spec.padding + spec.headerHeight * 0.72);
+  context.fillText(`${formatPeriod(options.records)} · ${options.records.length} 场演出${options.layout==="magazine" ? "" : options.sortMode==="date-desc" ? " · 最新在前" : " · 最早在前"}`, x, spec.padding + spec.headerHeight * 0.72);
   if (options.showBrand) drawBrandLockup(context, spec.width - spec.padding - 260, spec.padding * 0.28, palette);
 }
 
@@ -1868,8 +1926,7 @@ function drawCover(context: CanvasRenderingContext2D, image: HTMLImageElement, x
   context.drawImage(image, x + (width - drawWidth) / 2, y + (height - drawHeight) / 2, drawWidth, drawHeight);
 }
 
-function drawContain(context: CanvasRenderingContext2D, image: HTMLImageElement, x: number, y: number, width: number, height: number) {
-  const inset = Math.max(2, Math.min(width, height) * 0.018);
+function drawContain(context: CanvasRenderingContext2D, image: HTMLImageElement, x: number, y: number, width: number, height: number, inset = Math.max(2, Math.min(width, height) * 0.018)) {
   const availableWidth = Math.max(1, width - inset * 2);
   const availableHeight = Math.max(1, height - inset * 2);
   const scale = Math.min(availableWidth / image.naturalWidth, availableHeight / image.naturalHeight);

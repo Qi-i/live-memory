@@ -110,7 +110,7 @@ assert.match(css,/\.v3-real-modal footer button\.v3-real-detail-danger/);
 assert.match(css,/\.v3-real-rich-detail \.v3-real-modal-art:disabled/);
 assert.match(shareUi,/--share-ui-accent: var\(--v3-accent/);
 assert.match(shareUi,/--share-ui-border: var\(--v3-card-border/);
-assert.match(shareUi,/max-height:\s*48dvh/);
+assert.match(shareUi,/grid-template-areas:\s*"bar" "canvas" "panel"/);
 assert.match(shareUi,/min-height:\s*52dvh/);
 assert.doesNotMatch(shareUi,/\.share-ticket-card\b/,
   "V3 overlay polish must not rewrite poster/ticket export artwork");
