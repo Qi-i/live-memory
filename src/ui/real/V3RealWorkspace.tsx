@@ -5,7 +5,7 @@ import type { MigrationReviewItem } from "../../core/application/reviewMigration
 import type { SyncPhase } from "../../core/application/synchronizeRecords";
 import { isHistoricalImportInstruction } from "../../core/application/importInstructionNote";
 import { archiveArtistOptions, compareArchiveRecords, type ArchiveSortDirection, type ArchiveSortField } from "../../core/application/archiveBrowse";
-import { countArchiveFacets, emptyArchiveFacets, matchesArchiveFacets, type ArchiveFacets } from "../../core/application/archiveFacets";
+import { countArchiveFacets, emptyArchiveFacets, matchesArchiveFacets, matchesInsightFacets, type InsightFacets } from "../../core/application/archiveFacets";
 import { FilteredCityWorkspace } from "./InsightFilters";
 import { RealStatistics } from "./ArchiveStatistics";
 import { archiveFieldLabels, normalizeArchiveFields, concertCountdown, type ArchiveFields, type ArchiveField, type ArchiveCardFields, type ArchiveCardMode } from "./archiveCardFields";
@@ -266,7 +266,7 @@ export function V3RealWorkspace() {
   const [page,setPage]=useState<Page>("档案");
   const settingsHeading=useRef<HTMLHeadingElement>(null);
   useEffect(()=>{if(page==="数据")settingsHeading.current?.focus();},[page]);
-  const [insightSelections,setInsightSelections]=useState<{scope:string;stats:ArchiveFacets;city:ArchiveFacets}>({
+  const [insightSelections,setInsightSelections]=useState<{scope:string;stats:InsightFacets;city:InsightFacets}>({
     scope:"",stats:emptyArchiveFacets,city:emptyArchiveFacets,
   });
   const [showLegacyDiagnostics,setShowLegacyDiagnostics]=useState(false);
@@ -353,7 +353,7 @@ export function V3RealWorkspace() {
   const actualScope=currentStorageScope();
   const insightSelection=insightSelections.scope===actualScope ? insightSelections :
     {scope:actualScope,stats:emptyArchiveFacets,city:emptyArchiveFacets};
-  const changeInsightSelection=(pageKey:"stats"|"city",selection:ArchiveFacets)=>
+  const changeInsightSelection=(pageKey:"stats"|"city",selection:InsightFacets)=>
     setInsightSelections(current=>({...(current.scope===actualScope?current:insightSelection),[pageKey]:selection}));
   const cardFieldsKey=actualScope ? `live-memory-v3-card-fields:${actualScope}` : "";
   const [cardFieldOverride,setCardFieldOverride]=useState<{key:string;value:ArchiveCardFields}|null>(null);
@@ -643,7 +643,7 @@ export function V3RealWorkspace() {
   const visibleModel=useMemo(()=>describeRealArchive(records),[records]);
   const pageFacets=page==="统计"?insightSelection.stats:page==="城市"?insightSelection.city:null;
   const pageModel=useMemo(()=>pageFacets&&countArchiveFacets(pageFacets)>0
-    ?describeRealArchive(visibleModel.records.filter(row=>matchesArchiveFacets(row,pageFacets)))
+    ?describeRealArchive(visibleModel.records.filter(row=>matchesInsightFacets(row,pageFacets)))
     :visibleModel,[visibleModel,pageFacets]);
   const shareCandidates=page==="档案"?active:pageModel.records;
   const selected=records.find(row=>row.id===selectedId);

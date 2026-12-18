@@ -120,7 +120,7 @@ try {
     await sidebar.getByRole("button",{name:/返回列表/}).click();
     await sidebar.getByRole("button",{name:"场馆",exact:true}).click();
     assert.equal(await sidebar.getByRole("button",{name:"场馆",exact:true}).getAttribute("aria-pressed"),"true");
-    await sidebar.getByRole("heading",{name:"常去场馆"}).waitFor();
+    await sidebar.getByRole("heading",{name:"场馆档案"}).waitFor();
     assert.deepEqual(errors,[]);
     assert.deepEqual(net,[]);
     console.log(`${width}×${height}: map=${Math.round(left.width)}×${Math.round(left.height)} rail=${Math.round(right.width)}×${Math.round(right.height)};`, "archive/wallet/stats overflow clear");

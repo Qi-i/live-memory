@@ -806,7 +806,7 @@ export function VenueView({ records, mapSettings, onOpenMapSettings, onOpen, wor
     <section className="archive-venue-view">
       {mapPanel}
       <div className="venue-ranking" ref={rankingRef}>
-        <header><h2>{mode === "city" ? "常去城市" : "常去场馆"}</h2><div><button className={mode === "city" ? "is-active" : ""} aria-pressed={mode === "city"} type="button" onClick={() => setMode("city")}>城市</button><button className={mode === "venue" ? "is-active" : ""} aria-pressed={mode === "venue"} type="button" onClick={() => setMode("venue")}>场馆</button>{!workspaceLayout && <button type="button" onClick={onOpenMapSettings}>地图设置</button>}</div></header>
+        <header><h2>{workspaceLayout ? (mode==="city"?"城市档案":"场馆档案") : (mode==="city"?"常去城市":"常去场馆")}</h2><div><button className={mode === "city" ? "is-active" : ""} aria-pressed={mode === "city"} type="button" onClick={() => setMode("city")}>城市</button><button className={mode === "venue" ? "is-active" : ""} aria-pressed={mode === "venue"} type="button" onClick={() => setMode("venue")}>场馆</button>{!workspaceLayout && <button type="button" onClick={onOpenMapSettings}>地图设置</button>}</div></header>
         {workspaceLayout && selectedGroup ? <>
           <button ref={backToRankingRef} className="venue-return-to-ranking" type="button" onClick={() => { restoreRankFocus.current=selectedGroup.key; setSelectedPlaceKey(null); setFocusPlaceKey(null); }}>‹ 返回列表</button>
           {recordsAtPlace}
@@ -944,7 +944,7 @@ function AmapFootprintMap({ groups, mode, mapSettings, selectedPlaceKey, hovered
 
   return <div className="amap-map-shell" data-map-mode="amap" data-workspace-markers={workspaceLayout?markerMode:undefined}>
     <div className="venue-map-heading">
-      <strong>{mode==="city"?"城市":"场馆"}{workspaceLayout?"足迹":"海报足迹"}</strong>
+      <strong>{mode==="city"?"城市":"场馆"}{workspaceLayout?"档案点位":"海报足迹"}</strong>
       <small>{status === "ready" ? (mode==="city"?"城市中心用作缺少实测坐标时的参考位置":"只标注有坐标的场馆") : status === "error" ? "地图加载失败，请检查地图设置" : "正在载入高德地图…"}</small>
       {status==="ready"&&unlocated>0&&<small data-unlocated-places>{unlocated} 个地点仅在列表显示</small>}
     </div>

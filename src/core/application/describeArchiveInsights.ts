@@ -1,6 +1,6 @@
-import { categoryLabels, effectiveStatus, statusLabels, type EventRecord } from "../../domain";
+import { categoryLabels, type EventRecord } from "../../domain";
 import { archiveArtistOptions } from "./archiveBrowse";
-import { isWatchedRealRecord } from "./describeRealArchive";
+import { insightStatus, insightStatusLabels } from "./archiveFacets";
 
 type CountRow = { label: string; total: number };
 
@@ -27,9 +27,9 @@ export function describeArchiveInsights(records: readonly EventRecord[], now = n
   let watchedCount=0, watchedWithDate=0;
   for (const row of records) {
     if (row.deletedAt) continue;
-    const watched=isWatchedRealRecord(row,now);
+    const status=insightStatus(row,now), watched=status==="watched";
     increment(categories,categoryLabels[row.category] || "其他");
-    increment(statuses,row.recordState==="cancelled"?"已取消":row.recordState==="refunded"?"已退款":statusLabels[effectiveStatus(row,now)]);
+    increment(statuses,insightStatusLabels[status]);
     const dated=hasCalendarDate(row.date);
     if (dated) {
       const year=row.date.slice(0,4), item=years.get(year) || {year,total:0,watched:0};

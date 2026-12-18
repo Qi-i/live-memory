@@ -1,22 +1,22 @@
 import { RotateCcw, SlidersHorizontal } from "lucide-react";
 import { useId, useRef, useState } from "react";
-import { categoryLabels, statusLabels, type AppSettings, type EventRecord } from "../../domain";
+import { categoryLabels, type AppSettings, type EventRecord } from "../../domain";
 import { VenueView } from "../../archive";
-import { countArchiveFacets, emptyArchiveFacets, type ArchiveFacets } from "../../core/application/archiveFacets";
+import { countArchiveFacets, emptyArchiveFacets, insightStatusLabels, type InsightFacets } from "../../core/application/archiveFacets";
 import type { RealArchiveReadModel } from "../../core/application/describeRealArchive";
 import "./insightFilters.css";
 
 export interface InsightFiltersProps {
-  selection: ArchiveFacets;
-  onChange: (next: ArchiveFacets) => void;
+  selection: InsightFacets;
+  onChange: (next: InsightFacets) => void;
   facets: {
     years: string[]; artists: Array<{key:string;name:string}>;
     cities: string[]; categories: EventRecord["category"][];
   };
 }
 
-function selectionSummary(f: ArchiveFacets, facets: InsightFiltersProps["facets"]) {
-  return [f.year && f.year + "年", f.status !== "all" && statusLabels[f.status],
+function selectionSummary(f: InsightFacets, facets: InsightFiltersProps["facets"]) {
+  return [f.year && f.year + "年", f.status !== "all" && insightStatusLabels[f.status],
     f.city, f.category && categoryLabels[f.category as EventRecord["category"]],
     f.artist && (facets.artists.find(a => a.key === f.artist)?.name || f.artist)].filter(Boolean).join(" · ");
 }
@@ -28,7 +28,7 @@ export function InsightHeader({title, summary, selection, facets, onChange, comp
   const [expanded, setExpanded] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const chosen = selectionSummary(selection, facets);
-  const update = (key: keyof ArchiveFacets, value: string) => onChange({...selection, [key]:value});
+  const update = <K extends keyof InsightFacets>(key: K, value: InsightFacets[K]) => onChange({...selection, [key]:value});
   return <header className="v3-insight-header" data-insight-header data-inline={compact||undefined}>
     <div className="v3-insight-title"><h1>{title}</h1><small aria-live="polite">{summary}</small></div>
     <div className="v3-insight-actions">
@@ -40,8 +40,8 @@ export function InsightHeader({title, summary, selection, facets, onChange, comp
     }}>
       <label>年份<select aria-label={title+"年份"} value={selection.year} onChange={e=>update("year",e.target.value)}>
         <option value="">全部年份</option>{facets.years.map(year=><option key={year}>{year}</option>)}</select></label>
-      <label>状态<select aria-label={title+"状态"} value={selection.status} onChange={e=>update("status",e.target.value)}>
-        <option value="all">全部状态</option>{Object.entries(statusLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+      <label>状态<select aria-label={title+"状态"} value={selection.status} onChange={e=>update("status",e.target.value as InsightFacets["status"])}>
+        <option value="all">全部状态</option>{Object.entries(insightStatusLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
       <label>城市<select aria-label={title+"城市"} value={selection.city} onChange={e=>update("city",e.target.value)}>
         <option value="">全部城市</option>{facets.cities.map(city=><option key={city}>{city}</option>)}</select></label>
       <label>艺人<select aria-label={title+"艺人"} value={selection.artist} onChange={e=>update("artist",e.target.value)}>
