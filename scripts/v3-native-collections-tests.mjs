@@ -60,7 +60,8 @@ assert.match(workspace,/filterCity/);
 assert.match(workspace,/filterYear/);
 assert.match(workspace,/favoritesOnly/);
 assert.match(workspace,/sortMode/);
-assert.match(workspace,/records=\{shareGroup\?records\.filter\(r=>shareGroup\.scope===actualScope&&shareGroup\.ids\.includes\(r\.id\)\):shareRecord\?records\.filter\(r=>r\.id===shareRecord\.id\):\(page==="档案"\?active:records\)\}/);
+assert.match(workspace,/records=\{shareGroup\?records\.filter\(r=>shareGroup\.scope===actualScope&&shareGroup\.ids\.includes\(r\.id\)\):shareRecord\?records\.filter\(r=>r\.id===shareRecord\.id\):shareCandidates\}/);
+assert.match(workspace,/const shareCandidates=page==="档案"\?active:pageModel\.records/);
 assert.match(workspace,/onShareGroup=\{\(rows,title\)=>/);
 assert.match(share,/initialHeadline/);
 assert.match(share,/\.filter\(record => !record.deletedAt\)/,
