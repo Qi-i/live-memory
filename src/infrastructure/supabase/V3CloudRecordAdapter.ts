@@ -14,11 +14,12 @@ import {
  */
 interface RpcResult {
   data: unknown;
+  count?: number | null;
   error: { code?: string; message: string } | null;
 }
 export interface V3RpcClient {
   from(table: string): {
-    select(columns: string): {
+    select(columns: string, options?: { count: "exact" }): {
       order(column: string, options: { ascending: boolean }): {
         range(from: number, through: number): PromiseLike<RpcResult>;
       };
@@ -204,15 +205,25 @@ export class SupabaseV3RecordAdapter implements CloudRecordAdapter {
     const pageSize = 500;
     const all: CloudRecordEnvelope[] = [];
     let lastId: string | null = null;
-    for (let start = 0; start < 500_000; start += pageSize) {
+    let expected:number|undefined;
+    for (let page=0;page<2048;page++) {
+      const start=all.length;
       await this.guardIdentity();
-      const { data, error } = await this.client.from(table)
-        .select("id,payload,v3_revision")
+      const { data, error, count } = await this.client.from(table)
+        .select("id,payload,v3_revision",{count:"exact"})
         .order("id", { ascending: true })
         .range(start, start + pageSize - 1);
       await this.guardIdentity();
       if (error) throw rpcFailure(error.message);
       if (!Array.isArray(data)) throw new Error("V3 remote list returned an invalid result");
+      // A configured gateway row cap can return fewer than pageSize even
+      // with rows left. The RLS-scoped exact count comes with this same
+      // response, not a separate HEAD request or another account's count.
+      if(typeof count!=="number"||!Number.isSafeInteger(count)||count<0||count>500_000||
+         data.length>pageSize||start+data.length>count||(start<count&&!data.length))
+        throw Error("V3_REMOTE_INVENTORY_INCOMPLETE: No complete account inventory; retry");
+      if(expected!==undefined&&count!==expected)throw Error("V3_REMOTE_INVENTORY_CHANGED: Account row count changed during pagination; retry");
+      expected=count;
       for (const item of data) {
         const row = parseRow(item);
         if (lastId !== null && row.record.id <= lastId) {
@@ -221,7 +232,7 @@ export class SupabaseV3RecordAdapter implements CloudRecordAdapter {
         lastId = row.record.id;
         all.push(row);
       }
-      if (data.length < pageSize) return all;
+      if(all.length===expected)return all;
     }
     throw new Error("V3 cloud record count exceeded the safe page cap; no data was modified");
   }

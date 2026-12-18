@@ -513,3 +513,35 @@ await assert.rejects(sync.synchronizeRecords(photoCaseLocal,photoCaseCloud,photo
 assert.equal(audit.describeRecordSyncStatus({missingHistory:13}).label,"版本待对齐");
 assert.equal(audit.describeRecordSyncStatus({conflicts:1}).label,"两端改动待合并");
 assert.equal(audit.describeRecordSyncStatus({download:13}).label,"待同步");
+
+// Same old ID, verified added cloud poster, and a second tab editing the
+// browser during the original-download step. A later server delete occurring
+// during the same step must not be resurrected from the first read either.
+const prior={...first,id:"mobile-attachment",venue:"old",updatedAt:"2026-12-10T00:00:00Z"};
+const added={...prior,id:prior.id,venue:"new",updatedAt:"2026-12-17T00:07:00Z",media:[{
+  id:"attachment",recordId:prior.id,kind:"poster",src:"",storagePath:"fixture/event/poster",
+  createdAt:"2026-12-17T00:05:00Z",updatedAt:"2026-12-17T00:05:00Z"}]};
+for(const side of ["concurrent-local","server-tombstone","server-absence"]){
+  const repo=new MemoryRepo([prior]),api=new MemoryCloud([added]),base=new MemoryBaselines();
+  api.provider="secure-account";let originalChecks=0;
+  api.prepareIncoming=async row=>{
+    originalChecks++;
+    if(side==="concurrent-local")await repo.upsert({...prior,venue:"unsent change"});
+    if(side==="server-tombstone")api.updateFromOtherDevice({...added,deletedAt:"2026-12-17T00:09:00Z"});
+    if(side==="server-absence")api.byId.delete(prior.id);
+    return row;
+  };
+  const run=await sync.synchronizeRecords(repo,api,base,{newRecordPolicy:"both",webClock:Date.parse("2026-12-18T00:00:00Z")});
+  assert.deepEqual([run.deferredIds,run.downloadedIds,run.uploadedIds,originalChecks],[[prior.id],[],[],1]);
+  assert.equal((await repo.list())[0].venue,side==="concurrent-local"?"unsent change":"old");
+  assert.equal(base.read(prior.id),undefined);
+}
+// Failure in the last cloud read cannot acknowledge the candidate or add a
+// cloud-only sibling from an unverified download batch.
+{
+  const repo=new MemoryRepo([prior]),api=new MemoryCloud([added,{...first,id:"cloud-only"}]),base=new MemoryBaselines();
+  api.provider="secure-account"; let calls=0;
+  api.listForSync=async()=>{if(++calls===2)throw Error("V3_REMOTE_INVENTORY_INCOMPLETE");return api.list();};
+  await assert.rejects(sync.synchronizeRecords(repo,api,base,{newRecordPolicy:"both",webClock:Date.parse("2026-12-18T00:00:00Z")}),/INVENTORY_INCOMPLETE/);
+  assert.deepEqual(await repo.list(),[prior]);assert.equal(base.data.size,0);
+}

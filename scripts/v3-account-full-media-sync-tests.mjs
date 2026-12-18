@@ -58,7 +58,7 @@ const fake={
       return {order(column,{ascending}){
         assert.equal(column,"id");assert.equal(ascending,true);
         return {range:async(from,to)=>({data:[...fake.rows.values()]
-          .sort((a,b)=>a.id.localeCompare(b.id)).slice(from,to+1),error:null})};
+          .sort((a,b)=>a.id.localeCompare(b.id)).slice(from,to+1),count:fake.rows.size,error:null})};
       }};
     }};
   },

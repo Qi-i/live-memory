@@ -86,7 +86,7 @@ const fake={
     assert.equal(table,"live_memory_v3_secure_records");
     return {select:()=>({order:()=>({
       range:async(from,to)=>({
-        data:[...rows.values()].slice(from,to+1),error:null,
+        data:[...rows.values()].slice(from,to+1),count:rows.size,error:null,
       }),
     })})};
   },

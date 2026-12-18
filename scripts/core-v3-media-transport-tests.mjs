@@ -82,6 +82,7 @@ class FakeServer {
       assert.equal(fields,"id,payload,v3_revision");
       return {order:(_name,_opts)=>({range: async(start,end)=>({
         data:[...this.rows.values()].sort((a,b)=>a.id.localeCompare(b.id)).slice(start,end+1).map(copy),
+        count:this.rows.size,
         error:null,
       })})};
     }};

@@ -1498,6 +1498,8 @@ function syncStatusUnavailable(error?: unknown,phase?: SyncPhase): SyncStatusMes
     return {label:"连接中断",detail:"网页未能完成向云端的请求。本机档案仍保留。（S2）"};
   if(/V3_REMOTE_INVENTORY_CHANGED/.test(code))
     return {label:"待同步",detail:"云端档案正在更新，稍后重新检查。"};
+  if(/V3_REMOTE_INVENTORY_INCOMPLETE/.test(code))
+    return {label:"云端清单未读全",detail:"本次未收到完整的演出清单。请重新同步，本机已有的演出仍保留。"};
   if(/MEDIA_(SIGNING|DOWNLOAD|CACHE|INVALID_PATH)|OFFLINE_CACHE_UNAVAILABLE/.test(code))
     return {label:"图片待核验",detail:"部分图片未能读取，网页保留了原档案。"};
   if(/WRITER_NOT_ACTIVE|SERVER_CUTOVER_NOT_ACTIVE/.test(code))

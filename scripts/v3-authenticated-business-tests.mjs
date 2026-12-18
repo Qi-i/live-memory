@@ -123,6 +123,7 @@ assert.match(component,/const result=await scoped\.runtime\.synchronize\(/,
 assert.match(component,/v2AutoSyncDisabled:true/);
 assert.match(component,/initialTransferApproved:true/);
 assert.match(component,/syncStatusUnavailable\(error\)/);
+assert.match(component,/V3_REMOTE_INVENTORY_INCOMPLETE[\s\S]{0,100}云端清单未读全/);
 assert.match(component,/网络未连接/);
 assert.match(component,/图片待核验/);
 assert.equal((component.match(/\.synchronize\(/g)||[]).length,4,

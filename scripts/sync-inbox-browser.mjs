@@ -6,6 +6,37 @@ const fixture=`
 import React,{useEffect,useState} from "react";import {createRoot} from "react-dom/client";
 import {SyncInbox} from "./src/ui/real/SyncInbox";
 import {useCloudReconnect} from "./src/ui/real/useCloudReconnect";
+import {synchronizeRecords} from "./src/core/application/synchronizeRecords";
+import {reviewMigrationReadOnly} from "./src/core/application/reviewMigrationReadOnly";
+import {auditSyncReadOnly,describeSyncAudit,describeSyncRun} from "./src/core/application/auditSyncReadOnly";
+import {applyRemoteAgainstLive} from "./src/core/sync/applyRemote";
+function AndroidToWebFixture(){
+  const [count,setCount]=useState(0),[issue,setIssue]=useState(null),[blocked,setBlocked]=useState([]);
+  const [state]=useState(()=>{
+    const prev={id:"event",title:"手机改过的演出",date:"2026-12-09",media:[],venue:"原场馆",createdAt:"2026-08-01T00:00:00Z",updatedAt:"2026-12-10T00:00:00Z"};
+    const phone={...prev,venue:"手机的新场馆",updatedAt:"2026-12-17T00:07:00Z",media:[
+      {id:"poster",recordId:"event",kind:"poster",src:"",storagePath:"fixture/event/poster",createdAt:"2026-12-17T00:06:00Z",updatedAt:"2026-12-17T00:06:00Z"}]};
+    const all=[phone,...Array.from({length:13},(_,i)=>({...prev,id:"new-"+i,title:"云端演出 "+i}))];
+    let cache=[prev];const baselines=new Map();let uploads=0,failOne=location.pathname.endsWith("-blocked");
+    const local={scope:"test",list:async()=>structuredClone(cache),applyRemoteIfUnchanged:async(snapshot,incoming,opts)=>{
+      const accepted=applyRemoteAgainstLive(snapshot,incoming,cache,opts);cache=accepted.records;return accepted;}};
+    const cloud={accountScope:"test",provider:"secure-account",identity:"synthetic",includeMedia:true,
+      list:async()=>all.map(record=>({record,serverRevision:"2"})),
+      prepareIncoming:async row=>{if(row.id==="event"&&failOne){failOne=false;throw Error("V3_ACCOUNT_MEDIA_DOWNLOAD_FAILED");} return row;},
+      compareAndSwap:async()=>{uploads++;throw Error("unexpected upload")}};
+    const ledger={read:id=>baselines.get(id),acknowledge:entries=>entries.forEach(entry=>baselines.set(entry.id,entry.revision))};
+    window.observe=()=>({venue:cache.find(r=>r.id==="event").venue,records:cache.length,uploads,receipts:baselines.size});
+    return {local,cloud,ledger,now:Date.parse("2026-12-18T00:00:00Z")};
+  });
+  const {local,cloud,ledger,now}=state;
+  const audit=async()=>setIssue(describeSyncAudit(await auditSyncReadOnly(local,cloud,ledger,now)));
+  useEffect(()=>{void audit()},[]);
+  return <main className="v3-workspace-shell"><SyncInbox ready busy={false} revision={count} issue={issue} blockedMedia={blocked}
+    inspect={async()=>reviewMigrationReadOnly(local,cloud,ledger,undefined,now)}
+    sync={async()=>{const result=await synchronizeRecords(local,cloud,ledger,{webClock:now,newRecordPolicy:"both"});
+      setIssue(describeSyncRun(result));setBlocked(result.mediaDeferredIds??[]);setCount(v=>v+1);return true;}}
+    choose={async()=>{throw Error("no manual merge expected");}}/></main>;
+}
 function Fixture(){
 const [rows,setRows]=useState([
 {id:"old",title:"跨日样本",action:"pull",reason:"cloud-edit-clearly-newer-no-baseline",localPresent:true,remotePresent:true,differingFields:["venue"],localModifiedAt:"2026-12-10T20:00:00+08:00",remoteModifiedAt:"2026-12-17T20:07:00+08:00",differences:[{field:"venue",local:"旧场馆",cloud:"新场馆"}]},
@@ -36,6 +67,7 @@ return <main className="v3-workspace-shell"><h1>本地缓存中的演出</h1><Sy
 }
 const root=createRoot(document.getElementById("root"));
 if(location.pathname==="/city")root.render(<Fixture/>);
+else if(location.pathname.startsWith("/new-poster"))root.render(<AndroidToWebFixture/>);
 else{
   let online=!location.pathname.startsWith("/offline");window.attempts=0;
   Object.defineProperty(navigator,"onLine",{get:()=>online,configurable:true});
@@ -53,6 +85,26 @@ const origin="http://127.0.0.1:"+server.address().port;
 for(const width of [390,1440]){
 const page=await browser.newPage({viewport:{width,height:820}});
 await page.route("**/*",r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+await page.goto(origin+"/new-poster");
+await page.getByRole("button",{name:"待同步，查看同步明细"}).click();
+const realSync=page.getByRole("dialog",{name:"档案同步"});
+await realSync.getByText("14 条待从云端下载。",{exact:true}).waitFor();
+await realSync.locator("summary").filter({hasText:"手机改过的演出"}).click();
+await realSync.getByText("手机的新场馆",{exact:false}).waitFor();
+await realSync.getByRole("button",{name:"同步可自动处理的改动"}).click();
+await realSync.getByText("当前没有档案内容差异").waitFor();
+assert.deepEqual(await page.evaluate(()=>window.observe()),{venue:"手机的新场馆",records:14,uploads:0,receipts:14});
+await page.goto(origin+"/new-poster-blocked");
+await page.getByRole("button",{name:"待同步，查看同步明细"}).click();
+await realSync.getByText("14 条待从云端下载。",{exact:true}).waitFor();
+await realSync.getByRole("button",{name:"同步可自动处理的改动"}).click();
+await realSync.getByRole("heading",{name:"有差异的档案 · 1"}).waitFor();
+await realSync.locator("summary").filter({hasText:"图片待核验"}).click();
+await realSync.getByText("上次同步未能读取或保存这场演出的原图。原档案保留，可重新同步。").waitFor();
+assert.deepEqual(await page.evaluate(()=>window.observe()),{venue:"原场馆",records:14,uploads:0,receipts:13});
+await realSync.getByRole("button",{name:"同步可自动处理的改动"}).click();
+await realSync.getByText("当前没有档案内容差异").waitFor();
+assert.deepEqual(await page.evaluate(()=>window.observe()),{venue:"手机的新场馆",records:14,uploads:0,receipts:14});
 await page.goto(origin+"/city");
 const launcher=page.getByRole("button",{name:"待同步，查看同步明细"});await launcher.click();
 const dialog=page.getByRole("dialog",{name:"档案同步"});await dialog.locator("summary").filter({hasText:"跨日样本"}).click();

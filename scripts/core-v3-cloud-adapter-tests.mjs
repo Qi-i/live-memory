@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import ts from "typescript";
+import {createClient} from "@supabase/supabase-js";
 
 const portCode = await readFile(new URL("../src/core/ports/CloudRecordAdapter.ts", import.meta.url),"utf8");
 const adapterCode = await readFile(new URL("../src/infrastructure/supabase/V3CloudRecordAdapter.ts", import.meta.url),"utf8");
@@ -30,7 +31,8 @@ class FakeRpc {
   onRange=null;
   from(table) {
     this.calls.push(["select",table]);
-    return {select:columns=>{
+    return {select:(columns,options)=>{
+      assert.equal(options.count,"exact");
       assert.equal(columns,"id,payload,v3_revision");
       return {order:(key,options)=>{
         assert.equal(key,"id");
@@ -38,7 +40,7 @@ class FakeRpc {
         return {range:async (start,end)=>{
           if(this.onRange) await this.onRange();
           const sorted=[...this.rows.values()].sort((a,b)=>a.id.localeCompare(b.id));
-          return {data:sorted.slice(start,end+1),error:null};
+          return {data:sorted.slice(start,Math.min(end+1,start+(this.maxRows??Infinity))),count:this.missingCount?null:sorted.length,error:null};
         }};
       }};
     }};
@@ -163,6 +165,37 @@ const all=await new adapter.SupabaseV3RecordAdapter(
 ).list();
 assert.equal(all.length,1007,"Every record across 3 server pages must be returned");
 assert.equal(new Set(all.map(row=>row.record.id)).size,1007);
+// Identical truncated pages can otherwise pass the two-scan check. The
+// server may enforce a maximum smaller than the client's requested 500.
+many.maxRows=137;
+const capped=await new adapter.SupabaseV3RecordAdapter(many,"secure-account","verified",ACCOUNT_A,
+  undefined,async()=>{}).listMetadataOnly();
+assert.deepEqual(capped.map(row=>row.record.id),all.map(row=>row.record.id));
+for(const stalled of [{missingCount:true},{maxRows:0}]){
+  const partial=Object.assign(new FakeRpc(),stalled);
+  partial.rows.set(record.id,{id:record.id,payload:record,v3_revision:1});
+  await assert.rejects(new adapter.SupabaseV3RecordAdapter(partial,"secure-account","verified",ACCOUNT_A,undefined,async()=>{})
+    .listMetadataOnly(),/V3_REMOTE_INVENTORY_INCOMPLETE/);
+}
+// Use the installed PostgREST JS client over an entirely synthetic HTTP
+// transport to check the actual Prefer/count headers and returned offsets.
+const sdkRows=[...many.rows.values()].slice(0,513), offsets=[];
+const sdk=createClient("https://synthetic.invalid","fixture-key",{
+  auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},
+  global:{fetch:async(input,init)=>{
+    const req=new Request(input,init),url=new URL(req.url);
+    assert.equal(req.method,"GET");assert.equal(url.pathname,"/rest/v1/live_memory_v3_secure_records");
+    assert.ok(req.headers.get("prefer").includes("count=exact"));
+    const start=Number(url.searchParams.get("offset")||"0");
+    const page=sdkRows.slice(start,start+Math.min(100,Number(url.searchParams.get("limit"))));
+    offsets.push(start);
+    return new Response(JSON.stringify(page),{status:206,headers:{"content-type":"application/json",
+      "content-range":start+"-"+(start+page.length-1)+"/"+sdkRows.length}});
+  }}
+});
+const sdkRowsRead=await new adapter.SupabaseV3RecordAdapter(sdk,"secure-account","fixture",ACCOUNT_A,undefined,async()=>{}).listMetadataOnly();
+assert.equal(sdkRowsRead.length,513);
+assert.deepEqual(offsets,[0,100,200,300,400,500,0,100,200,300,400,500]);
 
 // Concurrent V2 uploads can shift offset pages or change revisions while V3
 // enumerates cloud records. Neither result is a safe deletion signal.

@@ -199,3 +199,47 @@ assert.deepEqual([near.items[0].action,near.items[0].evidence],["unbased-diverge
 const beyond=await review.exports.reviewMigrationReadOnly(...fixture(all,[]),undefined,deltaNow,100);
 assert.equal(beyond.items.length,25);assert.equal(beyond.items[0].id,all[100].id);assert.equal(beyond.truncated,false);
 console.log("Account inbox regression: metadata same original pulls; mixed unsent photo & title survives; five-minute boundary and items beyond first hundred visible.");
+
+// Phone adds a first/new verified poster while updating the venue in a stale
+// browser with no common baseline. Other missing concerts may have any status.
+const addedPoster={...image,id:"poster-2",storagePath:"account/fixture/poster-2",
+  createdAt:"2026-12-17T00:00:24.001234Z",updatedAt:"2026-12-17T00:00:24.001234Z"};
+const mobile={...orig,venue:"updated venue",updatedAt:fresh.updatedAt,media:[image,addedPoster]};
+const extra=Array.from({length:13},(_,index)=>({...orig,id:"phone-"+index,media:[],
+  status:["planned","wish","watched"][index%3], ...(index===12?{deletedAt:fresh.updatedAt}:{})}));
+let replica=[orig], receipts=new Map(), uploaded=0, verified=0;
+const [stale,phone]=fixture([], [mobile,...extra]);
+stale.list=async()=>structuredClone(replica);phone.provider="secure-account";
+phone.compareAndSwap=async()=>{uploaded++;throw Error("unexpected upload");};
+phone.prepareIncoming=async row=>{if(row.id===orig.id)verified++;return row;};
+const history={read:id=>receipts.get(id),acknowledge:rows=>rows.forEach(r=>receipts.set(r.id,r.revision))};
+stale.applyRemoteIfUnchanged=async(before,incoming)=>{
+  for(const r of incoming)replica=[...replica.filter(local=>local.id!==r.id),r];
+  return {acceptedIds:incoming.map(r=>r.id),deferredIds:[]};};
+const initialAudit=await aud.exports.auditSyncReadOnly(stale,phone,history,deltaNow);
+assert.deepEqual([initialAudit.actions.pull,initialAudit.actions["pull-new"],initialAudit.unresolved],[1,13,0]);
+assert.equal((await inspectAccount(stale,phone)).items.find(i=>i.id===orig.id).action,"pull");
+const checked=await sync.exports.synchronizeRecords(stale,phone,history,{webClock:deltaNow,newRecordPolicy:"both"});
+assert.deepEqual([checked.downloadedIds.length,checked.reviews.length,uploaded,verified],[14,0,0,1]);
+assert.equal(replica.find(r=>r.id===orig.id).venue,mobile.venue);
+assert.ok(replica.find(r=>r.id==="phone-12").deletedAt,"trash is never restored as an active event");
+assert.equal((await aud.exports.auditSyncReadOnly(stale,phone,history,deltaNow)).actions.unchanged,14);
+
+async function additionDecision(here,there){
+  const [l,c]=fixture([here],[there]);c.provider="secure-account";
+  return (await inspectAccount(l,c)).items[0]?.action;
+}
+assert.equal(await additionDecision({...orig,media:[]},{...mobile,media:[addedPoster]}),"pull");
+// Android native_memory_media_upload sets both asset timestamps AND parent
+// updatedAt to precisely the same UTC instant, after verifying original bytes.
+assert.equal(await additionDecision(orig,{...mobile,updatedAt:addedPoster.createdAt}),"pull");
+for(const stamp of [orig.updatedAt,"2026-12-25T00:00:00Z","2026-02-31T00:00:00Z","",undefined]){
+  assert.equal(await additionDecision(orig,{...mobile,media:[image,{...addedPoster,createdAt:stamp}]}),"unbased-divergence");
+}
+assert.equal(await additionDecision({...orig,media:[{...image,storagePath:"",src:"data:image/png;base64,LOCAL"}]},mobile),"unbased-divergence");
+assert.equal(await additionDecision({...orig,media:[{...image,src:"blob:local-pending-edit"}]},mobile),"unbased-divergence");
+assert.equal(await additionDecision(orig,{...mobile,media:[addedPoster]}),"unbased-divergence");
+assert.equal(await additionDecision(orig,{...mobile,media:[image,{...addedPoster,recordId:"other"}]}),"unbased-divergence");
+assert.equal(await additionDecision(orig,{...mobile,media:[image,{...addedPoster,storagePath:""}]}),"unbased-divergence");
+assert.equal(await additionDecision(orig,{...mobile,mediaTombstones:[{id:"unrelated",deletedAt:fresh.updatedAt}]}),"unbased-divergence");
+console.log("Stale venue + later cloud poster + 13 phone-only rows including trash: zero uploads, all 14 reconciled; ambiguous originals retained.");

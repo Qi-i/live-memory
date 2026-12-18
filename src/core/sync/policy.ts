@@ -34,6 +34,7 @@ export function webEditClock(provider:string,local?:{updatedAt:string;createdAt:
   return {local:local.updatedAt,remote:remote.updatedAt,now};
 }
 function validEditClock(value:string|undefined,now:number){
+  if(typeof value!=="string")return undefined;
   const match=value?.match(/^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,6}))?(Z|[+-]\d\d:\d\d)$/);
   if(!value||!match)return undefined;
   const [,wall,fraction="",zone]=match;
@@ -50,6 +51,17 @@ export function trustedEditGap(editClock:RecordSyncInput["editClock"]){
   const localTime=editClock&&validEditClock(editClock.local,editClock.now);
   const remoteTime=editClock&&validEditClock(editClock.remote,editClock.now);
   return localTime!==undefined&&remoteTime!==undefined ? remoteTime-localTime : undefined;
+}
+
+/** A phone-added original can round-trip with a text edit if it demonstrably
+ * postdates the browser edit and existed by the phone edit. Same server/record
+ * identity and immutable local references are checked by the caller. */
+export function newCloudOriginalWindow(local:string,remote:string,now:number){
+  const lo=validEditClock(local,now),hi=validEditClock(remote,now);
+  return (created:string)=>{
+    const stamp=validEditClock(created,now);
+    return lo!==undefined&&hi!==undefined&&stamp!==undefined&&hi-lo>EDIT_GAP_US&&lo<stamp&&stamp<=hi;
+  };
 }
 
 export function decideRecordSync({

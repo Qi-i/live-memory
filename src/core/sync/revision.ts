@@ -58,10 +58,10 @@ export function recordContentEqual(
     === stableSerialize(canonicalRecord(right, includeMedia));
 }
 
-/** Media-only differences may use a record edit clock only when the media
- * originals and deletion history are identical. New, replaced or local-only
- * bytes still need an acknowledged revision or an explicit decision. */
-export function canUseWebEditClock(local:EventRecord,remote:EventRecord):boolean{
+/** Clocks cannot displace a local original or deletion. A secure-cloud
+ * addition can be eligible for download only when its own creation falls
+ * inside the verified edit interval; incoming bytes are checked separately. */
+export function canUseWebEditClock(local:EventRecord,remote:EventRecord,addedWithinCloudEdit?:(created:string)=>boolean):boolean{
   // A newer text edit must not disguise an unsent photo or a different original.
   // Identical transport-free media can accompany any ordinary field update.
   const signature=(r:EventRecord)=>stableSerialize({
@@ -69,7 +69,27 @@ export function canUseWebEditClock(local:EventRecord,remote:EventRecord):boolean
     tombstones:[...(r.mediaTombstones??[])].sort((a,b)=>a.id.localeCompare(b.id)),
   });
   if(signature(local)===signature(remote))return true;
-  if(local.media.length!==remote.media.length)return false;
+  if(local.media.length!==remote.media.length){
+    if(!addedWithinCloudEdit||local.id!==remote.id||local.deletedAt||remote.deletedAt||
+       local.media.length>=remote.media.length)return false;
+    // Only exact pre-existing originals plus verified, later additions may
+    // use this branch. Missing originals and changes to deletion history
+    // must still go to explicit resolution, never timestamp replacement.
+    const tombstones=(r:EventRecord)=>stableSerialize([...(r.mediaTombstones??[])].sort((a,b)=>a.id.localeCompare(b.id)));
+    if(tombstones(local)!==tombstones(remote))return false;
+    const byId=new Map(remote.media.map(asset=>[asset.id,asset]));
+    const localIds=new Set(local.media.map(asset=>asset.id));
+    const removedIds=new Set((local.mediaTombstones??[]).map(item=>item.id));
+    if(byId.size!==remote.media.length||localIds.size!==local.media.length||
+       new Set(remote.media.map(asset=>asset.storagePath)).size!==remote.media.length)return false;
+    if(!local.media.every(asset=>{
+      const found=byId.get(asset.id);
+      return Boolean(asset.storagePath&&found&&!/^(?:blob:|data:)/i.test(asset.src??"")&&
+        stableSerialize(canonicalMedia(asset))===stableSerialize(canonicalMedia(found)));
+    }))return false;
+    return remote.media.every(asset=>Boolean(asset.id?.trim()&&asset.storagePath?.trim()&&asset.recordId===remote.id&&!removedIds.has(asset.id)&&
+      (localIds.has(asset.id)||addedWithinCloudEdit(asset.createdAt))));
+  }
   const paths=new Map(local.media.map(asset=>[asset.id,asset.storagePath]));
   if(paths.size!==local.media.length||
      new Set(remote.media.map(asset=>asset.id)).size!==remote.media.length||

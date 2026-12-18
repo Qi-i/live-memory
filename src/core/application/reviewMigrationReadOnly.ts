@@ -3,7 +3,7 @@ import type { RecordRepository } from "../ports/RecordRepository";
 import type { CloudRecordAdapter } from "../ports/CloudRecordAdapter";
 import type { RevisionBaselineStore } from "../sync/baselines";
 import { canonicalRecord, recordRevision, canUseWebEditClock, stableSerialize } from "../sync/revision";
-import { decideRecordSync, trustedEditGap, webEditClock, type RecordSyncAction } from "../sync/policy";
+import { decideRecordSync, trustedEditGap, webEditClock, newCloudOriginalWindow, type RecordSyncAction } from "../sync/policy";
 
 /** Private in-browser inspection, never a public analytics or server log. */
 export interface MigrationReviewItem {
@@ -87,7 +87,7 @@ export async function reviewMigrationReadOnly(
     const there = remote.get(id)?.record;
     const localRevision=here?await recordRevision(here,cloud.includeMedia):undefined;
     const remoteRevision=there?await recordRevision(there,cloud.includeMedia):undefined;
-    const clockEligible=webClock!==undefined&&here&&there&&canUseWebEditClock(here,there);
+    const clockEligible=webClock!==undefined&&here&&there&&canUseWebEditClock(here,there,newCloudOriginalWindow(here.updatedAt,there.updatedAt,webClock));
     const editClock=clockEligible?webEditClock(cloud.provider,here,there,webClock):undefined;
     const gap=trustedEditGap(editClock);
     const decision = decideRecordSync({
