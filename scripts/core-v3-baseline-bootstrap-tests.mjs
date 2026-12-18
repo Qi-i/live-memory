@@ -111,7 +111,7 @@ await assert.rejects(migration.exports.bootstrapEquivalentBaselines(
 assert.match(runtimeSource, /bootstrapMatchingHistory\(\)/);
 assert.match(runtimeSource, /const secureAccount=this\.remote\.provider==="secure-account"/);
 assert.match(runtimeSource, /if\(!secureAccount\)\{(?:(?!return synchronizeWithLedger)[\s\S])*?if\(oneSided>0&&!options\.initialTransferApproved\)/);
-assert.match(runtimeSource, /const automatic = options\.ongoingAutoSync === true && this\.remote\.provider === "secure-account"/);
+assert.match(runtimeSource, /const automatic=options\.ongoingAutoSync===true&&secureAccount/);
 assert.doesNotMatch(runtimeSource, /before\.size === 0 && oneSided/);
 assert.doesNotMatch(migration.source, /\.compareAndSwap\(|\.upsert\(|\.applyRemoteIfUnchanged\(/);
 console.log("V3 safe baseline bootstrap tests passed: equal history, uncertain history, two-read races, tab CAS and scope isolation.");

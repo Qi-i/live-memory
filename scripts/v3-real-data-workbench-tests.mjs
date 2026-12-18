@@ -19,7 +19,7 @@ assert.match(ui, /state\.bootstrap\.deferred/);
 assert.doesNotMatch(ui, /\.synchronize\(|\.compareAndSwap\(|\.upsert\(|\.delete\(|replaceAllRecords|localStorage\.clear|\.upload\(/,
   "Migration diagnostics may not invoke V3 record writes or modify V2 archives");
 assert.match(runtime, /async bootstrapMatchingHistory\(\)/);
-assert.match(runtime, /if \(oneSided > 0 && !options\.initialTransferApproved && this\.remote\.provider !== "secure-account"\)/);
+assert.match(runtime, /if\(!secureAccount\)\{(?:(?!return synchronizeWithLedger)[\s\S])*?if\(oneSided>0&&!options\.initialTransferApproved\)/);
 assert.match(runtime,/this\.remote\.provider!=="secure-account"\|\|await this\.remote\.writerMode\(\)!=="v3"/);
 assert.doesNotMatch(ui, /console\.(log|info|debug)\s*\(/,
   "No record IDs, private data or connection settings may be logged");
