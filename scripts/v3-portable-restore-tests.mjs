@@ -78,6 +78,7 @@ assert.match(workspace,/verifyPortableBackupDocument\(parsed\)/);
 assert.match(workspace,/canEdit && <section[^>]+aria-label="完整备份恢复"/);
 assert.match(workspace,/await requireAuthorizedWriter\(preview.scope\)/);
 assert.match(workspace,/<ShareStudio[^\n]+experience="v3"/);
-assert.match(workspace,/records=\{shareGroup\?records\.filter\(r=>shareGroup\.scope===actualScope&&shareGroup\.ids\.includes\(r\.id\)\):shareRecord\?records\.filter\(r=>r\.id===shareRecord\.id\):\(page==="档案"\?active:records\)\}/);
+assert.match(workspace,/records=\{shareGroup\?records\.filter\(r=>shareGroup\.scope===actualScope&&shareGroup\.ids\.includes\(r\.id\)\):shareRecord\?records\.filter\(r=>r\.id===shareRecord\.id\):shareCandidates\}/);
+assert.match(workspace,/const shareCandidates=page==="档案"\?active:pageModel\.records/);
 assert.doesNotMatch(service.source,/replaceAllRecords|\.delete\(|\.remove\(|\.upsert\(/);
 console.log("V3 portable restoration: original bytes, additive transaction, duplicate preservation, tamper, conflict, scope fence and post-write readback passed.");
