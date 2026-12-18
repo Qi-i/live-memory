@@ -43,6 +43,7 @@ import { BrandMark } from "./brand";
 import { EmptyState } from "./ui/PagePrimitives";
 import { loadMediaImage, resolveMediaSource, useCachedMediaSrc } from "./mediaCache";
 import { loadAmap, type AMapMapInstance } from "./amap";
+import { cityCenter } from "./cityCoordinates";
 import "./archiveContextMenu.css";
 export type { ShareFormat } from "./shareStudio";
 import {
@@ -569,17 +570,6 @@ function CalendarView({ records, onOpen }: { records: EventRecord[]; onOpen: (re
   </article>)}</section>;
 }
 
-const cityCoordinateFallbacks: Record<string, [number, number]> = {
-  北京: [116.4, 39.9], 上海: [121.47, 31.23], 广州: [113.27, 23.13], 深圳: [114.06, 22.54],
-  成都: [104.07, 30.67], 重庆: [106.55, 29.56], 西安: [108.94, 34.34], 武汉: [114.31, 30.59],
-  南京: [118.8, 32.06], 杭州: [120.16, 30.27], 苏州: [120.58, 31.3], 天津: [117.2, 39.12],
-  郑州: [113.63, 34.75], 长沙: [112.94, 28.23], 青岛: [120.38, 36.07], 济南: [117.12, 36.65],
-  昆明: [102.83, 25.04], 厦门: [118.09, 24.48], 福州: [119.3, 26.08], 南昌: [115.86, 28.68],
-  合肥: [117.23, 31.82], 沈阳: [123.43, 41.8], 哈尔滨: [126.64, 45.76], 长春: [125.32, 43.82],
-  乌鲁木齐: [87.62, 43.83], 拉萨: [91.13, 29.65], 兰州: [103.84, 36.06], 西宁: [101.78, 36.62],
-  银川: [106.23, 38.49], 呼和浩特: [111.75, 40.84], 海口: [110.2, 20.04], 三亚: [109.51, 18.25],
-};
-
 type PlaceMode = "city" | "venue";
 
 type PlaceGroup = {
@@ -611,7 +601,7 @@ function buildPlaceGroups(records: EventRecord[], mode: PlaceMode): PlaceGroup[]
       Math.abs(record.coordinates.lng)<=180 && Math.abs(record.coordinates.lat)<=90)?.coordinates;
     const point: [number, number] | undefined = explicit
       ? [explicit.lng, explicit.lat]
-      : mode === "city" ? cityCoordinateFallbacks[(ordered[0]?.city || "").trim().replace(/市$/, "")] : undefined;
+      : mode === "city" ? cityCenter(ordered[0]?.city || "") : undefined;
     return { key, label: key, count, heat: count / maxCount, point, records: ordered };
   }).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, "zh-CN"));
 }

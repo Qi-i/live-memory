@@ -306,7 +306,7 @@ try {
   assert.match(shareStudioCss, /share-layout-canvas/);
   assert.match(shareStudioCss, /share-amap-panel/);
   assert.match(shareStudio, /loadAmap/);
-  assert.match(shareStudio, /AMap\.Geocoder|Geocoder/);
+  assert.match(shareStudio, /resolveUnknownShareCities/);
   assert.match(archive, /mapSettings=\{settings\.map\}/);
   assert.match(shareStudioCss, /share-preview-toolbar/);
   assert.match(shareStudioCss, /object-fit:\s*cover/);

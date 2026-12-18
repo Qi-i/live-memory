@@ -6,6 +6,7 @@ const shareStudio = await readFile(new URL("../src/shareStudio.tsx", import.meta
 const shareCss = await readFile(new URL("../src/shareStudio.css", import.meta.url), "utf8");
 const archive = await readFile(new URL("../src/archive.tsx", import.meta.url), "utf8");
 const amap = await readFile(new URL("../src/amap.ts", import.meta.url), "utf8");
+const cityCoordinates = await readFile(new URL("../src/cityCoordinates.ts", import.meta.url), "utf8");
 const settings = await readFile(new URL("../src/settingsPage.tsx", import.meta.url), "utf8");
 const supabase = await readFile(new URL("../src/supabase.ts", import.meta.url), "utf8");
 
@@ -30,9 +31,9 @@ assert.match(shareStudio, /rectRatio \/ posterRatio/);
 assert.match(shareStudio, /featuredIds/);
 assert.match(shareStudio, /function ShareAmapMap/);
 assert.match(shareStudio, /shareCityFingerprint/);
-assert.match(shareStudio, /shareCityPositionCache/);
-assert.match(shareStudio, /resolveShareMapPoints/);
-assert.match(shareStudio, /AMap\.Geocoder|Geocoder/);
+assert.match(shareStudio, /shareCityPlan/);
+assert.match(shareStudio, /resolveUnknownShareCities/);
+assert.match(cityCoordinates, /AMap\.Geocoder/);
 assert.match(shareStudio, /SHARE_CHINA_MAP_CENTER/);
 assert.match(shareStudio, /SHARE_CHINA_BOUNDS/);
 assert.match(shareStudio, /function chinaViewportZoom/);
@@ -42,7 +43,7 @@ assert.match(shareStudio, /dragEnable:\s*false/);
 assert.match(shareStudio, /scrollWheel:\s*false/);
 assert.match(shareStudio, /doubleClickZoom:\s*false/);
 assert.match(shareStudio, /resizeEnable:\s*false/);
-assert.match(shareStudio, /geocodeAmapPlace\(geocoder, city\.label\)/);
+assert.match(cityCoordinates, /lookup\(geocoder,city\.label,signal\)/);
 assert.doesNotMatch(shareStudio, /map\.setFitView/);
 assert.match(shareStudio, /const configured = Boolean\(mapSettings\.amapKey\.trim\(\)\)/);
 assert.doesNotMatch(shareStudio, /mapSettings\.provider !== "amap"/);
@@ -75,12 +76,9 @@ assert.match(shareStudio,/checked=\{allowMissingPosters\}/);
 assert.match(shareStudio,/允许海报占位色块/);
 const v3ShareCss=await readFile(new URL("../src/ui/real/v3ShareStudio.css",import.meta.url),"utf8");
 assert.match(v3ShareCss,/\.share-v3-allow-missing/);
-// Exercise the actual resolver with a deterministic geocoder, not a map fallback.
-const resolverSource = shareStudio.slice(shareStudio.indexOf("const shareCityPositionCache ="), shareStudio.indexOf("function amapLocationTuple("));
-const tupleSource = shareStudio.slice(shareStudio.indexOf("function amapLocationTuple("));
-const tupleEnd = tupleSource.indexOf("\n}");
-const compiled = ts.transpileModule(resolverSource + tupleSource.slice(0, tupleEnd + 2) + "\nexport { resolveShareMapPoints, shareCityPositionCache };", { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
-const { resolveShareMapPoints, shareCityPositionCache } = await import("data:text/javascript;base64," + Buffer.from(compiled).toString("base64"));
+// Use actual shared city resolution with a deterministic geocoder.
+const compiled = ts.transpileModule(cityCoordinates, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
+const { cityCenter, collectShareCities, shareCityPlan, resolveUnknownShareCities } = await import("data:text/javascript;base64," + Buffer.from(compiled).toString("base64"));
 let active = 0, peak = 0;
 const requests = [];
 class MockGeocoder {
@@ -89,8 +87,8 @@ class MockGeocoder {
     peak = Math.max(peak, ++active);
     setTimeout(() => {
       active--;
-      const ok = ["深圳市", "杭州", "南京市"].includes(query);
-      callback(ok ? "complete" : "error", ok ? { info: "OK", geocodes: [{ location: [120, 30] }] } : undefined);
+      if (query === "示例甲市") callback("complete",{ info:"OK",geocodes:[{location:[120,30]}] });
+      else callback(query === "示例乙" ? "error" : "no_data",undefined);
     }, 2);
   }
 }
@@ -100,16 +98,29 @@ const fixture = [
   { city: "深圳", date: "2026-03-01", coordinates: { lng: 181, lat: 22 } },
   { city: "杭州", date: "2026-04-01", coordinates: { lng: NaN, lat: 30 } },
   { city: "南京市", date: "2026-05-01" },
-  { city: "失败市", date: "2026-06-01" },
+  { city: "示例甲", date: "2026-06-01" },
+  { city: "示例乙", date: "2026-07-01" },
+  { city: "示例丙市", date: "2026-08-01" },
 ];
-shareCityPositionCache.set("北京", [1, 1]);
-const points = await resolveShareMapPoints({ Geocoder: MockGeocoder }, fixture);
-assert.deepEqual(points.find(point => point.title === "北京"), { title: "北京", date: "2026-01-01", position: [116.4, 39.9] });
-assert.equal(points.length, 4);
+fixture[1].coordinates = { lng:116.5,lat:39.8 };
+const sdk = { Geocoder: MockGeocoder };
+const {known,pending}=shareCityPlan(sdk,collectShareCities(fixture));
+assert.deepEqual(known.find(point => point.title === "北京"), { key:"北京",title:"北京",date:"2026-01-01",position:[116.5,39.8] });
+assert.deepEqual(known.map(p=>p.position),[[116.5,39.8],[114.06,22.54],[120.16,30.27],[118.8,32.06]]);
+assert.deepEqual(cityCenter("北京市"),[116.4,39.9]);
+assert.equal(cityCenter("__proto__"),undefined);
+assert.equal(requests.length,0, "Known city centers need no online geocoder");
+const result=await resolveUnknownShareCities(sdk,pending,new AbortController().signal);
+assert.deepEqual(result,{ points:[{key:"示例甲",title:"示例甲",date:"2026-06-01",position:[120,30]}],unmatched:1,unavailable:1 });
 assert.equal(peak, 2);
-assert.deepEqual(requests, ["深圳", "杭州", "深圳市", "南京市", "失败市"]);
-await resolveShareMapPoints({ Geocoder: MockGeocoder }, fixture.slice(0, 5));
-assert.equal(requests.length, 5, "successful geocodes must be cached");
-assert.deepEqual(await resolveShareMapPoints({}, fixture.slice(0, 2)), [points[0]], "explicit coordinates need no geocoder plugin");
-assert.match(shareStudio, /高德城市解析失败（请检查安全密钥\/配额）/);
+assert.deepEqual(requests, ["示例甲","示例乙","示例甲市","示例丙市"]);
+assert.equal(shareCityPlan(sdk,collectShareCities(fixture)).known.length,5,"successful geocodes are cached for the current SDK");
+assert.equal(shareCityPlan({},collectShareCities(fixture)).known.length,4,"provider cache is scoped to its SDK");
+assert.deepEqual(await resolveUnknownShareCities({},pending,new AbortController().signal),{ points:[],unmatched:0,unavailable:3 });
+const controller=new AbortController();
+const blocked=resolveUnknownShareCities({plugin(){}},pending,controller.signal);
+controller.abort();
+assert.deepEqual(await blocked,{points:[],unmatched:0,unavailable:3});
+assert.match(shareStudio, /城市定位服务暂不可用/);
+assert.match(shareStudio, /未匹配到这些城市/);
 console.log("Share layout engine contracts passed: ratio-preserving canvases, edge-filled walls, readable tickets, artist-aware magazine mosaics, and a fixed nationwide AMap extent across aspect ratios.");

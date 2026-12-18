@@ -15,6 +15,7 @@ export interface AMapMarkerInstance {
 
 export interface AMapMapInstance {
   add?: (items: unknown[] | unknown) => void;
+  remove?: (items: unknown[] | unknown) => void;
   setFitView?: (...args: unknown[]) => void;
   setCenter?: (center: [number, number], immediately?: boolean, duration?: number) => void;
   setZoomAndCenter?: (zoom: number, center: [number, number], immediately?: boolean, duration?: number) => void;
