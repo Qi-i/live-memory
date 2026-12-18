@@ -37,6 +37,10 @@ try{
   await page.keyboard.press("Escape");
   assert.equal(await panel.isVisible(),false);
   await layout.click();
+  await toolbar.locator(".archive-search-toggle").click();
+  assert.equal(await panel.isVisible(),false);
+  await page.keyboard.press("Escape");
+  await layout.click();
   const columns=toolbar.getByLabel(width===390?"窄屏每行海报数量":"海报每行数量");
   await columns.selectOption(width===390?"2":"12");
   await page.waitForFunction(n=>getComputedStyle(document.querySelector(".v3-real-poster-grid")).gridTemplateColumns.split(/\s+/).length===n,width===390?2:12);

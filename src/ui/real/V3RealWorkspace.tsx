@@ -327,6 +327,17 @@ export function V3RealWorkspace() {
   const [sortDirection,setSortDirection]=useState<ArchiveSortDirection>("desc");
   const filterTrigger=useRef<HTMLButtonElement>(null);
   const closeArchiveFilters=()=>{setAdvancedFilters(false);filterTrigger.current?.focus();};
+  useEffect(()=>{
+    const closeInactive=(event:PointerEvent)=>{
+      if(!(event.target instanceof Node))return;
+      const layout=document.querySelector<HTMLDetailsElement>(".v3-archive-display-menu[open]");
+      if(layout&&!layout.contains(event.target))layout.open=false;
+      const panel=document.getElementById("v3-archive-filters");
+      if(panel&&!panel.contains(event.target)&&!filterTrigger.current?.contains(event.target))setAdvancedFilters(false);
+    };
+    document.addEventListener("pointerdown",closeInactive);
+    return ()=>document.removeEventListener("pointerdown",closeInactive);
+  },[]);
   const [snapshot,setSnapshot]=useState<{scope:string;records:EventRecord[];error:string;busy:boolean}>({
     scope:"",records:[],error:"",busy:true,
   });
