@@ -55,11 +55,11 @@ export class V3SyncRuntime {
   }
 
   /** Shows only private, in-browser conflict metadata. Never writes any record. */
-  async review(): Promise<MigrationReview> {
+  async review(recordId?:string): Promise<MigrationReview> {
     const baseline = await this.ledger.snapshot();
     return reviewMigrationReadOnly(this.local, this.remote, {
       read: (id) => baseline.get(id),
-    });
+    }, recordId);
   }
 
   /** A deliberate per-record choice, fenced by the exact content the user saw. */

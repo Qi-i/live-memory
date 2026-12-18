@@ -65,6 +65,7 @@ export async function reviewMigrationReadOnly(
   local: Pick<RecordRepository, "scope" | "list">,
   cloud: Pick<CloudRecordAdapter, "provider" | "identity" | "accountScope" | "includeMedia" | "list" | "listForSync">,
   baseline: Pick<RevisionBaselineStore, "read">,
+  recordId?: string,
 ): Promise<MigrationReview> {
   if (!local.scope || cloud.accountScope !== local.scope || !cloud.identity.trim()) {
     throw new Error("V3 migration review identity mismatch");
@@ -72,7 +73,7 @@ export async function reviewMigrationReadOnly(
   const [locals, cloudRows] = await Promise.all([local.list(), (cloud.listForSync?.() ?? cloud.list())]);
   const device = indexRecords(locals, (row) => row.id);
   const remote = indexRecords(cloudRows, (row) => row.record.id);
-  const allIds = [...new Set([...device.keys(), ...remote.keys()])].sort();
+  const allIds = recordId === undefined ? [...new Set([...device.keys(), ...remote.keys()])].sort() : [recordId];
   const items: MigrationReviewItem[] = [];
   let total = 0;
   for (const id of allIds) {

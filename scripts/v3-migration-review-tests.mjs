@@ -67,6 +67,15 @@ result=await review.exports.reviewMigrationReadOnly(...fixture(all,[]));
 assert.equal(result.total,125);
 assert.equal(result.displayed,100);
 assert.equal(result.truncated,true);
+const keeper=record("z-single","stale web title");
+const newer={...keeper,title:"correct App title"};
+result=await review.exports.reviewMigrationReadOnly(...fixture([...all,keeper],[newer]),"z-single");
+assert.equal(result.total,1);
+assert.equal(result.truncated,false);
+assert.equal(result.items[0].id,keeper.id);
+assert.equal(result.items[0].action,"unbased-divergence");
+assert.deepEqual(result.items[0].differences,[{field:"title",local:keeper.title,cloud:newer.title}]);
+
 
 await assert.rejects(review.exports.reviewMigrationReadOnly(...fixture(
   [record("dup","a"),record("dup","b")],[])),/INVALID_INVENTORY/);
@@ -77,7 +86,7 @@ assert.doesNotMatch(review.source,/\.compareAndSwap\(|\.upsert\(|\.acknowledge\(
 
 const ui=await readFile(new URL("../src/ui/system/V3MigrationPanel.tsx",import.meta.url),"utf8");
 const runtime=await readFile(new URL("../src/infrastructure/createV3SyncRuntime.ts",import.meta.url),"utf8");
-assert.match(runtime,/async review\(\): Promise<MigrationReview>/);
+assert.match(runtime,/async review\(recordId\?:string\): Promise<MigrationReview>/);
 assert.match(ui,/await runtime\.review\(\)/);
 assert.match(ui,/item\.differingFields\.map\(field=>FIELD_LABELS\[field\]\|\|field\)\.join\("、"\)/);
 assert.match(ui,/resolveRecordConflict\(choice.item.id,choice.side,choice.item.localRevision,choice.item.remoteRevision\)/);

@@ -1,3 +1,5 @@
+import { RecordSyncCheck } from "./RecordSyncCheck";
+import type { MigrationReviewItem } from "../../core/application/reviewMigrationReadOnly";
 import type { SyncPhase } from "../../core/application/synchronizeRecords";
 import { archiveFieldLabels, normalizeArchiveFields, concertCountdown, type ArchiveFields, type ArchiveField, type ArchiveCardFields, type ArchiveCardMode } from "./archiveCardFields";
 import { groupConcertThemes } from "../../core/application/concertThemes";
@@ -144,11 +146,12 @@ function RecordMediaPreview({media,onOpen}:{
     <small>{mediaKindLabels[media.kind]}{media.title?" · "+media.title:""}</small>
   </button>;
 }
-function RecordDetail({record,onClose,onEdit,onDuplicate,onTrash,onShare,onZoom}:{
+function RecordDetail({record,onClose,onEdit,onDuplicate,onTrash,onShare,onZoom,recordSync}:{
   record:EventRecord;onClose:()=>void;onEdit?:(record:EventRecord)=>void;
   onDuplicate?:(record:EventRecord)=>void;onTrash?:(record:EventRecord)=>void;
   onShare:(record:EventRecord)=>void;
   onZoom:(media:MediaAsset)=>void;
+  recordSync?:{inspect:()=>Promise<MigrationReviewItem|null>;accept:(item:MigrationReviewItem)=>Promise<void>};
 }){
   const src=useCachedMediaSrc(primaryMedia(record));
   const detailRef=useDialogBehavior<HTMLElement>({
@@ -190,6 +193,7 @@ function RecordDetail({record,onClose,onEdit,onDuplicate,onTrash,onShare,onZoom}
         {record.tags.length>0&&<div className="v3-detail-tags" aria-label="演出标签">{record.tags.map((tag,i)=><span key={tag+"-"+i}>{tag}</span>)}</div>}
         </div>
       </div>
+      {recordSync&&<RecordSyncCheck key={record.id} {...recordSync}/>}
       {(record.note||record.setlist.length>0)&&<section className="v3-detail-memories">
         {record.note&&<div><h3>现场回忆</h3><p className="v3-real-detail-note">{record.note}</p></div>}
         {record.setlist.length>0&&<div><h3>演出歌单 <small>{record.setlist.length} 首</small></h3><ol>{record.setlist.map((song,i)=><li key={i}>{song}</li>)}</ol></div>}
@@ -1184,7 +1188,30 @@ export function V3RealWorkspace() {
             onDuplicate={canEdit?requestDuplicate:undefined}
             onTrash={canEdit?setDeleteCandidate:undefined}
             onShare={record=>{setShareGroup(null);setShareRecord(record);setSelectedId(null);setSharing(true);}}
-            onZoom={setZoomMedia}/>
+            onZoom={setZoomMedia}
+            recordSync={canEditAccount ? {
+              inspect: async()=>{
+                const scoped=accountRuntime.current;
+                if(!scoped||scoped.scope!==currentStorageScope())throw Error("V3_ACCOUNT_SESSION_CHANGED");
+                const review=await scoped.runtime.review(selected.id);
+                if(scoped!==accountRuntime.current||scoped.scope!==currentStorageScope())throw Error("V3_ACCOUNT_SESSION_CHANGED");
+                return review.items[0]??null;
+              },
+              accept: async(item)=>{
+                const scoped=accountRuntime.current;
+                if(!scoped||scoped.scope!==currentStorageScope()||syncInFlight.current||
+                  item.id!==selected.id||!item.localRevision||!item.remoteRevision)throw Error("V3_RECORD_REVIEW_STALE");
+                syncInFlight.current=true;
+                try {
+                  await scoped.runtime.resolveRecordConflict(item.id,"cloud",item.localRevision,item.remoteRevision);
+                  if(scoped!==accountRuntime.current||scoped.scope!==currentStorageScope())throw Error("V3_ACCOUNT_SESSION_CHANGED");
+                  setReload(n=>n+1);
+                  void scoped.runtime.audit().then(audit=>{
+                    if(accountRuntime.current===scoped&&currentStorageScope()===scoped.scope)setSyncIssue(describeSyncAudit(audit));
+                  }).catch(()=>{});
+                }finally{syncInFlight.current=false;}
+              },
+            } : undefined}/>
         : undefined}
   >
     {canEdit && !snapshot.busy && !snapshot.error && <WatchPromotion cloudWriter={canEditAccount} onSave={async record=>{

@@ -161,3 +161,7 @@
 .v3-workspace-shell:has(.v3-collection-presentation[data-capture]) :is(.v3-global-toolbar,.v3-mobile-navigation,#v3-real-archive-controls,.v3-feedback-stack,.v3-collection-actions,.v3-floating-actions){display:none!important}
 .v3-collection-presentation[data-capture] .v3-capture-exit {position:fixed;bottom:max(8px,env(safe-area-inset-bottom));right:12px;z-index:90;background:var(--paper-raised);color:var(--paper-muted);border:1px solid var(--paper-rule);padding:6px 10px;border-radius:5px;font:inherit;font-size:12px;cursor:pointer}
 @media print{.v3-capture-exit{display:none!important}}
+
+.v3-detail-sync {margin:14px 0;padding:12px 0;border-block:1px solid var(--v3-border)}
+.v3-detail-sync p {margin:8px 0;font-size:.86rem;line-height:1.5;color:var(--v3-muted)}
+.v3-detail-sync button+button {margin-inline-start:8px}
