@@ -26,6 +26,19 @@
 .v3-insight-chosen button {border:0;background:none;text-decoration:underline;text-underline-offset:3px;min-height:30px;padding:0 4px}
 .v3-insight-empty {padding:clamp(20px,6vw,80px) 10px;text-align:center;align-self:start;color:var(--v3-ink)}
 .v3-insight-empty p {font-size:14px;color:var(--v3-muted);margin:8px 0 0}
+.v3-city-workspace .venue-offline-summary.venue-map-art {
+  align-self:start;min-height:0;height:auto;max-height:none;
+  grid-template-rows:auto auto auto;gap:12px;padding:14px 16px;
+  background:var(--v3-card-bg);box-shadow:none;overflow:visible;
+}
+.v3-city-workspace .venue-offline-summary .venue-map-heading {
+  position:static;padding:0;border:0;border-radius:0;
+  box-shadow:none;background:none;color:var(--v3-ink);backdrop-filter:none;
+}
+.v3-city-workspace .venue-offline-summary .venue-map-heading span {display:none}
+.v3-city-workspace .venue-offline-summary .venue-map-heading small {color:var(--v3-muted);font-size:12px;font-weight:450}
+.v3-city-workspace .venue-offline-summary .venue-offline-grid {margin:0}
+.v3-city-workspace .venue-offline-summary .venue-enable-map {justify-self:start}
 @media (max-width:680px) {
   .v3-insight-facets {grid-template-columns:repeat(2,minmax(0,1fr))}
   .v3-insight-header .v3-insight-actions button,.v3-insight-facets select {min-height:40px}
