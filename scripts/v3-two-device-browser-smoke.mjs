@@ -43,7 +43,7 @@ const fixture=(id,title)=>({
   createdAt:"2026-09-27T00:00:00.000Z",
   updatedAt:"2026-09-27T00:00:00.000Z",
 });
-const browser=await chromium.launch({headless:true});
+const browser=await chromium.launch({headless:true,...(process.env.V3_BROWSER_EXECUTABLE?{executablePath:process.env.V3_BROWSER_EXECUTABLE}:{})});
 const contexts=[];
 const pages=[];
 const outside=[];
