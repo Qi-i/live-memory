@@ -93,3 +93,42 @@ assert.match(ui,/resolveRecordConflict\(choice.item.id,choice.side,choice.item.l
 assert.match(ui,/确认使用/);
 assert.doesNotMatch(ui,/console\.(log|debug|info)\(/);
 console.log("V3 real-data migration review passed: no baseline, true conflicts, one-sided, 100-item safety cap, metadata-only output and RLS-scope gate.");
+
+const recover=await load("../src/core/application/recoverUnbasedHistory.ts",{"../sync/revision":revision.exports});
+const localRows=Array.from({length:13},(_,i)=>record("history-"+i,"Old title "+i));
+const remoteRows=localRows.map((r,i)=>({record:{...r,title:"New title "+i},serverRevision:"4"}));
+const allChoices=await Promise.all(localRows.map(async (r,i)=>({id:r.id,
+  localRevision:await revision.exports.recordRevision(r),
+  remoteRevision:await revision.exports.recordRevision(remoteRows[i].record)})));
+const baselines=new Map();
+const auditOps=[];
+const account="fixture-account";
+const localRepo={scope:account,list:async()=>structuredClone(localRows),applyRemoteIfUnchanged:async(before,incoming)=>{
+  assert.equal(before.length,13);assert.equal(auditOps.at(-1),"backup");
+  auditOps.push("local write");return {acceptedIds:incoming.map(x=>x.id),deferredIds:[]};
+}};
+const cloudRepo={provider:"secure-account",identity:"fixture",accountScope:account,includeMedia:true,
+  listForSync:async()=>structuredClone(remoteRows),prepareIncoming:async r=>r,
+  compareAndSwap:async()=>assert.fail("Cloud must not be modified")};
+const histLedger={provider:cloudRepo.provider,identity:cloudRepo.identity,accountScope:account,
+  snapshot:async()=>new Map(baselines),
+  commitIfUnchanged:async(_expected,items)=>{
+    auditOps.push("acknowledge"); for(const x of items) baselines.set(x.id,x.revision);
+    return {acknowledgedIds:items.map(x=>x.id),deferredIds:[]};
+  }};
+const args=[localRepo,cloudRepo,histLedger,allChoices,async copies=>{
+  assert.deepEqual(copies,localRows);auditOps.push("backup");
+},()=>{}];
+await assert.rejects(recover.exports.recoverUnbasedHistory(...args.slice(0,4),async()=>{throw Error("backup blocked")},()=>{}),/backup blocked/);
+assert.deepEqual(auditOps,[]);
+assert.deepEqual(await recover.exports.recoverUnbasedHistory(...args),{updated:13,pending:0});
+assert.deepEqual(auditOps,["backup","local write","acknowledge"]);
+assert.deepEqual(await recover.exports.recoverUnbasedHistory(...args),{updated:0,pending:13});
+baselines.clear();
+remoteRows[0].record.title="Changed since preview";
+const changedBatch=await recover.exports.recoverUnbasedHistory(...args.slice(0,4),async copies=>{
+  assert.deepEqual(copies,localRows.slice(1));auditOps.push("backup");
+},()=>{});
+assert.deepEqual(changedBatch,{updated:12,pending:1});
+assert.equal(baselines.has(localRows[0].id),false);
+console.log("13 missing-history records: preserve local copies, no cloud writes, exact approvals, skip a newer cloud revision.");

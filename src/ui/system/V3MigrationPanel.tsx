@@ -1,3 +1,5 @@
+import {HistoryRecovery} from "./HistoryRecovery";
+import type {HistoryApproval} from "../../core/application/recoverUnbasedHistory";
 import { describeSyncAudit } from "../../core/application/auditSyncReadOnly";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { currentStorageScope } from "../../storage";
@@ -102,6 +104,18 @@ export function V3MigrationPanel({ settings, records, personalConnected, secureA
       if (scopeGeneration.current === requestGeneration && currentStorageScope() === requestScope) setPending(null);
     }
   }
+
+  const bulkRecover=async(rows:HistoryApproval[])=>{
+    const scope=currentStorageScope(),generation=scopeGeneration.current;
+    const {createV3SyncRuntime}=await import("../../infrastructure/createV3SyncRuntime");
+    const runtime=await createV3SyncRuntime(settings,"secure-account");
+    if(currentStorageScope()!==scope||scopeGeneration.current!==generation)throw Error("V3_ACCOUNT_SESSION_CHANGED");
+    const result=await runtime.recoverCloudHistory(rows);
+    if(currentStorageScope()!==scope||scopeGeneration.current!==generation)throw Error("V3_ACCOUNT_SESSION_CHANGED");
+    onRecordsChanged?.();
+    await inspect("account",false,true);
+    return result;
+  };
 
   async function resolveChoice(){
     if(!choice||resolving||!secureAccount||!choice.item.localRevision||!choice.item.remoteRevision)return;
@@ -518,6 +532,7 @@ export function V3MigrationPanel({ settings, records, personalConnected, secureA
                     <div className="v3-migration-review" role="region" aria-label={label + "差异明细"}>
                       <p><strong>待核对记录 {state.review.total} 条</strong>
                         {state.review.truncated ? "（仅展示前 " + state.review.displayed + " 条）" : ""}</p>
+                      {secureAccount&&provider==="account"&&<HistoryRecovery items={state.review.items} apply={bulkRecover}/>}
                       <div className="v3-migration-review-items">
                         {state.review.items.map((item) => (
                           <div key={item.id} className="v3-migration-review-item">

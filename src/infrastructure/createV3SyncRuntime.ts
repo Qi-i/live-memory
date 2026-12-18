@@ -62,6 +62,16 @@ export class V3SyncRuntime {
     }, recordId);
   }
 
+  async recoverCloudHistory(selected:readonly import("../core/application/recoverUnbasedHistory").HistoryApproval[]){
+    if(await this.remote.writerMode()!=="v3")throw Error("V3_HISTORY_RECOVERY_UNAVAILABLE");
+    const {recoverUnbasedHistory}=await import("../core/application/recoverUnbasedHistory");
+    const {saveHistoryRecoveryBackup}=await import("./indexedDb/historyRecoveryBackup");
+    const scope=this.local.scope;
+    return recoverUnbasedHistory(this.local,this.remote,this.ledger,selected,
+      records=>saveHistoryRecoveryBackup(scope,records),
+      ()=>{if(currentStorageScope()!==scope)throw Error("V3_ACCOUNT_SESSION_CHANGED");});
+  }
+
   /** A deliberate per-record choice, fenced by the exact content the user saw. */
   async resolveRecordConflict(id:string,choice:"local"|"cloud",expectedLocal:string,expectedCloud:string):Promise<void>{
     if(this.remote.provider!=="secure-account"||await this.remote.writerMode()!=="v3"||currentStorageScope()!==this.local.scope)throw Error("当前账号无法修改云端档案");
