@@ -3,8 +3,9 @@ import {build} from "esbuild";
 import {chromium} from "playwright";
 import {createServer} from "node:http";
 const fixture=`
-import React,{useState} from "react";import {createRoot} from "react-dom/client";
+import React,{useEffect,useState} from "react";import {createRoot} from "react-dom/client";
 import {SyncInbox} from "./src/ui/real/SyncInbox";
+import {useCloudReconnect} from "./src/ui/real/useCloudReconnect";
 function Fixture(){
 const [rows,setRows]=useState([
 {id:"old",title:"跨日样本",action:"pull",reason:"cloud-edit-clearly-newer-no-baseline",localPresent:true,remotePresent:true,differingFields:["venue"],localModifiedAt:"2026-12-10T20:00:00+08:00",remoteModifiedAt:"2026-12-17T20:07:00+08:00",differences:[{field:"venue",local:"旧场馆",cloud:"新场馆"}]},
@@ -16,7 +17,31 @@ issue={rows.length?{label:"待同步",detail:"有待处理的演出"}:null}
 inspect={async()=>({total:rows.length,displayed:rows.length,items:rows,truncated:false})}
 sync={async()=>{setRows(rows.filter(r=>r.action==="conflict"));return true}}
 choose={async(item,side)=>{if(side!=="cloud" || item.remoteRevision!=="r")throw Error("bad choice");setRows(rows.filter(r=>r.id!==item.id))}}/></main>
-}; createRoot(document.getElementById("root")).render(<Fixture/>);
+}
+function ReconnectFixture(){
+const offline=location.pathname.startsWith("/offline");
+const {connection,attempt,begin,retry}=useCloudReconnect("cached-account");
+useEffect(()=>{
+  const check=begin();
+  if(!navigator.onLine){check.finish("failed",{label:"网络未连接",detail:"本机档案可继续浏览。"});return check.cancel;}
+  window.attempts++;
+  // This controlled promise exercises events while account verification is pending.
+  window.verify=(succeed)=>check.finish(succeed?"ready":"failed",succeed?undefined:{label:"连接中断",detail:"暂未连上云端，本机档案可继续浏览。"});
+  if(!offline&&attempt===0)window.verify(false);
+  return check.cancel;
+},[attempt,begin]);
+return <main className="v3-workspace-shell"><h1>本地缓存中的演出</h1><SyncInbox ready={connection?.phase==="ready"} connecting={!connection||connection.phase==="connecting"}
+  busy={false} revision={0} issue={connection?.issue??null} reconnect={()=>retry(true)}
+  inspect={async()=>({total:0,displayed:0,items:[],truncated:false})} sync={async()=>{throw Error("manual write unexpected")}} choose={async()=>{throw Error("manual write unexpected")}}/></main>;
+}
+const root=createRoot(document.getElementById("root"));
+if(location.pathname==="/city")root.render(<Fixture/>);
+else{
+  let online=!location.pathname.startsWith("/offline");window.attempts=0;
+  Object.defineProperty(navigator,"onLine",{get:()=>online,configurable:true});
+  window.restoreNetwork=()=>{online=true;window.dispatchEvent(new Event("online"));};
+  root.render(<ReconnectFixture/>);
+}
 `;
 const built=await build({stdin:{contents:fixture,resolveDir:process.cwd(),loader:"tsx"},outfile:"app.js",bundle:true,jsx:"automatic",write:false,define:{"process.env.NODE_ENV":'"production"'},logLevel:"silent"});
 const asset=ext=>built.outputFiles.find(f=>f.path.endsWith(ext)).contents;
@@ -43,6 +68,33 @@ assert.equal(page.url(),origin+"/city");await page.keyboard.press("Escape");awai
 assert.equal(await page.evaluate(()=>document.activeElement.getAttribute("aria-label")),"查看账号同步状态");
 await page.close();
 }
+for(const [path,offline] of [["/offline-start",true],["/temporary-api-failure",false]]){
+  const page=await browser.newPage({viewport:{width:390,height:820}});
+  await page.route("**/*",r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+  await page.goto(origin+path);
+  await page.getByRole("heading",{name:"本地缓存中的演出"}).waitFor();
+  await page.getByRole("button",{name:offline?"网络未连接，查看同步明细":"连接中断，查看同步明细"}).click();
+  const dialog=page.getByRole("dialog",{name:"档案同步"});
+  await dialog.getByText("本机档案可继续浏览。",{exact:offline}).waitFor();
+  assert.equal(await page.evaluate(()=>window.attempts),offline?0:1);
+  const button=dialog.getByRole("button",{name:"重新连接"});
+  assert.equal(await button.isEnabled(),true);
+  if(offline){
+    await button.click();
+    assert.equal(await page.evaluate(()=>window.attempts),0);
+    await page.evaluate(()=>{window.restoreNetwork();window.restoreNetwork();document.querySelector("dialog footer button").click();});
+  }else{
+    await page.evaluate(()=>{const button=document.querySelector("dialog footer button");button.click();button.click();window.restoreNetwork();});
+  }
+  await dialog.getByText("正在连接当前账号的云端。").waitFor();
+  await page.waitForFunction(count=>window.attempts===count,offline?1:2);
+  await page.evaluate(()=>{window.restoreNetwork();window.verify(true);});
+  await dialog.getByText("当前没有档案内容差异").waitFor();
+  assert.equal(page.url(),origin+path);
+  assert.equal(await page.evaluate(()=>window.attempts),offline?1:2);
+  await page.close();
+}
 console.log("Edge sync inbox: 390/1440px; same-page field differences, one-click normal update, explicit concurrent choice, no navigation or overflow, Escape and focus restore.");
+console.log("Edge reconnect: cached archive opens offline without WAN work, online or manually retry an API failure in current drawer, duplicate signals start one attempt.");
 }finally{if(browser)await browser.close();server.close();}
 

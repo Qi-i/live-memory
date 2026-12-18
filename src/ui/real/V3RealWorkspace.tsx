@@ -1,5 +1,6 @@
 import { CardCloudReviewAction, RecordSyncCheck, type RecordSyncAcceptance } from "./RecordSyncCheck";
 import { SyncInbox } from "./SyncInbox";
+import { useCloudReconnect } from "./useCloudReconnect";
 import type { MigrationReviewItem } from "../../core/application/reviewMigrationReadOnly";
 import type { SyncPhase } from "../../core/application/synchronizeRecords";
 import { isHistoricalImportInstruction } from "../../core/application/importInstructionNote";
@@ -355,7 +356,6 @@ export function V3RealWorkspace() {
     scope:"",records:[],error:"",busy:true,
   });
   const [reload,setReload]=useState(0);
-  const [connectionReload,setConnectionReload]=useState(0);
   const [localMutation,setLocalMutation]=useState(0);
   const [{id:selectedId,cloudPreview},setSelection]=useState<{id:string|null;cloudPreview:boolean}>({id:null,cloudPreview:false});
   const setSelectedId=(id:string|null)=>setSelection({id,cloudPreview:false});
@@ -382,7 +382,6 @@ export function V3RealWorkspace() {
   const [syncIssue,setSyncIssue]=useState<SyncStatusMessage | null>(null);
   const [syncRevision,setSyncRevision]=useState(0);
   const [blockedMedia,setBlockedMedia]=useState<readonly string[]>([]);
-  const [runtimeReady,setRuntimeReady]=useState(false);
   const statusGeneration=useRef(0);
   const [mapEditor,setMapEditor]=useState<{scope:string;map:AppSettings["map"]}|null>(null);
   const [mapRevision,setMapRevision]=useState(0);
@@ -488,18 +487,29 @@ export function V3RealWorkspace() {
   const permitted=access.mode==="account" || access.mode==="device";
   const validScope=permitted && Boolean(actualScope) &&
     (access.mode==="device" || actualScope===access.user?.id?.toLowerCase());
+  const accountScope=access.mode==="account"&&validScope?actualScope:"";
+  const {connection,attempt:connectionReload,begin:beginConnection,retry:reconnectCloud}=useCloudReconnect(accountScope);
+  const runtimeReady=connection?.phase==="ready";
   useEffect(()=>{
     let alive=true;
     const scope=currentStorageScope();
     accountRuntime.current=null;
     const initialStatus=++statusGeneration.current;
     setBlockedMedia([]);
-    setRuntimeReady(false);
     setSyncIssue(null);
     const cached=access.mode==="account"&&validScope&&knownLocalWriter(localStorage,scope,accountEndpoint);
     setCloudMode(cached?{scope,mode:"v3",error:""}:{scope:"",mode:"v2",error:""});
     setTransferApproval(null);
-    if (access.mode==="account" && validScope && scope===access.user?.id?.toLowerCase()) {
+    const checking=accountScope&&scope===accountScope?beginConnection():null;
+    if(checking){
+      const failed=(error?:unknown)=>{
+        const status=syncStatusUnavailable(error);
+        if(!alive||currentStorageScope()!==scope)return;
+        if(knownLocalWriter(localStorage,scope,accountEndpoint))setCloudMode({scope,mode:"v3",error:""});
+        else setCloudMode({scope,mode:"v2",error:"首次连接尚未完成账号核验，请联网后重试。"});
+        checking.finish("failed",status);
+      };
+      if(!navigator.onLine){failed();return ()=>{alive=false;checking.cancel();accountRuntime.current=null;};}
       void (async()=>{
         const {createV3SyncRuntime}=await import("../../infrastructure/createV3SyncRuntime");
         const runtime=await createV3SyncRuntime(readSettings(),"secure-account");
@@ -555,7 +565,9 @@ export function V3RealWorkspace() {
         }
         if(alive&&currentStorageScope()===scope){
           setCloudMode({scope,mode,error:""});
-          setRuntimeReady(mode==="v3");
+          checking.finish(mode==="v3"?"ready":"legacy",mode==="v3"?undefined:{
+            label:"同步暂不可用",detail:"当前账号仍使用旧版云端档案，尚未启用新版同步。",
+          });
         }
         if(alive&&readyForRescue&&!needsReload&&!rescueStarted.current.has(scope)){
           rescueStarted.current.add(scope);
@@ -576,25 +588,10 @@ export function V3RealWorkspace() {
               }
             }).catch(()=>{});
         }
-      })().catch(error=>{
-        if(alive&&currentStorageScope()===scope){
-          if(knownLocalWriter(localStorage,scope,accountEndpoint)){
-            setCloudMode({scope,mode:"v3",error:""});
-            setSyncIssue(syncStatusUnavailable(error));
-          }else setCloudMode({scope,mode:"v2",error:"首次连接尚未完成账号核验，请联网后重试。"});
-        }
-      });
+      })().catch(failed);
     }
-    return ()=>{alive=false;accountRuntime.current=null;};
-  },[access.mode,access.user?.id,validScope,actualScope,connectionReload]);
-
-  useEffect(()=>{
-    if(access.mode!=="account"||!validScope)return;
-    const reconnect=()=>{if(navigator.onLine&&!accountRuntime.current)setConnectionReload(n=>n+1);};
-    window.addEventListener("online",reconnect);
-    const timer=window.setInterval(()=>{if(!document.hidden)reconnect();},30_000);
-    return ()=>{window.removeEventListener("online",reconnect);window.clearInterval(timer);};
-  },[access.mode,actualScope,validScope]);
+    return ()=>{alive=false;checking?.cancel();accountRuntime.current=null;};
+  },[access.mode,access.user?.id,validScope,actualScope,accountScope,beginConnection,connectionReload]);
 
   useEffect(()=>{
     let alive=true;
@@ -1000,7 +997,7 @@ export function V3RealWorkspace() {
   const safeSync=async()=>{
     if(!canEditAccount||!runtimeReady||syncBusy||syncInFlight.current)return false;
     const scoped=accountRuntime.current;
-    if(!scoped||scoped.scope!==currentStorageScope()){setConnectionReload(n=>n+1);return;}
+    if(!scoped||scoped.scope!==currentStorageScope())return false;
     syncInFlight.current=true;
     ++statusGeneration.current;
     setSyncBusy(true);
@@ -1113,8 +1110,8 @@ export function V3RealWorkspace() {
           : canEditAccount?"账号档案"
           : canEditLegacyAccount?"本机待同步"
           : "正在连接"}</small></div>
-      {canEditAccount&&<SyncInbox key={actualScope} issue={syncIssue} revision={syncRevision} busy={syncBusy} blockedMedia={blockedMedia}
-        ready={runtimeReady} sync={safeSync}
+      {accountScope&&<SyncInbox key={accountScope} issue={connection?.issue??syncIssue} revision={syncRevision} busy={syncBusy} blockedMedia={blockedMedia}
+        ready={runtimeReady} connecting={!connection||connection.phase==="connecting"} reconnect={()=>reconnectCloud(true)} sync={safeSync}
         inspect={async(offset)=>{
           const scoped=accountRuntime.current;
           if(!scoped||scoped.scope!==currentStorageScope())throw Error("V3_ACCOUNT_SESSION_CHANGED");
@@ -1161,7 +1158,7 @@ export function V3RealWorkspace() {
               <button type="button" disabled={!shareCandidates.length} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setShareRecord(null);setShareGroup(null);setSharing(true);}}>制作分享图</button>
               {canEdit&&<button type="button" disabled={snapshot.busy||syncBusy||restoreBusy} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setImportOpen(true);}}>批量导入</button>}
             </div>}
-        <button type="button" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");setReload(n=>n+1);if(access.mode==="account"&&cloudMode.mode!=="v3")setConnectionReload(n=>n+1);}}
+        <button type="button" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");setReload(n=>n+1);reconnectCloud(true);}}
           disabled={snapshot.busy||syncBusy}>刷新</button>
         {canEdit && <button type="button" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");void exportVerifiedLocalBackup();}}
           disabled={exportBusy||restoreBusy||snapshot.busy}>

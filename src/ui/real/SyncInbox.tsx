@@ -30,11 +30,11 @@ function formatTime(raw?:string){
   const t=new Date(raw);
   return Number.isFinite(t.getTime())?new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(t):"无时间记录";
 }
-type Props={issue:SyncStatusMessage|null; revision:number; busy:boolean; ready:boolean; blockedMedia?:readonly string[];
+type Props={issue:SyncStatusMessage|null; revision:number; busy:boolean; ready:boolean; connecting?:boolean; reconnect?:()=>void; blockedMedia?:readonly string[];
   inspect:(offset:number)=>Promise<MigrationReview>; sync:()=>Promise<boolean|undefined>;
   choose:(item:MigrationReviewItem,side:"cloud"|"local")=>Promise<void>;
 };
-export function SyncInbox({issue,revision,busy,ready,blockedMedia=[],inspect,sync,choose}:Props){
+export function SyncInbox({issue,revision,busy,ready,connecting=!ready,reconnect,blockedMedia=[],inspect,sync,choose}:Props){
   const [open,setOpen]=useState(false);
   const [page,setPage]=useState(0);
   const [refresh,setRefresh]=useState(0);
@@ -81,7 +81,7 @@ export function SyncInbox({issue,revision,busy,ready,blockedMedia=[],inspect,syn
   return <>
     <button type="button" ref={trigger} className="v3-inbox-trigger" aria-haspopup="dialog" aria-expanded={open} data-attention={issue?true:undefined}
       aria-label={issue?issue.label+"，查看同步明细":"查看账号同步状态"} onClick={()=>{setPage(0);setNotice("");setOpen(true);}}>
-      {issue?<CloudDownload size={14}/>:<Cloud size={14}/>}<span>{issue?.label??(ready?"同步状态":"连接中")}</span>
+      {issue?<CloudDownload size={14}/>:<Cloud size={14}/>}<span>{issue?.label??(ready?"同步状态":connecting?"连接中":"未连接")}</span>
     </button>
     {open&&createPortal(<dialog ref={drawer} className="v3-sync-inbox" aria-labelledby="v3-sync-inbox-heading"
       onCancel={e=>{e.preventDefault();setOpen(false);}} onClick={e=>{if(e.target===e.currentTarget){const b=e.currentTarget.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)setOpen(false);}}}>
@@ -89,7 +89,7 @@ export function SyncInbox({issue,revision,busy,ready,blockedMedia=[],inspect,syn
       <section className="v3-inbox-body" aria-busy={reading}>
         {issue&&<p className="v3-inbox-summary">{issue.detail}</p>}
         {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
-        {!ready?<p role="status">正在连接当前账号的云端。</p>:reading?<p role="status">正在读取本机和云端档案…</p>:report&&<>
+        {!ready?(connecting?<p role="status">正在连接当前账号的云端。</p>:!issue&&<p role="status">尚未连接账号云端。</p>):reading?<p role="status">正在读取本机和云端档案…</p>:report&&<>
           <h3>{report.total?`有差异的档案 · ${report.total}`:"当前没有档案内容差异"}</h3>
           {report.items.map(item=><details key={item.id}><summary><span>{item.title}</span><small>{blockedMedia.includes(item.id)?"图片待核验":captions[item.action]}</small></summary>
             <p>{explainSyncItem(item)}</p>
@@ -101,7 +101,7 @@ export function SyncInbox({issue,revision,busy,ready,blockedMedia=[],inspect,syn
           {(page>0||report.truncated)&&<div className="v3-inbox-actions"><button disabled={page===0||isBusy} onClick={()=>setPage(page-1)}>上一页</button><span>第 {page+1} 页</span><button disabled={!report.truncated||isBusy} onClick={()=>setPage(page+1)}>下一页</button></div>}
         </>}
       </section>
-      <footer>{choice?<><p>确认用{choice.side==="cloud"?"云端版本替换本机":"本机版本替换云端"}的「{choice.item.title}」？</p><div className="v3-inbox-actions"><button disabled={isBusy} onClick={()=>setChoice(null)}>取消</button><button className="is-primary" disabled={isBusy} onClick={()=>void apply()}>确认采用</button></div></>:<div className="v3-inbox-actions">
+      <footer>{!ready&&reconnect?<div className="v3-inbox-actions"><button className="is-primary" disabled={connecting} onClick={reconnect}>{connecting?"正在连接…":"重新连接"}</button></div>:choice?<><p>确认用{choice.side==="cloud"?"云端版本替换本机":"本机版本替换云端"}的「{choice.item.title}」？</p><div className="v3-inbox-actions"><button disabled={isBusy} onClick={()=>setChoice(null)}>取消</button><button className="is-primary" disabled={isBusy} onClick={()=>void apply()}>确认采用</button></div></>:<div className="v3-inbox-actions">
         <button disabled={isBusy||reading||!ready} onClick={()=>{setNotice("");setRefresh(n=>n+1);}}>重新检查</button>
         <button className="is-primary" disabled={isBusy||!ready} onClick={()=>void apply()}>{isBusy?"正在同步…":"同步可自动处理的改动"}</button>
       </div>}</footer>
