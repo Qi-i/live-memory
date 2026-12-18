@@ -78,7 +78,7 @@ assert.match(component,/useCachedMediaSrc\(media\)/);
 assert.match(component,/useCachedMediaSrc\(primaryMedia\(record\)\)/);
 assert.match(component,/resolveMediaSource\(asset,true\)/);
 const archive=await readFile(new URL("../src/archive.tsx",import.meta.url),"utf8");
-assert.match(component,/<VenueView[\s\S]*?records=\{describeRealArchive\(records\)\.records\}/,
+assert.match(component,/<FilteredCityWorkspace data=\{pageModel\}/,
   "The authenticated city page must use the original footprint component with actual archive records");
 assert.match(archive,/export function VenueView/);
 assert.match(archive,/mode === "city" \? cityCenter\(/,

@@ -1101,7 +1101,7 @@ export function V3RealWorkspace() {
     navigation={navButtons}
     mobileNavigation={navButtons}
     navigationLayout="top"
-    archivePage={page==="档案"}
+    archivePage
     appearance="liquid"
     demoStatus={false}
     showStatusCenter={false}
