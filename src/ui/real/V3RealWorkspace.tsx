@@ -1111,10 +1111,10 @@ export function V3RealWorkspace() {
         }}>
           <summary aria-label="更多工具">更多</summary>
           <div className="v3-real-more-menu">
-            {page!=="数据"&&<div className="v3-narrow-archive-actions">
+            <div className="v3-narrow-archive-actions">
               <button type="button" disabled={!shareCandidates.length} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setShareRecord(null);setShareGroup(null);setSharing(true);}}><Share2 size={15} aria-hidden="true"/> 制作分享图</button>
               {page==="档案"&&canEdit&&<button type="button" disabled={snapshot.busy||syncBusy||restoreBusy} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setImportOpen(true);}}><Upload size={15} aria-hidden="true"/> 批量导入</button>}
-            </div>}
+            </div>
             <button type="button" onClick={event=>{
               event.currentTarget.closest("details")?.removeAttribute("open");
               setPage("数据");
