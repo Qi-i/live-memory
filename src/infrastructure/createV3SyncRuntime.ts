@@ -332,6 +332,8 @@ export class V3SyncRuntime {
     v2AutoSyncDisabled: true;
     /** Explicit opt-in only for first-time one-sided records. */
     initialTransferApproved?: boolean;
+    /** First-run recovery only: never publish or replace an existing device row. */
+    restoreMissingOnly?: true;
     /** The signed-in account has enabled automatic synchronization. */
     ongoingAutoSync?: true;
     onPhase?: (phase: SyncPhase) => void;
@@ -359,7 +361,8 @@ export class V3SyncRuntime {
     return synchronizeWithLedger(this.local, this.remote, this.ledger, {
       onPhase:options.onPhase,
       webClock:Date.now(),
-      newRecordPolicy: options.initialTransferApproved || automatic ? "both" : "none",
+      restoreMissingOnly: options.restoreMissingOnly,
+      newRecordPolicy: options.restoreMissingOnly ? "pull-only" : options.initialTransferApproved || automatic ? "both" : "none",
     });
   }
 }

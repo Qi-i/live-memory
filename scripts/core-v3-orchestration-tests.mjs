@@ -103,6 +103,37 @@ assert.deepEqual(append.uploadedIds,[]);
 assert.ok(append.deferredIds.includes("new-local"));
 assert.equal(appendCloud.byId.has("new-local"),false);
 
+// First sign-in on an empty browser. A second tab then creates one draft,
+// edits a based row and creates a colliding row while original media are read.
+const restoring=new MemoryRepo([]);
+const original={...first,id:"existing"};
+const collision={...first,id:"collision"};
+const missing={...first,id:"to-recover"};
+const backupCloud=new MemoryCloud([original,collision,missing]);
+const restoreBase=new MemoryBaselines();
+assert.deepEqual(await restoring.list(),[]); // visibility at preflight
+await restoring.upsert({...first,id:"unsent"});
+await restoring.upsert(edit(original,"New edit after preflight"));
+restoreBase.data.set(original.id,await revisions.recordRevision(original));
+let uploadCalls=0;
+backupCloud.onCompareAndSwap=()=>{uploadCalls++;};
+backupCloud.prepareIncoming=async row=>{
+  if(row.id===collision.id)await restoring.upsert(edit(collision,"Created in second tab"));
+  return row;
+};
+const recovery=await sync.synchronizeRecords(restoring,backupCloud,restoreBase,
+  {restoreMissingOnly:true,newRecordPolicy:"pull-only"});
+assert.equal(uploadCalls,0);assert.deepEqual(recovery.uploadedIds,[]);
+assert.deepEqual(recovery.downloadedIds,[missing.id]);
+assert.ok(recovery.deferredIds.includes(collision.id));
+assert.equal((await restoring.list()).find(row=>row.id===collision.id).title,"Created in second tab");
+assert.equal(backupCloud.byId.get(original.id).record.title,original.title);
+assert.equal(backupCloud.byId.has("unsent"),false);
+assert.equal(restoreBase.read(collision.id),undefined);
+const shell=await readFile(new URL("../src/ui/real/V3RealWorkspace.tsx",import.meta.url),"utf8");
+assert.match(shell,/if\(local\.length===0\)\{[\s\S]*?runtime\.synchronize\(\{\s*v2AutoSyncDisabled:true,restoreMissingOnly:true/);
+console.log("Empty-browser sign-in restores only missing records: zero uploads of new or edited rows; concurrent local creation preserved.");
+
 // A NORMAL edit: upload once and never create an artificial conflict.
 await local.upsert(edit(first, "本机刚修改的标题"));
 result = await sync.synchronizeRecords(local, cloud, bases);

@@ -530,13 +530,15 @@ export function V3RealWorkspace() {
               if(!review.requiresMigrationReview &&
                  review.actions["push-new"]===0 &&
                  review.actions["pull-new"]>0){
-                await runtime.synchronize({
-                  v2AutoSyncDisabled:true,initialTransferApproved:true,
+                const recovered=await runtime.synchronize({
+                  v2AutoSyncDisabled:true,restoreMissingOnly:true,
                 });
                 if(alive&&currentStorageScope()===scope){
-                  needsReload=true;
-                  setReload(n=>n+1);
-                  setNotice("已从账号云端恢复档案与原图引用。");
+                  if(recovered.downloadedIds.length){
+                    needsReload=true;
+                    setReload(n=>n+1);
+                    setNotice(`已从账号云端恢复 ${recovered.downloadedIds.length} 条档案与原图引用。`);
+                  }
                 }
               }
             }else{

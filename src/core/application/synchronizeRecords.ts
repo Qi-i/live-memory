@@ -14,7 +14,7 @@ export interface SyncReviewItem {
 }
 
 export type SyncPhase = "account" | "ledger-read" | "read" | "compare" | "upload" | "download" | "ledger-write";
-export type SyncOptions = { newRecordPolicy?: "none" | "pull-only" | "both"; onPhase?: (phase: SyncPhase) => void; webClock?:number };
+export type SyncOptions = { newRecordPolicy?: "none" | "pull-only" | "both"; restoreMissingOnly?: true; onPhase?: (phase: SyncPhase) => void; webClock?:number };
 
 export interface SyncRunResult {
   downloadedIds: string[];
@@ -85,6 +85,9 @@ export async function synchronizeRecords(
   options.onPhase?.("compare");
   for (const id of allIds) {
     const onDevice = localById.get(id);
+    // Empty-browser recovery imports absent rows only. The browser may cease
+    // to be empty between preflight and this snapshot, e.g. in another tab.
+    if (options.restoreMissingOnly && onDevice) continue;
     const envelope = remoteById.get(id);
     const inCloud = envelope?.record;
     const decision = decideRecordSync({
