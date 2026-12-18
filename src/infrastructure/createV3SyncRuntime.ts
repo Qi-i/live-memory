@@ -13,7 +13,7 @@ import { IndexedDbRecordRepository } from "./indexedDb/recordRepository";
 import { IndexedDbRevisionLedger } from "./indexedDb/revisionLedger";
 import { SupabaseV3RecordAdapter, type V3RpcClient } from "./supabase/V3CloudRecordAdapter";
 import { auditSyncReadOnly, type ReadOnlySyncAudit } from "../core/application/auditSyncReadOnly";
-import { reviewMigrationReadOnly, type MigrationReview } from "../core/application/reviewMigrationReadOnly";
+import { reviewMigrationReadOnly, type MigrationReview, type MigrationReviewItem } from "../core/application/reviewMigrationReadOnly";
 import { synchronizeWithLedger } from "../core/application/synchronizeWithLedger";
 import { bootstrapEquivalentBaselines, type BaselineBootstrapReport } from "../core/application/bootstrapEquivalentBaselines";
 import type { SyncPhase, SyncRunResult } from "../core/application/synchronizeRecords";
@@ -72,8 +72,21 @@ export class V3SyncRuntime {
       ()=>{if(currentStorageScope()!==scope)throw Error("V3_ACCOUNT_SESSION_CHANGED");});
   }
 
+  async acceptRecordCloudVersion(item:MigrationReviewItem){
+    const {id,localRevision,remoteRevision}=item;
+    if(!localRevision||!remoteRevision)throw Error("V3_RECORD_REVIEW_STALE");
+    if(item.action==="unbased-divergence"){
+      const result=await this.recoverCloudHistory([{id,localRevision,remoteRevision}]);
+      if(!result.updated)return "pending" as const;
+      return result.pending ? "updated-pending" as const : "backed-up" as const;
+    }
+    const backup=item.action==="push"||item.action==="conflict";
+    await this.resolveRecordConflict(id,"cloud",localRevision,remoteRevision,backup);
+    return backup ? "backed-up" as const : "updated" as const;
+  }
+
   /** A deliberate per-record choice, fenced by the exact content the user saw. */
-  async resolveRecordConflict(id:string,choice:"local"|"cloud",expectedLocal:string,expectedCloud:string):Promise<void>{
+  async resolveRecordConflict(id:string,choice:"local"|"cloud",expectedLocal:string,expectedCloud:string,backupLocal=false):Promise<void>{
     if(this.remote.provider!=="secure-account"||await this.remote.writerMode()!=="v3"||currentStorageScope()!==this.local.scope)throw Error("当前账号无法修改云端档案");
     const baseline=await this.ledger.snapshot();
     const snapshot=await this.local.list();
@@ -88,6 +101,10 @@ export class V3SyncRuntime {
       accepted=await this.remote.compareAndSwap(here,there.serverRevision);
     }else{
       await this.remote.prepareIncoming(there.record);
+      if(backupLocal){
+        const {saveHistoryRecoveryBackup}=await import("./indexedDb/historyRecoveryBackup");
+        await saveHistoryRecoveryBackup(this.local.scope,[here]);
+      }
       const current=(await this.remote.listForSync()).find(row=>row.record.id===id);
       if(!current||current.serverRevision!==there.serverRevision)throw Error("云端档案已变化，请重新读取");
     }

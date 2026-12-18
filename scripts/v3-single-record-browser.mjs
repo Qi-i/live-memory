@@ -3,28 +3,64 @@ import {chromium} from "playwright";
 const browser=await chromium.launch({headless:true,executablePath:process.env.V3_BROWSER_EXECUTABLE||undefined});
 try {
 const page=await browser.newPage({viewport:{width:390,height:844}});
+const origin="http://127.0.0.1:5173";
+await page.route("**/*",route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
 await page.route("**/live-memory/test-single-sync.html",r=>r.fulfill({contentType:"text/html; charset=utf-8",body:`<div id="app"></div><script type="module">
 import React from "/live-memory/node_modules/.vite/deps/react.js";
 import ReactDOM from "/live-memory/node_modules/.vite/deps/react-dom_client.js";
-import {RecordSyncCheck} from "/live-memory/src/ui/real/RecordSyncCheck.tsx";
-window.writes=0;
-const item={id:"single-test",localRevision:"l",remoteRevision:"r",differences:[{field:"title",local:"旧版网页",cloud:"新版 App"}]};
-ReactDOM.createRoot(document.getElementById("app")).render(React.createElement(RecordSyncCheck,{
-inspect:async()=>item,
-accept:async x=>{if(x!==item)throw Error("bad snapshot");window.writes++;}
-}));</script>`}));
+import {CardCloudReviewAction,RecordSyncCheck} from "/live-memory/src/ui/real/RecordSyncCheck.tsx";
+import {V3ArchiveCollections} from "/live-memory/src/ui/real/V3ArchiveCollections.tsx";
+import {IndexedDbRecordRepository} from "/live-memory/src/infrastructure/indexedDb/recordRepository.ts";
+import {IndexedDbRevisionLedger} from "/live-memory/src/infrastructure/indexedDb/revisionLedger.ts";
+import {latestHistoryRecoveryBackup} from "/live-memory/src/infrastructure/indexedDb/historyRecoveryBackup.ts";
+import {V3SyncRuntime} from "/live-memory/src/infrastructure/createV3SyncRuntime.ts";
+import {setStorageScope} from "/live-memory/src/storage.ts";
+import {blankRecord} from "/live-memory/src/seeds.ts";
+const scope="single-fixture",identity="synthetic-cloud",id="concert-fixture";
+setStorageScope(scope);
+const local=new IndexedDbRecordRepository(scope);
+const ledger=await IndexedDbRevisionLedger.create(scope,"secure-account",identity);
+const old={...blankRecord(),id,title:"旧版网页",date:"2026-09-27",seat:"网页座位"};
+const other={...old,id:"other-fixture",title:"无关演出"};
+const current={...old,title:"新版 App",seat:"云端座位"};
+await local.insertMissingAtomic((await local.list()).length?[]:[old,other]);
+let checks=0,writes=0;
+const cloud={provider:"secure-account",accountScope:scope,identity,includeMedia:true,writerMode:async()=>"v3",
+listForSync:async()=>{checks++;return [current,other].map(record=>({record:structuredClone(record),serverRevision:"4"}))},
+prepareIncoming:async row=>row,compareAndSwap:async()=>{writes++;throw Error("cloud write blocked")}};
+const runtime=new V3SyncRuntime(local,cloud,ledger);
+window.proof=async()=>({checks,writes,cloud:current.title,title:(await local.list()).find(row=>row.id===id).title,backup:(await latestHistoryRecoveryBackup(scope))?.records.map(row=>row.title)});
+function App(){
+ const [menu,setMenu]=React.useState(null);
+ const [card,setCard]=React.useState(null);
+ const [rows,setRows]=React.useState(window.initialRows);
+ const h=React.createElement;
+ return h(React.Fragment,null,
+  h(V3ArchiveCollections,{mode:"票夹",records:rows,onOpen:row=>setCard({id:row,preview:false}),onOpenMenu:row=>setMenu(row)}),
+  menu&&h(CardCloudReviewAction,{onOpen:()=>{setCard({id:menu.id,preview:true});setMenu(null)}}),
+  card&&h(RecordSyncCheck,{inspectOnOpen:card.preview,inspect:async()=>(await runtime.review(card.id)).items[0]??null,
+  accept:async item=>{const outcome=await runtime.acceptRecordCloudVersion(item);setRows(await local.list());return outcome}}));}
+window.initialRows=await local.list();
+ReactDOM.createRoot(document.getElementById("app")).render(React.createElement(App));</script>`}));
 await page.goto(process.env.V3_SINGLE_RECORD_TEST_URL||"http://127.0.0.1:5173/live-memory/test-single-sync.html");
-await page.getByRole("button",{name:"核对云端版本"}).click({timeout:12000});
-await page.getByText("旧版网页").waitFor();
-await page.getByText("新版 App").waitFor();
-assert.equal(await page.evaluate(()=>window.writes),0);
+const card=page.locator(".v3-collection-wallet[data-v3-record-id=concert-fixture]");
+await card.getByRole("heading",{name:"旧版网页"}).waitFor({timeout:12000});
+assert.equal(await page.evaluate(async()=> (await window.proof()).checks),0);
+await card.getByRole("button",{name:"更多操作 旧版网页"}).click();
+await page.getByRole("menuitem",{name:"核对云端版本"}).click();
+await page.locator(".v3-sync-field-comparison").getByText("旧版网页").waitFor();
+await page.locator(".v3-sync-field-comparison").getByText("新版 App").waitFor();
+assert.deepEqual(await page.evaluate(async()=>window.proof()),{checks:1,writes:0,cloud:"新版 App",title:"旧版网页",backup:undefined});
 await page.getByRole("button",{name:"关闭对照"}).click();
-assert.equal(await page.evaluate(()=>window.writes),0);
 await page.getByRole("button",{name:"核对云端版本"}).click();
 await page.getByRole("button",{name:"确认用云端更新本条"}).click();
-await page.getByText("已用云端内容更新这条网页档案。").waitFor();
-assert.equal(await page.evaluate(()=>window.writes),1);
-console.log("Edge single-record review: both versions visible, cancel leaves data unchanged, confirmation applies only one record");
+await page.getByText("已用云端内容更新这条网页档案，原版已保存在本浏览器。").waitFor();
+await card.getByRole("heading",{name:"新版 App"}).waitFor();
+await page.reload();
+await card.getByRole("heading",{name:"新版 App"}).waitFor();
+await page.getByRole("heading",{name:"无关演出"}).waitFor();
+assert.deepEqual(await page.evaluate(async()=>window.proof()),{checks:0,writes:0,cloud:"新版 App",title:"新版 App",backup:["旧版网页"]});
+console.log("Edge wallet card review: explicit preview reads once; one record adopted in real IndexedDB, original backed up, cloud untouched.");
 await page.route("**/live-memory/test-batch-sync.html",r=>r.fulfill({contentType:"text/html; charset=utf-8",body:`<div id="app"></div><script type="module">
 import React from "/live-memory/node_modules/.vite/deps/react.js";
 import ReactDOM from "/live-memory/node_modules/.vite/deps/react-dom_client.js";

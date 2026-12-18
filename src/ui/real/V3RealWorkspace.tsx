@@ -1,4 +1,4 @@
-import { RecordSyncCheck } from "./RecordSyncCheck";
+import { CardCloudReviewAction, RecordSyncCheck, type RecordSyncAcceptance } from "./RecordSyncCheck";
 import type { MigrationReviewItem } from "../../core/application/reviewMigrationReadOnly";
 import type { SyncPhase } from "../../core/application/synchronizeRecords";
 import { archiveFieldLabels, normalizeArchiveFields, concertCountdown, type ArchiveFields, type ArchiveField, type ArchiveCardFields, type ArchiveCardMode } from "./archiveCardFields";
@@ -151,7 +151,7 @@ function RecordDetail({record,onClose,onEdit,onDuplicate,onTrash,onShare,onZoom,
   onDuplicate?:(record:EventRecord)=>void;onTrash?:(record:EventRecord)=>void;
   onShare:(record:EventRecord)=>void;
   onZoom:(media:MediaAsset)=>void;
-  recordSync?:{inspect:()=>Promise<MigrationReviewItem|null>;accept:(item:MigrationReviewItem)=>Promise<void>};
+  recordSync?:{inspect:()=>Promise<MigrationReviewItem|null>;accept:(item:MigrationReviewItem)=>Promise<RecordSyncAcceptance>;inspectOnOpen?:boolean};
 }){
   const src=useCachedMediaSrc(primaryMedia(record));
   const detailRef=useDialogBehavior<HTMLElement>({
@@ -326,7 +326,8 @@ export function V3RealWorkspace() {
   const [reload,setReload]=useState(0);
   const [connectionReload,setConnectionReload]=useState(0);
   const [localMutation,setLocalMutation]=useState(0);
-  const [selectedId,setSelectedId]=useState<string|null>(null);
+  const [{id:selectedId,cloudPreview},setSelection]=useState<{id:string|null;cloudPreview:boolean}>({id:null,cloudPreview:false});
+  const setSelectedId=(id:string|null)=>setSelection({id,cloudPreview:false});
   const [cardMenu,setCardMenu]=useState<{record:EventRecord;x:number;y:number}|null>(null);
   const [sharing,setSharing]=useState(false);
   const [shareRecord,setShareRecord]=useState<EventRecord|null>(null);
@@ -1190,6 +1191,7 @@ export function V3RealWorkspace() {
             onShare={record=>{setShareGroup(null);setShareRecord(record);setSelectedId(null);setSharing(true);}}
             onZoom={setZoomMedia}
             recordSync={canEditAccount ? {
+              inspectOnOpen:cloudPreview,
               inspect: async()=>{
                 const scoped=accountRuntime.current;
                 if(!scoped||scoped.scope!==currentStorageScope())throw Error("V3_ACCOUNT_SESSION_CHANGED");
@@ -1203,12 +1205,13 @@ export function V3RealWorkspace() {
                   item.id!==selected.id||!item.localRevision||!item.remoteRevision)throw Error("V3_RECORD_REVIEW_STALE");
                 syncInFlight.current=true;
                 try {
-                  await scoped.runtime.resolveRecordConflict(item.id,"cloud",item.localRevision,item.remoteRevision);
+                  const outcome=await scoped.runtime.acceptRecordCloudVersion(item);
                   if(scoped!==accountRuntime.current||scoped.scope!==currentStorageScope())throw Error("V3_ACCOUNT_SESSION_CHANGED");
                   setReload(n=>n+1);
                   void scoped.runtime.audit().then(audit=>{
                     if(accountRuntime.current===scoped&&currentStorageScope()===scoped.scope)setSyncIssue(describeSyncAudit(audit));
                   }).catch(()=>{});
+                  return outcome;
                 }finally{syncInFlight.current=false;}
               },
             } : undefined}/>
@@ -1484,6 +1487,7 @@ export function V3RealWorkspace() {
           <button role="menuitem" type="button" onClick={() => { const r = cardMenu.record; setCardMenu(null); setSelectedId(r.id); }}>
             <Eye size={16} aria-hidden="true" /> 查看详情
           </button>
+          {canEditAccount&&<CardCloudReviewAction onOpen={()=>{setSelection({id:cardMenu.record.id,cloudPreview:true});setCardMenu(null);}}/>}
           {canEdit && (
             <button role="menuitem" type="button" onClick={() => { const r = cardMenu.record; setCardMenu(null); startEdit(r); }}>
               <Pencil size={16} aria-hidden="true" /> 编辑档案
