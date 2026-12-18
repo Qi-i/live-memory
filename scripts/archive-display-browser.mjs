@@ -83,6 +83,17 @@ try{
       const panel=controls.getByRole('region',{name:'档案筛选和排序'});
       const panelBox=await panel.boundingBox();
       assert.ok(panelBox.x>=0&&panelBox.x+panelBox.width<=width+1,JSON.stringify({width,panelBox}));
+      assert.ok(panelBox.width<=860&&panelBox.height<=(width===390?300:175),JSON.stringify({width,panelBox}));
+      assert.equal(await panel.getByLabel('按年份筛选').isVisible(),false);
+      if(process.env.V3_TOOLBAR_PROOF_DIR)await page.screenshot({path:resolve(process.env.V3_TOOLBAR_PROOF_DIR,'filter-open-'+width+'.png')});
+      const more=panel.locator('.v3-archive-extra-filters summary');
+      await more.press('Enter');
+      await panel.getByLabel('按年份筛选').selectOption('2026');
+      assert.equal(await more.innerText(),'更多条件 · 1');
+      await more.press('Enter');
+      assert.equal(await panel.getByLabel('按年份筛选').isVisible(),false);
+      assert.ok(await controls.getByRole('button',{name:'清除 2026年',exact:true}).isVisible());
+      await controls.getByRole('button',{name:'清除 2026年',exact:true}).click();
       await panel.getByLabel('排序方向').selectOption('asc');
       assert.deepEqual((await order()).slice(0,2),['display-2','display-0']);
       assert.equal((await order()).at(-1),'display-3','Undated records remain last in ascending sort');

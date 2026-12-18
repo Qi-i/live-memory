@@ -642,6 +642,7 @@ export function V3RealWorkspace() {
   ).sort((a,b)=>compareArchiveRecords(a,b,sortMode,sortDirection)),
   [model.records,filterStatus,filterCity,filterYear,filterFrom,filterTo,filterCategory,filterArtist,filterTag,favoritesOnly,sortMode,sortDirection]);
   const filterCount=[filterStatus!=="all",filterCity,filterYear,filterFrom||filterTo,filterCategory,filterArtist,filterTag,favoritesOnly].filter(Boolean).length;
+  const extraFilterCount=[filterYear,filterFrom||filterTo,filterTag,favoritesOnly].filter(Boolean).length;
   const filterApplied=filterCount>0||Boolean(search.trim());
   const clearArchiveFilters=()=>{
     setSearch("");setFilterStatus("all");setFilterCity("");setFilterYear("");
@@ -1278,31 +1279,38 @@ export function V3RealWorkspace() {
           <label>顺序<select aria-label="排序方向" value={sortDirection} onChange={e=>setSortDirection(e.target.value as ArchiveSortDirection)}>
             <option value="asc">升序</option><option value="desc">降序</option>
           </select></label>
+          <label>城市<select aria-label="按城市筛选" value={filterCity}
+            onChange={e=>setFilterCity(e.target.value)}>
+            <option value="">全部城市</option>
+            {facets.cities.map(city=><option key={city} value={city}>{city}</option>)}
+          </select></label>
+          <label>艺人<select aria-label="按艺人筛选" value={filterArtist} onChange={e=>setFilterArtist(e.target.value)}><option value="">全部艺人</option>{facets.artists.map(artist=><option key={artist.key} value={artist.key}>{artist.name}</option>)}</select></label>
+          <label>类型<select aria-label="按类别筛选" value={filterCategory} onChange={e=>setFilterCategory(e.target.value)}><option value="">全部类型</option>{facets.categories.map(value=><option key={value} value={value}>{categoryLabels[value]}</option>)}</select></label>
           <label>状态<select aria-label="按观演状态筛选" value={filterStatus}
             onChange={e=>setFilterStatus(e.target.value as typeof filterStatus)}>
             <option value="all">全部状态</option><option value="watched">已看</option>
             <option value="planned">待看</option><option value="wish">想看</option>
           </select></label>
+          <details className="v3-archive-extra-filters">
+            <summary>更多条件{extraFilterCount?` · ${extraFilterCount}`:""}</summary>
+            <div className="v3-archive-extra-grid">
           <label>年份<select aria-label="按年份筛选" value={filterYear}
             onChange={e=>setFilterYear(e.target.value)}>
             <option value="">全部年份</option>
             {facets.years.map(year=><option key={year} value={year}>{year}</option>)}
-          </select></label>
-          <label>城市<select aria-label="按城市筛选" value={filterCity}
-            onChange={e=>setFilterCity(e.target.value)}>
-            <option value="">全部城市</option>
-            {facets.cities.map(city=><option key={city} value={city}>{city}</option>)}
           </select></label>
           <label>起始日期<input type="date" aria-label="起始日期" value={filterFrom} max={filterTo||undefined} onChange={e=>{setFilterFrom(e.target.value);if(filterTo&&e.target.value>filterTo)setFilterTo(e.target.value);}}/></label>
           <label>结束日期<input type="date" aria-label="结束日期" value={filterTo} min={filterFrom||undefined} onChange={e=>{setFilterTo(e.target.value);if(filterFrom&&e.target.value&&e.target.value<filterFrom)setFilterFrom(e.target.value);}}/></label>
           <button type="button" className={favoritesOnly?"is-active":""}
             aria-pressed={favoritesOnly} onClick={()=>setFavoritesOnly(v=>!v)}>
             {favoritesOnly?"♥ 已收藏":"♡ 仅收藏"}</button>
-          <label>类别<select aria-label="按类别筛选" value={filterCategory} onChange={e=>setFilterCategory(e.target.value)}><option value="">全部类别</option>{facets.categories.map(value=><option key={value} value={value}>{categoryLabels[value]}</option>)}</select></label>
-          <label>艺人<select aria-label="按艺人筛选" value={filterArtist} onChange={e=>setFilterArtist(e.target.value)}><option value="">全部艺人</option>{facets.artists.map(artist=><option key={artist.key} value={artist.key}>{artist.name}</option>)}</select></label>
           <label>标签<select aria-label="按标签筛选" value={filterTag} onChange={e=>setFilterTag(e.target.value)}><option value="">全部标签</option>{facets.tags.map(value=><option key={value}>{value}</option>)}</select></label>
-          <button type="button" onClick={clearArchiveFilters}>重置</button>
-          <button type="button" onClick={closeArchiveFilters}>完成</button>
+            </div>
+          </details>
+          <div className="v3-archive-filter-actions">
+            <button type="button" onClick={clearArchiveFilters}>重置</button>
+            <button type="button" data-primary onClick={closeArchiveFilters}>完成</button>
+          </div>
         </div>}
         {activeArchiveTags.some(Boolean)&&<div className="v3-active-archive-filters" role="group" aria-label="已选筛选与排序">
           {activeArchiveTags.map(tag=>tag&&<button key={tag.key} type="button" aria-label={"清除 "+tag.label} onClick={tag.clear}>{tag.label}<span aria-hidden="true">×</span></button>)}

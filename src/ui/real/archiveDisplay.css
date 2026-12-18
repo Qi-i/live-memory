@@ -1,11 +1,22 @@
 .v3-workspace-shell[data-ui-system="v3"] #v3-archive-filters.v3-filter-panel {
-  grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px;
+  grid-column:1/-1;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;
+  width:min(100%,860px);justify-self:end;margin:0;box-sizing:border-box;
   padding:10px;border:1px solid var(--v3-card-border);border-radius:12px;background:var(--v3-card-bg)
 }
 .v3-workspace-shell[data-ui-system="v3"] #v3-archive-filters label {display:flex;flex-direction:column;align-items:stretch;gap:4px;min-width:0}
-.v3-workspace-shell[data-ui-system="v3"] #v3-archive-filters :is(select,input,button) {width:100%;min-width:0;min-height:40px;box-sizing:border-box}
+.v3-workspace-shell[data-ui-system="v3"] #v3-archive-filters :is(select,input,button) {width:100%;min-width:0;min-height:34px;box-sizing:border-box}
 .v3-workspace-shell[data-ui-system="v3"] #v3-archive-filters input {background:var(--v3-control-bg);color:var(--v3-ink);border:1px solid var(--v3-card-border);border-radius:8px;padding:6px 8px;font:inherit}
 .v3-filter-trigger[aria-expanded="true"] {color:var(--v3-accent)!important;background:var(--v3-accent-tint)!important}
+.v3-archive-extra-filters{grid-column:1/-1;border-top:1px solid var(--v3-card-border);min-width:0}
+.v3-archive-extra-filters summary{padding:7px 2px;cursor:pointer;font-size:12px}
+.v3-archive-extra-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;padding-block:2px 7px;align-items:end}
+.v3-archive-filter-actions{grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px}
+.v3-workspace-shell[data-ui-system="v3"] #v3-archive-filters .v3-archive-filter-actions button{
+  width:auto;min-width:60px;padding:4px 12px
+}
+.v3-workspace-shell[data-ui-system="v3"] #v3-archive-filters .v3-archive-filter-actions button[data-primary]{
+  background:var(--v3-accent-tint);color:var(--v3-accent);border-color:currentColor
+}
 .v3-active-archive-filters{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:5px;min-width:0}
 .v3-active-archive-filters button{
   display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:30px;
@@ -13,6 +24,10 @@
   background:var(--v3-control-bg);color:inherit;font:inherit;font-size:12px;cursor:pointer
 }
 .v3-active-archive-filters button:hover,.v3-active-archive-filters button:focus-visible{color:var(--v3-accent);border-color:currentColor}
+@media(max-width:930px){
+  .v3-workspace-shell[data-ui-system="v3"] #v3-archive-filters.v3-filter-panel{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .v3-archive-extra-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
 @media(max-width:680px){
   #v3-real-archive-controls{position:relative}
   .v3-workspace-shell[data-ui-system="v3"] #v3-archive-filters.v3-filter-panel{
@@ -20,6 +35,7 @@
     grid-template-columns:repeat(2,minmax(0,1fr));max-height:min(62vh,480px);overflow:auto;
     box-shadow:0 14px 32px #17233428
   }
+  .v3-archive-extra-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 /* Display choices are device-local. Original ticket stubs retain their own design. */
 .v3-workspace-shell[data-ui-system="v3"] .v3-display-options{position:relative;flex:0 0 auto;font-size:12px}
