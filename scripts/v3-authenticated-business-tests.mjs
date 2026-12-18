@@ -81,7 +81,7 @@ const archive=await readFile(new URL("../src/archive.tsx",import.meta.url),"utf8
 assert.match(component,/<VenueView[\s\S]*?records=\{describeRealArchive\(records\)\.records\}/,
   "The authenticated city page must use the original footprint component with actual archive records");
 assert.match(archive,/export function VenueView/);
-assert.match(archive,/mode === "city" \? cityCoordinateFallbacks/,
+assert.match(archive,/mode === "city" \? cityCenter\(/,
   "Only city-level markers may use the existing approximate city-center fallback");
 assert.match(archive,/className="venue-selected-records"/);
 assert.match(component,/<V3FeaturedHero posters=\{posters\}/);
