@@ -10,7 +10,7 @@ const root=resolve('dist');
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2'};
 const browser=await chromium.launch({headless:true,...(process.env.V3_BROWSER_EXECUTABLE?{executablePath:process.env.V3_BROWSER_EXECUTABLE}:{})});
 try{
-  for(const width of [360,390,768,1280,1440,1920]){
+  for(const width of [360,390,768,1280,1440,1920,2048]){
     const context=await browser.newContext({viewport:{width,height:900},serviceWorkers:'block'});
     await context.route('**/*',async route=>{
       const url=new URL(route.request().url());
@@ -46,6 +46,18 @@ try{
       const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('echo-archive-v2:device-local',1);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});
       await new Promise((resolve,reject)=>{const tx=db.transaction('records','readwrite');for(let i=0;i<6;i++){const id=`display-${i}`;tx.objectStore('records').put({schemaVersion:2,id,title:i===0?'一个相对较长的演唱会测试标题':'演出 '+i,city:'北京',venue:'测试场馆',date:'2026-09-27',time:'19:30',status:'watched',recordState:'normal',category:'concert',artists:['测试艺人'],lineup:[],companions:[],tags:[],setlist:[],seat:'A区',price:380,media:[{id:'poster-'+i,recordId:id,kind:'poster',src:i===0?legacy:i===1?'':src,...(i===1?{storagePath:cachedPath}:{}),width:240,height:360,source:i===0?'damai':i===1?'supabase':'local',createdAt:date,updatedAt:date}],sourceChannel:'',favorite:false,colors:['#6554AE','#94A3B8'],createdAt:date,updatedAt:date});}tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});db.close();
     });
+    if(width===390||width===2048)await page.evaluate(async()=>{
+      const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('echo-archive-v2:device-local',1);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});
+      await new Promise((resolve,reject)=>{
+        const tx=db.transaction('records','readwrite'),store=tx.objectStore('records');
+        const tweaks=[{date:'2026-09-20',city:' 上海 ',artists:['Alpha','Zeta'],category:'festival'},
+          {date:'2026-09-25',city:'北京',artists:['ＢＥＴＡ'],category:'concert'},
+          {date:'2026-09-17',city:'广州',artists:['测试艺人'],lineup:[{name:' beta ',role:'artist'}]},
+          {date:'2026-02-30',city:'成都',artists:[]}, {date:'2026-09-21'}, {date:'2026-09-27'}];
+        tweaks.forEach((patch,i)=>{const req=store.get('display-'+i);req.onsuccess=()=>store.put({...req.result,...patch})});
+        tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
+      });db.close();
+    });
     await page.reload();await page.locator('.v3-real-poster-card').first().waitFor();
     assert.equal(await page.evaluate(()=>localStorage.getItem('live-memory-v3-archive-view')),'海报');
     assert.equal(await page.locator('.v3-view-library button, select option').filter({hasText:/^回忆$/}).count(),0);
@@ -64,6 +76,47 @@ try{
       console.log(width+'px: cached complete external and private posters open and download without network.');
     }
     const controls=page.locator("#v3-real-archive-controls");
+    if(width===390||width===2048){
+      const filter=controls.getByRole('button',{name:'筛选演出'});
+      const order=()=>page.locator('.v3-real-poster-card[data-record-id]').evaluateAll(cards=>cards.map(card=>card.dataset.recordId));
+      await filter.click();
+      const panel=controls.getByRole('region',{name:'档案筛选和排序'});
+      const panelBox=await panel.boundingBox();
+      assert.ok(panelBox.x>=0&&panelBox.x+panelBox.width<=width+1,JSON.stringify({width,panelBox}));
+      await panel.getByLabel('排序方向').selectOption('asc');
+      assert.deepEqual((await order()).slice(0,2),['display-2','display-0']);
+      assert.equal((await order()).at(-1),'display-3','Undated records remain last in ascending sort');
+      await panel.getByLabel('排序方向').selectOption('desc');
+      assert.equal((await order())[0],'display-5');
+      assert.equal((await order()).at(-1),'display-3','Undated records remain last in descending sort');
+      await panel.getByLabel('档案排序').selectOption('city');
+      const cityOrder=await order();
+      await panel.getByLabel('排序方向').selectOption('desc');
+      assert.notDeepEqual(await order(),cityOrder);
+      await panel.getByLabel('档案排序').selectOption('artist');
+      const artistOrder=await order();
+      assert.ok(artistOrder.indexOf('display-0')<artistOrder.indexOf('display-1'),'Multi-artist cards use the first normalized alphabetical credit');
+      assert.equal(artistOrder.at(-1),'display-3','Missing artist sorts after known credits');
+      await panel.getByLabel('档案排序').selectOption('category');
+      const categoryOrder=await order();
+      await panel.getByLabel('排序方向').selectOption('desc');
+      assert.notDeepEqual(await order(),categoryOrder);
+      const artist=panel.getByLabel('按艺人筛选');
+      assert.equal(await artist.locator('option[value=beta]').count(),1);
+      await artist.selectOption('beta');
+      assert.deepEqual(new Set(await order()),new Set(['display-1','display-2']));
+      await panel.getByLabel('按城市筛选').selectOption('北京');
+      assert.deepEqual(await order(),['display-1']);
+      await panel.getByLabel('按城市筛选').press('Escape');
+      assert.equal(await panel.count(),0);
+      assert.ok(await filter.evaluate(el=>document.activeElement===el));
+      await controls.getByRole('button',{name:'清除 北京',exact:true}).click();
+      await filter.click();
+      await panel.getByRole('button',{name:'重置'}).click();
+      await panel.getByRole('button',{name:'完成'}).click();
+      assert.equal((await order()).length,6);
+      console.log(width+'px: shared city/artist/type/date order, two-person aliases, undated fallback, active chips and keyboard close verified.');
+    }
     const searchEntry=controls.getByRole("button",{name:"搜索演出",exact:true});
     const count=controls.locator(".v3-real-results");
     assert.equal(await count.innerText(),"全部演出 6 场");

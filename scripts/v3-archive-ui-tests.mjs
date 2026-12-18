@@ -132,7 +132,7 @@ assert.doesNotMatch(workspace,/<ArchivePage records=/);
 assert.match(workspace,/facets\.cities\.map/);
 assert.match(workspace,/facets\.years\.map/);
 assert.match(workspace,/favoritesOnly/);
-assert.match(workspace,/sortMode===\"edited\"/);
+assert.match(workspace,/compareArchiveRecords\(a,b,sortMode,sortDirection\)/);
 for(const label of ["画报","票夹","票根","日历","城市/场馆","票价","汇总"]){
   assert.ok(collections.includes('"' + label + '"'),"Missing native collection view: "+label);
 }

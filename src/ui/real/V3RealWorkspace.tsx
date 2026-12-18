@@ -2,6 +2,7 @@ import { CardCloudReviewAction, RecordSyncCheck, type RecordSyncAcceptance } fro
 import type { MigrationReviewItem } from "../../core/application/reviewMigrationReadOnly";
 import type { SyncPhase } from "../../core/application/synchronizeRecords";
 import { isHistoricalImportInstruction } from "../../core/application/importInstructionNote";
+import { archiveArtistOptions, compareArchiveRecords, hasArchiveArtist, type ArchiveSortDirection, type ArchiveSortField } from "../../core/application/archiveBrowse";
 import { archiveFieldLabels, normalizeArchiveFields, concertCountdown, type ArchiveFields, type ArchiveField, type ArchiveCardFields, type ArchiveCardMode } from "./archiveCardFields";
 import { groupConcertThemes } from "../../core/application/concertThemes";
 import { describeSyncAudit, describeSyncRun, type SyncStatusMessage } from "../../core/application/auditSyncReadOnly";
@@ -325,7 +326,10 @@ export function V3RealWorkspace() {
   const [filterTag,setFilterTag]=useState("");
   const [advancedFilters,setAdvancedFilters]=useState(false);
   const [favoritesOnly,setFavoritesOnly]=useState(false);
-  const [sortMode,setSortMode]=useState<"newest"|"oldest"|"edited"|"price">("newest");
+  const [sortMode,setSortMode]=useState<ArchiveSortField>("date");
+  const [sortDirection,setSortDirection]=useState<ArchiveSortDirection>("desc");
+  const filterTrigger=useRef<HTMLButtonElement>(null);
+  const closeArchiveFilters=()=>{setAdvancedFilters(false);filterTrigger.current?.focus();};
   const [snapshot,setSnapshot]=useState<{scope:string;records:EventRecord[];error:string;busy:boolean}>({
     scope:"",records:[],error:"",busy:true,
   });
@@ -620,34 +624,43 @@ export function V3RealWorkspace() {
       cities:[...new Set(all.map(row=>row.city.trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"zh")),
       years:[...new Set(all.map(row=>row.date.slice(0,4)).filter(y=>/^\d{4}$/.test(y)))].sort().reverse(),
       categories:[...new Set(all.map(row=>row.category))],
-      artists:[...new Set(all.flatMap(row=>row.artists).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"zh")),
+      artists:archiveArtistOptions(all),
       tags:[...new Set(all.flatMap(row=>row.tags).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"zh")),
     };
   },[records]);
   const active=useMemo(()=>model.records.filter(row=>
     (filterStatus==="all"||(filterStatus==="watched"
       ?isWatchedRealRecord(row):effectiveStatus(row)===filterStatus))&&
-    (!filterCity||row.city===filterCity)&&
+    (!filterCity||row.city.trim()===filterCity)&&
     (!filterYear||row.date.startsWith(filterYear))&&
     (!filterFrom||row.date>=filterFrom)&&
     (!filterTo||row.date<=filterTo)&&
     (!filterCategory||row.category===filterCategory)&&
-    (!filterArtist||row.artists.includes(filterArtist))&&
+    (!filterArtist||hasArchiveArtist(row,filterArtist))&&
     (!filterTag||row.tags.includes(filterTag))&&
     (!favoritesOnly||row.favorite)
-  ).sort((a,b)=>{
-    if(sortMode==="edited")return b.updatedAt.localeCompare(a.updatedAt)||b.date.localeCompare(a.date);
-    if(sortMode==="price")return (b.price??-1)-(a.price??-1)||b.date.localeCompare(a.date);
-    return sortMode==="newest"?b.date.localeCompare(a.date):a.date.localeCompare(b.date);
-  }),[model.records,filterStatus,filterCity,filterYear,filterFrom,filterTo,filterCategory,filterArtist,filterTag,favoritesOnly,sortMode]);
+  ).sort((a,b)=>compareArchiveRecords(a,b,sortMode,sortDirection)),
+  [model.records,filterStatus,filterCity,filterYear,filterFrom,filterTo,filterCategory,filterArtist,filterTag,favoritesOnly,sortMode,sortDirection]);
   const filterCount=[filterStatus!=="all",filterCity,filterYear,filterFrom||filterTo,filterCategory,filterArtist,filterTag,favoritesOnly].filter(Boolean).length;
   const filterApplied=filterCount>0||Boolean(search.trim());
   const clearArchiveFilters=()=>{
     setSearch("");setFilterStatus("all");setFilterCity("");setFilterYear("");
     setFilterFrom("");setFilterTo("");
-    setFavoritesOnly(false);setSortMode("newest");
+    setFavoritesOnly(false);setSortMode("date");setSortDirection("desc");
     setFilterCategory("");setFilterArtist("");setFilterTag("");
   };
+  const sortLabels:Record<ArchiveSortField,string>={date:"演出日期",city:"城市",artist:"艺人",category:"类型",edited:"编辑时间",price:"票价"};
+  const activeArchiveTags=[
+    filterStatus!=="all"?{key:"status",label:({watched:"已看",planned:"待看",wish:"想看"})[filterStatus],clear:()=>setFilterStatus("all")}:null,
+    filterCity?{key:"city",label:filterCity,clear:()=>setFilterCity("")}:null,
+    filterArtist?{key:"artist",label:facets.artists.find(artist=>artist.key===filterArtist)?.name||filterArtist,clear:()=>setFilterArtist("")}:null,
+    filterCategory?{key:"category",label:categoryLabels[filterCategory as EventRecord["category"]],clear:()=>setFilterCategory("")}:null,
+    filterYear?{key:"year",label:filterYear+"年",clear:()=>setFilterYear("")}:null,
+    filterFrom||filterTo?{key:"date",label:[filterFrom||"不限",filterTo||"不限"].join(" 至 "),clear:()=>{setFilterFrom("");setFilterTo("");}}:null,
+    filterTag?{key:"tag",label:filterTag,clear:()=>setFilterTag("")}:null,
+    favoritesOnly?{key:"favorite",label:"仅收藏",clear:()=>setFavoritesOnly(false)}:null,
+    sortMode!=="date"||sortDirection!=="desc"?{key:"sort",label:sortLabels[sortMode]+(sortDirection==="asc"?"升序":"降序"),clear:()=>{setSortMode("date");setSortDirection("desc");}}:null,
+  ];
   const visibleModel=useMemo(()=>describeRealArchive(records),[records]);
   const firstPosters=useMemo(()=>curateFeaturedRecords(
     describeRealArchive(records).records, record=>Boolean(primaryMedia(record)),5,
@@ -1244,7 +1257,7 @@ export function V3RealWorkspace() {
             search={<ArchiveSearchEntry value={search} onChange={setSearch}/>}
             modes={archiveModes.map(item=><button type="button" key={item}
               aria-pressed={mode===item} onClick={()=>setMode(item)}>{item}</button>)}
-            actions={<><button className="v3-filter-trigger" type="button" aria-label="筛选演出" aria-controls="v3-archive-filters" aria-expanded={advancedFilters} onClick={()=>setAdvancedFilters(v=>!v)}>筛选{filterCount?` · ${filterCount}`:""}</button><select className="v3-real-extra-views" aria-label="更多档案视图"
+            actions={<><button ref={filterTrigger} className="v3-filter-trigger" type="button" aria-label="筛选演出" aria-controls={advancedFilters?"v3-archive-filters":undefined} aria-expanded={advancedFilters} onClick={()=>setAdvancedFilters(v=>!v)}>筛选·排序{filterCount?` ${filterCount}`:""}</button><select className="v3-real-extra-views" aria-label="更多档案视图"
               value={collectionModes.includes(mode as CollectionMode)?mode:""}
               onChange={event=>{if(event.target.value)setMode(event.target.value as Mode)}}>
               <option value="">更多视图</option>
@@ -1256,7 +1269,15 @@ export function V3RealWorkspace() {
           {viewGroups.map(group=><div key={group.label}><span>{group.label}</span>{group.items.map(([label,Icon])=><button key={label} type="button" aria-pressed={mode===label} onClick={()=>setMode(label)}><Icon size={15}/>{label}</button>)}</div>)}
         </nav>
         <span className="v3-real-results" role="status">{filterApplied?<><span>筛选结果</span> <b>{active.length}</b> / {visibleModel.records.length} 场</>:<><span>全部演出</span> <b>{visibleModel.records.length}</b> 场</>}</span>
-        {advancedFilters&&<div id="v3-archive-filters" className="v3-real-refine-bar v3-filter-panel" aria-label="档案筛选和排序">
+        {advancedFilters&&<div id="v3-archive-filters" className="v3-real-refine-bar v3-filter-panel" role="region" aria-label="档案筛选和排序"
+          onKeyDown={e=>{if(e.key==="Escape"){e.stopPropagation();closeArchiveFilters();}}}>
+          <label>排序<select aria-label="档案排序" value={sortMode} onChange={e=>{
+            const field=e.target.value as ArchiveSortField;
+            setSortMode(field);setSortDirection(field==="city"||field==="artist"||field==="category"?"asc":"desc");
+          }}>{Object.entries(sortLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+          <label>顺序<select aria-label="排序方向" value={sortDirection} onChange={e=>setSortDirection(e.target.value as ArchiveSortDirection)}>
+            <option value="asc">升序</option><option value="desc">降序</option>
+          </select></label>
           <label>状态<select aria-label="按观演状态筛选" value={filterStatus}
             onChange={e=>setFilterStatus(e.target.value as typeof filterStatus)}>
             <option value="all">全部状态</option><option value="watched">已看</option>
@@ -1274,20 +1295,17 @@ export function V3RealWorkspace() {
           </select></label>
           <label>起始日期<input type="date" aria-label="起始日期" value={filterFrom} max={filterTo||undefined} onChange={e=>{setFilterFrom(e.target.value);if(filterTo&&e.target.value>filterTo)setFilterTo(e.target.value);}}/></label>
           <label>结束日期<input type="date" aria-label="结束日期" value={filterTo} min={filterFrom||undefined} onChange={e=>{setFilterTo(e.target.value);if(filterFrom&&e.target.value&&e.target.value<filterFrom)setFilterFrom(e.target.value);}}/></label>
-          <label>排序<select aria-label="档案排序" value={sortMode}
-            onChange={e=>setSortMode(e.target.value as typeof sortMode)}>
-            <option value="newest">时间最新</option><option value="oldest">时间最早</option>
-            <option value="edited">最近编辑</option>
-            <option value="price">票价从高到低</option>
-          </select></label>
           <button type="button" className={favoritesOnly?"is-active":""}
             aria-pressed={favoritesOnly} onClick={()=>setFavoritesOnly(v=>!v)}>
             {favoritesOnly?"♥ 已收藏":"♡ 仅收藏"}</button>
           <label>类别<select aria-label="按类别筛选" value={filterCategory} onChange={e=>setFilterCategory(e.target.value)}><option value="">全部类别</option>{facets.categories.map(value=><option key={value} value={value}>{categoryLabels[value]}</option>)}</select></label>
-          <label>艺人<select aria-label="按艺人筛选" value={filterArtist} onChange={e=>setFilterArtist(e.target.value)}><option value="">全部艺人</option>{facets.artists.map(value=><option key={value}>{value}</option>)}</select></label>
+          <label>艺人<select aria-label="按艺人筛选" value={filterArtist} onChange={e=>setFilterArtist(e.target.value)}><option value="">全部艺人</option>{facets.artists.map(artist=><option key={artist.key} value={artist.key}>{artist.name}</option>)}</select></label>
           <label>标签<select aria-label="按标签筛选" value={filterTag} onChange={e=>setFilterTag(e.target.value)}><option value="">全部标签</option>{facets.tags.map(value=><option key={value}>{value}</option>)}</select></label>
           <button type="button" onClick={clearArchiveFilters}>重置</button>
-          <button type="button" onClick={()=>setAdvancedFilters(false)}>完成</button>
+          <button type="button" onClick={closeArchiveFilters}>完成</button>
+        </div>}
+        {activeArchiveTags.some(Boolean)&&<div className="v3-active-archive-filters" role="group" aria-label="已选筛选与排序">
+          {activeArchiveTags.map(tag=>tag&&<button key={tag.key} type="button" aria-label={"清除 "+tag.label} onClick={tag.clear}>{tag.label}<span aria-hidden="true">×</span></button>)}
         </div>}
         <div className="v3-real-refine-bar v3-archive-display-bar" aria-label="档案显示设置">
           {mode==="海报"&&firstPosters.length>0&&<button type="button"
