@@ -28,10 +28,36 @@ try{
     await page.evaluate(async()=>{
       const canvas=document.createElement('canvas');canvas.width=240;canvas.height=360;const ctx=canvas.getContext('2d');ctx.fillStyle='#5548b3';ctx.fillRect(0,0,240,360);
       const src=canvas.toDataURL(),date='2026-09-27T00:00:00.000Z';
+      const legacy='https://img.alicdn.com/offline-poster-proof.png';
+      const cachedPath='device-test/immutable-full-poster.png';
+      function hash(value){
+        let n=2166136261;
+        for(let i=0;i<value.length;i++){n^=value.charCodeAt(i);n=Math.imul(n,16777619);}
+        return (n>>>0).toString(36);
+      }
+      const bytes=await (await fetch(src)).blob();
+      const imageCache=await caches.open('live-memory-media-v3-'+hash('device-local'));
+      for(const key of ['url:'+legacy,'storage:'+cachedPath]){
+        await imageCache.put('/live-memory/__media-cache__/'+hash(key),new Response(bytes,{headers:{'Content-Type':'image/png'}}));
+      }
       const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('echo-archive-v2:device-local',1);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});
-      await new Promise((resolve,reject)=>{const tx=db.transaction('records','readwrite');for(let i=0;i<6;i++){const id=`display-${i}`;tx.objectStore('records').put({schemaVersion:2,id,title:i===0?'一个相对较长的演唱会测试标题':'演出 '+i,city:'北京',venue:'测试场馆',date:'2026-09-27',time:'19:30',status:'watched',recordState:'normal',category:'concert',artists:['测试艺人'],lineup:[],companions:[],tags:[],setlist:[],seat:'A区',price:380,media:[{id:'poster-'+i,recordId:id,kind:'poster',src,width:240,height:360,source:'local',createdAt:date,updatedAt:date}],sourceChannel:'',favorite:false,colors:['#6554AE','#94A3B8'],createdAt:date,updatedAt:date});}tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});db.close();
+      await new Promise((resolve,reject)=>{const tx=db.transaction('records','readwrite');for(let i=0;i<6;i++){const id=`display-${i}`;tx.objectStore('records').put({schemaVersion:2,id,title:i===0?'一个相对较长的演唱会测试标题':'演出 '+i,city:'北京',venue:'测试场馆',date:'2026-09-27',time:'19:30',status:'watched',recordState:'normal',category:'concert',artists:['测试艺人'],lineup:[],companions:[],tags:[],setlist:[],seat:'A区',price:380,media:[{id:'poster-'+i,recordId:id,kind:'poster',src:i===0?legacy:i===1?'':src,...(i===1?{storagePath:cachedPath}:{}),width:240,height:360,source:i===0?'damai':i===1?'supabase':'local',createdAt:date,updatedAt:date}],sourceChannel:'',favorite:false,colors:['#6554AE','#94A3B8'],createdAt:date,updatedAt:date});}tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});db.close();
     });
     await page.reload();await page.locator('.v3-real-poster-card').first().waitFor();
+    if(width===390||width===1440){
+      for(const id of ['display-0','display-1']){
+        const card=page.locator('.v3-real-poster-card[data-record-id="'+id+'"]');
+        await card.locator('button.v3-real-poster-open').click();
+        await page.getByRole('button',{name:'放大主海报',exact:true}).click();
+        const zoom=page.getByRole('dialog',{name:'放大查看图片'});
+        await page.waitForFunction(()=>document.querySelector('.image-zoom-v2 img')?.naturalWidth===240);
+        assert.match(await zoom.locator('img').getAttribute('src'),/^blob:/);
+        assert.match(await zoom.getByRole('link',{name:'下载',exact:true}).getAttribute('href'),/^blob:/);
+        await zoom.getByRole('button',{name:'关闭',exact:true}).click();
+        await page.getByRole('button',{name:'关闭档案详情',exact:true}).click();
+      }
+      console.log(width+'px: cached complete external and private posters open and download without network.');
+    }
     const controls=page.locator("#v3-real-archive-controls");
     const searchEntry=controls.getByRole("button",{name:"搜索演出",exact:true});
     const count=controls.locator(".v3-real-results");

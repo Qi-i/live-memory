@@ -123,6 +123,8 @@ assert.match(component,/await scoped\.runtime\.writerMode\(\)!=="v3"/,
 assert.match(component,/v2AutoSyncDisabled:true/);
 assert.match(component,/initialTransferApproved:push\+pull>0/);
 assert.match(component,/syncStatusUnavailable\(error\)/);
+assert.match(component,/网络未连接/);
+assert.match(component,/图片待核验/);
 assert.equal((component.match(/\.synchronize\(/g)||[]).length,4,
   "Only four gated V3 paths may synchronize: initial pull, manual, CDN recovery and reviewed reconnection");
 assert.match(component,/setSyncIssue\(describeSyncAudit\(audit\)\);\s*const result=await scoped\.runtime\.synchronize/,

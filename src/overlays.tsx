@@ -1,3 +1,4 @@
+import { resolveMediaSource, useCachedMediaSrc } from "./mediaCache";
 import {
   Check,
   Copy,
@@ -577,7 +578,39 @@ export function ImportDrawer({ onClose, onSave, flash }: { onClose: () => void; 
 
 export function ImageZoom({ media, onClose }: { media: MediaAsset; onClose: () => void }) {
   const zoomRef = useDialogBehavior({ onClose, focusSelector: 'button[aria-label="关闭"]' });
-  return <div ref={zoomRef} className="image-zoom-v2" role="dialog" aria-label="放大查看图片" aria-modal="true" onClick={onClose}><button type="button" aria-label="关闭" onClick={onClose}><X /></button><img src={media.src} alt={media.title || ""} onClick={(event) => event.stopPropagation()} /><div><a className="button primary" href={media.src} download={media.title || "live-memory-image"}><Download />下载</a><button className="button ghost" type="button" onClick={(event) => { event.stopPropagation(); void navigator.clipboard?.writeText(media.src); }}><Copy />复制地址</button></div></div>;
+  const src = useCachedMediaSrc(media);
+  const [failed,setFailed]=useState("");
+  const [loaded,setLoaded]=useState("");
+  const [copied,setCopied]=useState(false);
+  const [resolved,setResolved]=useState(false);
+  useEffect(()=>{
+    let active=true;
+    setResolved(false);
+    setCopied(false);
+    void resolveMediaSource(media).catch(()=>"").then(()=>{if(active)setResolved(true);});
+    return ()=>{active=false;};
+  },[media.id,media.src,media.storagePath,media.updatedAt]);
+  const visible=Boolean(src && src!==failed);
+  const ready=visible && loaded===src;
+  const localImage=/^(?:blob:|data:)/.test(src);
+  const publicUrl=!media.storagePath && media.source!=="supabase" && /^https?:\/\//i.test(media.src) ? media.src : "";
+  return <div ref={zoomRef} className="image-zoom-v2" role="dialog" aria-label="放大查看图片" aria-modal="true" onClick={onClose}>
+    <button type="button" aria-label="关闭" onClick={event=>{event.stopPropagation();onClose();}}><X /></button>
+    {visible ? <img key={src} src={src} alt={media.title||"演出图片"}
+      onClick={event=>event.stopPropagation()} onLoad={()=>setLoaded(src)} onError={()=>setFailed(src)} />
+      : <p className="image-zoom-status" role="status">{failed||resolved ? "这张原图暂时无法打开。" : "正在读取图片…"}</p>}
+    {(ready||publicUrl)&&<div onClick={event=>event.stopPropagation()}>
+      {ready&&(localImage||publicUrl)&&<a className="button primary" href={src}
+        download={localImage?(media.title||"live-memory-image"):undefined}
+        target={localImage?undefined:"_blank"} rel={localImage?undefined:"noreferrer"}>
+        {localImage?<Download/>:<ExternalLink/>}{localImage?"下载":"打开原图"}
+      </a>}
+      {publicUrl&&<button className="button ghost" type="button"
+        onClick={()=>void navigator.clipboard?.writeText(publicUrl).then(()=>setCopied(true)).catch(()=>{})}>
+        <Copy/>{copied?"已复制":"复制地址"}
+      </button>}
+    </div>}
+  </div>;
 }
 
 export function ConfirmDialog({ action, onClose }: { action: ConfirmAction; onClose: () => void }) {

@@ -851,3 +851,5 @@
   .media-editor-thumbs-v2 { grid-row: 1 / span 2; min-height: 86px; }
   .media-editor-thumbs-v2 figure { flex-basis: 68px; width: 68px; height: 86px; }
 }
+
+.image-zoom-status{color:#fff;max-width:28em;margin:0;padding:14px 18px;text-align:center;border-radius:12px;background:rgba(12,16,21,.68);}
