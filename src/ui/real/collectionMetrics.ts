@@ -28,6 +28,23 @@ export function summarizeRecordedPrices(records:readonly EventRecord[]){
   };
 }
 
+/** Strip only city labels that duplicate the record's city, without editing the archive. */
+export function formatTicketPriceTitle({title,city}:Pick<EventRecord,"title"|"city">){
+  const original=title.trim(), location=city.trim();
+  if(!location)return original;
+  const name=location.replace(/市$/u,"");
+  if(!name||original===location)return original;
+  const escaped=name.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+  const tag=escaped+"(?:市)?\\s*(?:站|场)?";
+  const boxed="(?:\\[\\s*"+tag+"\\s*\\]|【\\s*"+tag+"\\s*】|［\\s*"+tag+"\\s*］|（\\s*"+tag+"\\s*）|\\(\\s*"+tag+"\\s*\\))";
+  const separators="[-‐‑‒–—－·｜|]";
+  const prefix=new RegExp("^(?:"+boxed+"\\s*(?:"+separators+"+\\s*)?)+","iu");
+  const suffix=new RegExp("\\s*(?:"+boxed+"|"+separators+"+\\s*"+tag+"|\\s+"+tag+")\\s*$","iu");
+  let clean=original.replace(prefix,"").trim();
+  while(suffix.test(clean))clean=clean.replace(suffix,"").trimEnd();
+  return clean?clean+" · "+location:original;
+}
+
 export function groupCalendarDays(records:readonly EventRecord[],month:string){
   const group=new Map<number,EventRecord[]>();
   if(!/^\d{4}-\d{2}$/.test(month))return group;

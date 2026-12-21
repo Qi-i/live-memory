@@ -65,8 +65,43 @@ return <main className="v3-workspace-shell"><h1>本地缓存中的演出</h1><Sy
   busy={false} revision={0} issue={connection?.issue??null} reconnect={()=>retry(true)}
   inspect={async()=>({total:0,displayed:0,items:[],truncated:false})} sync={async()=>{throw Error("manual write unexpected")}} choose={async()=>{throw Error("manual write unexpected")}}/></main>;
 }
+function FiveRows(){
+  const [reload,bump]=useState(0);
+  const stamp="2026-11-08T12:30:00Z",now=Date.parse("2026-12-21T08:00:00Z");
+  const [data]=useState(()=>{
+    const raw=Array.from({length:5},(_,i)=>({id:"row"+i,title:"同名演出·郑州站",updatedAt:stamp,
+      createdAt:stamp,venue:i<3?"郑州":"旧值",date:"2026-12-21",media:[
+        {id:"poster",recordId:"row"+i,kind:"poster",title:"主海报",storagePath:"row"+i+"/poster",src:"",createdAt:stamp,updatedAt:stamp},
+      ]}));
+    const seat=i=>({id:"seat",recordId:"row"+i,kind:"seat-map",title:"座位图",storagePath:"row"+i+"/seat",src:"",size:726016,createdAt:stamp,updatedAt:stamp});
+    raw[0].media.push({...seat(0),size:undefined});raw[2].media.push({...seat(2),storagePath:undefined,size:undefined});
+    const cloudRows=raw.map((row,i)=>({...row,venue:i<3&&!location.pathname.endsWith("-all")?"郑州":"云端"+i,media:i<3?[{...row.media[0],size:110592},seat(i)]:row.media}));
+    const cache=()=>JSON.parse(localStorage.getItem("inbox-fixture")||"null")??raw;
+    const write=list=>localStorage.setItem("inbox-fixture",JSON.stringify(list));
+    const map=new Map();let calls=0,downloads=0;
+    const local={scope:"fixture",list:async()=>structuredClone(cache()),applyRemoteIfUnchanged:async(before,rows,opt)=>{
+      const a=applyRemoteAgainstLive(before,rows,cache(),opt);write(a.records);return a;}};
+    const cloud={accountScope:"fixture",identity:"fixture",includeMedia:true,provider:"secure-account",
+      list:async()=>cloudRows.map(record=>({record,serverRevision:"1"})),prepareIncoming:async row=>{downloads++;return row;},
+      compareAndSwap:async()=>{throw Error("must not upload")}};
+    const ledger={read:k=>map.get(k),acknowledge:r=>r.forEach(({id,revision})=>map.set(id,revision))};
+    let transient=!location.pathname.endsWith("-all");
+    window.fiveState=()=>({rows:cache().map(r=>[r.id,r.venue,r.media.length]),calls,downloads});
+    return {local,cloud,ledger,choose:async(item,side)=>{
+      calls++;if(side!=="cloud")throw Error("unexpected local write");
+      if(item.id==="row4"&&transient){transient=false;throw Error("V3_ACCOUNT_MEDIA_DOWNLOAD_FAILED");}
+      const target=cloudRows.find(r=>r.id===item.id);
+      await local.applyRemoteIfUnchanged(await local.list(),[target],{includeMedia:true});bump(n=>n+1);}};
+  });
+  const {local,cloud,ledger}=data;
+  return <main className="v3-workspace-shell"><SyncInbox ready busy={false} revision={reload} issue={null}
+    inspect={offset=>reviewMigrationReadOnly(local,cloud,ledger,undefined,now,offset)}
+    sync={async()=>{await synchronizeRecords(local,cloud,ledger,{webClock:now});bump(n=>n+1);return true;}}
+    choose={data.choose}/></main>;
+}
 const root=createRoot(document.getElementById("root"));
 if(location.pathname==="/city")root.render(<Fixture/>);
+else if(location.pathname.startsWith("/five"))root.render(<FiveRows/>);
 else if(location.pathname.startsWith("/new-poster"))root.render(<AndroidToWebFixture/>);
 else{
   let online=!location.pathname.startsWith("/offline");window.attempts=0;
@@ -119,6 +154,44 @@ await dialog.getByRole("button",{name:"确认采用"}).click();await dialog.getB
 assert.equal(page.url(),origin+"/city");await page.keyboard.press("Escape");await dialog.waitFor({state:"hidden"});
 assert.equal(await page.evaluate(()=>document.activeElement.getAttribute("aria-label")),"查看账号同步状态");
 await page.close();
+}
+{
+  const page=await browser.newPage({viewport:{width:1440,height:900}});
+  await page.route("**/*",r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+  await page.goto(origin+"/five");
+  const trigger=page.getByRole("button",{name:"查看账号同步状态"});await trigger.click();
+  const dialog=page.getByRole("dialog",{name:"档案同步"});
+  await dialog.getByRole("heading",{name:"有差异的档案 · 5"}).waitFor();
+  assert.equal(await dialog.locator("summary").filter({hasText:"待下载"}).count(),3);
+  await dialog.getByRole("button",{name:"同步可自动处理的改动"}).click();
+  await dialog.getByRole("heading",{name:"有差异的档案 · 2"}).waitFor();
+  assert.equal((await page.evaluate(()=>window.fiveState())).downloads,3);
+  await dialog.getByRole("button",{name:"全部采用云端（2）"}).click();
+  await dialog.getByRole("button",{name:"确认采用"}).click();
+  await dialog.getByText("已采用 1 条，1 条未确认；下方可查看原因。").waitFor();
+  await dialog.getByRole("heading",{name:"有差异的档案 · 1"}).waitFor();
+  await dialog.locator("summary").click();await dialog.getByText("原图未下载或校验失败，请重试").waitFor();
+  await dialog.getByRole("button",{name:"采用云端版本"}).click();await dialog.getByRole("button",{name:"确认采用"}).click();
+  await dialog.getByRole("heading",{name:"当前没有档案内容差异"}).waitFor();
+  assert.equal((await page.evaluate(()=>window.fiveState())).calls,3);
+  await page.reload();await trigger.click();await dialog.getByRole("heading",{name:"当前没有档案内容差异"}).waitFor();
+  assert.deepEqual((await page.evaluate(()=>window.fiveState())).rows.filter(r=>r[0]<"row3").map(r=>r[2]),[2,2,2]);
+  await page.close();
+}
+{
+  const page=await browser.newPage();
+  await page.route("**/*",r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+  await page.goto(origin+"/five-all");await page.getByRole("button",{name:"查看账号同步状态"}).click();
+  const d=page.getByRole("dialog",{name:"档案同步"});
+  await d.getByRole("button",{name:"全部采用云端（5）"}).click();
+  await d.getByRole("button",{name:"确认采用"}).click();
+  await d.getByText("已采用 5 条。").waitFor();
+  await d.getByRole("heading",{name:"当前没有档案内容差异"}).waitFor();
+  assert.equal((await page.evaluate(()=>window.fiveState())).calls,5);
+  await page.reload();await page.getByRole("button",{name:"查看账号同步状态"}).click();
+  await d.getByRole("heading",{name:"当前没有档案内容差异"}).waitFor();
+  console.log("Five same-time entries: one batch confirmation, dialog stays open, zero differences after reload. Partial media failures are retryable without reopening.");
+  await page.close();
 }
 for(const [path,offline] of [["/offline-start",true],["/temporary-api-failure",false]]){
   const page=await browser.newPage({viewport:{width:390,height:820}});

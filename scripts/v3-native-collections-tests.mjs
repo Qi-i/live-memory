@@ -9,7 +9,7 @@ const js=ts.transpileModule(source,{compilerOptions:{
 }}).outputText;
 const env={exports:{}};
 runInNewContext(js,env);
-const {groupByCity,groupByArtist,summarizeRecordedPrices,groupCalendarDays}=env.exports;
+const {groupByCity,groupByArtist,summarizeRecordedPrices,formatTicketPriceTitle,groupCalendarDays}=env.exports;
 const records=[
   {id:"1",city:"北京",artists:["周深","周深"],price:0,date:"2026-09-27",title:"第一场"},
   {id:"2",city:"北京",artists:["周深","毛不易"],price:380,date:"2026-09-27",title:"第二场"},
@@ -28,6 +28,16 @@ const cost=summarizeRecordedPrices(records);
 assert.equal(cost.total,1309);
 assert.equal(cost.count,3,"Zero-priced concerts still have a recorded price");
 assert.equal(cost.missing,2,"Never invent missing prices");
+for(const [title,city,expected] of [
+  ["[郑州] 周深2026「深深的」巡回演唱会-郑州站","郑州","周深2026「深深的」巡回演唱会 · 郑州"],
+  ["赵雷「没有信号」2024巡演—西安场","西安市","赵雷「没有信号」2024巡演 · 西安市"],
+  ["【武汉站】巡演（武汉）","武汉","巡演 · 武汉"],
+  ["【上海市】— 某巡演——上海市场","上海","某巡演 · 上海"],
+  ["北京一夜","北京","北京一夜 · 北京"],
+  ["【特邀嘉宾】某巡演-嘉宾场","成都","【特邀嘉宾】某巡演-嘉宾场 · 成都"],
+  ["某巡演-郑州站","上海","某巡演-郑州站 · 上海"],
+  ["某巡演-郑州站","","某巡演-郑州站"],
+])assert.equal(formatTicketPriceTitle({title,city}),expected,title);
 const september=groupCalendarDays(records,"2026-09");
 assert.equal(september.get(27).length,2);
 assert.equal(september.has(16),false);

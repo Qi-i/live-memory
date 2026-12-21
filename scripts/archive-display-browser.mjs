@@ -50,7 +50,7 @@ try{
       const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('echo-archive-v2:device-local',1);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});
       await new Promise((resolve,reject)=>{
         const tx=db.transaction('records','readwrite'),store=tx.objectStore('records');
-        const tweaks=[{date:'2026-09-20',city:' 上海 ',artists:['Alpha','Zeta'],category:'festival'},
+        const tweaks=[{date:'2026-09-20',city:' 上海 ',title:'【上海】多艺人演唱会—上海站',artists:['Alpha','Zeta'],category:'festival'},
           {date:'2026-09-25',city:'北京',artists:['ＢＥＴＡ'],category:'concert'},
           {date:'2026-09-17',city:'广州',artists:['测试艺人'],lineup:[{name:' beta ',role:'artist'}]},
           {date:'2026-02-30',city:'成都',artists:[]}, {date:'2026-09-21'}, {date:'2026-09-27'}];
@@ -61,6 +61,13 @@ try{
     await page.reload();await page.locator('.v3-real-poster-card').first().waitFor();
     assert.equal(await page.evaluate(()=>localStorage.getItem('live-memory-v3-archive-view')),'海报');
     assert.equal(await page.locator('.v3-view-library button, select option').filter({hasText:/^回忆$/}).count(),0);
+    if(width===2048){
+      await page.getByRole('button',{name:'票价',exact:true}).click();
+      const row=page.getByRole('region',{name:'票价视图'}).locator('[data-v3-record-id="display-0"]');
+      assert.equal(await row.locator('strong').innerText(),'多艺人演唱会 · 上海');
+      await page.getByRole('button',{name:'海报',exact:true}).click();
+      assert.match(await page.locator('.v3-real-poster-card[data-record-id="display-0"]').innerText(),/【上海】多艺人演唱会—上海站/);
+    }
     if(width===390||width===1440){
       for(const id of ['display-0','display-1']){
         const card=page.locator('.v3-real-poster-card[data-record-id="'+id+'"]');

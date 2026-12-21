@@ -2,7 +2,7 @@ import type { EventRecord } from "../../domain";
 import type { RecordRepository } from "../ports/RecordRepository";
 import type { CloudRecordAdapter } from "../ports/CloudRecordAdapter";
 import type { RevisionBaselineStore } from "../sync/baselines";
-import { canonicalRecord, recordRevision, canUseWebEditClock, stableSerialize } from "../sync/revision";
+import { canonicalRecord, recordRevision, canUseWebEditClock, isCloudMediaEnrichment, stableSerialize } from "../sync/revision";
 import { decideRecordSync, trustedEditGap, webEditClock, newCloudOriginalWindow, type RecordSyncAction } from "../sync/policy";
 
 /** Private in-browser inspection, never a public analytics or server log. */
@@ -94,6 +94,7 @@ export async function reviewMigrationReadOnly(
       localRevision,
       remoteRevision,
       acknowledgedRevision: baseline.read(id),
+      cloudMediaEnrichment:cloud.provider==="secure-account"&&cloud.includeMedia&&!!here&&!!there&&isCloudMediaEnrichment(here,there),
       editClock,
     });
     if (decision.action === "unchanged") continue;

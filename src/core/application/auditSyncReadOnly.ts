@@ -1,7 +1,7 @@
 import type { RecordRepository } from "../ports/RecordRepository";
 import type { CloudRecordAdapter } from "../ports/CloudRecordAdapter";
 import type { RevisionBaselineStore } from "../sync/baselines";
-import { recordRevision, canUseWebEditClock } from "../sync/revision";
+import { recordRevision, canUseWebEditClock, isCloudMediaEnrichment } from "../sync/revision";
 import { decideRecordSync, webEditClock, newCloudOriginalWindow, type RecordSyncAction } from "../sync/policy";
 
 /** No record content or private IDs leave this report. */
@@ -50,6 +50,7 @@ export async function auditSyncReadOnly(
       localRevision: onDevice ? await recordRevision(onDevice, cloud.includeMedia) : undefined,
       remoteRevision: inCloud ? await recordRevision(inCloud, cloud.includeMedia) : undefined,
       acknowledgedRevision: baselines.read(id),
+      cloudMediaEnrichment:cloud.provider==="secure-account"&&cloud.includeMedia&&!!onDevice&&!!inCloud&&isCloudMediaEnrichment(onDevice,inCloud),
       editClock:webClock!==undefined&&onDevice&&inCloud&&canUseWebEditClock(onDevice,inCloud,newCloudOriginalWindow(onDevice.updatedAt,inCloud.updatedAt,webClock))
         ? webEditClock(cloud.provider,onDevice,inCloud,webClock):undefined,
     });

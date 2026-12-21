@@ -243,3 +243,21 @@ assert.equal(await additionDecision(orig,{...mobile,media:[image,{...addedPoster
 assert.equal(await additionDecision(orig,{...mobile,media:[image,{...addedPoster,storagePath:""}]}),"unbased-divergence");
 assert.equal(await additionDecision(orig,{...mobile,mediaTombstones:[{id:"unrelated",deletedAt:fresh.updatedAt}]}),"unbased-divergence");
 console.log("Stale venue + later cloud poster + 13 phone-only rows including trash: zero uploads, all 14 reconciled; ambiguous originals retained.");
+
+// An equal-time, missing-baseline Android seat chart and richer technical
+// metadata form a strict superset. Same human-readable title is never identity.
+const enrich={...orig,media:[{...image,size:110592},{...addedPoster,kind:"seat-map",size:726016}]};
+assert.equal(await additionDecision(orig,enrich),"pull");
+for(const change of [
+  {...orig,title:"local edit"},
+  {...orig,media:[{...image,id:"different-id"}]},
+  {...orig,media:[{...image,title:"local label"}]},
+  {...orig,media:[{...image,size:333}]},
+  {...orig,media:[{...image,storagePath:"account/fixture/distinct-original"}]},
+  {...orig,media:[{...image,src:"data:image/png;base64,LOCAL"}]},
+  {...orig,mediaTombstones:[{id:addedPoster.id,deletedAt:orig.updatedAt}]}
+])assert.equal(await additionDecision(change,enrich),"unbased-divergence");
+const [priorLocal,priorCloud]=fixture([orig],[enrich]);priorCloud.provider="secure-account";
+const prior=await review.exports.reviewMigrationReadOnly(priorLocal,priorCloud,{read:()=>"older-common-revision"},undefined,deltaNow);
+assert.equal(prior.items[0].action,"conflict");
+console.log("Same-clock media enrichment: missing seat chart with verified identity auto-pulls; genuine edits, existing deletions, originals and three-way conflicts remain reviewable.");

@@ -132,7 +132,10 @@ export class V3SyncRuntime {
     }
     const applied=await this.local.applyRemoteIfUnchanged(snapshot,[accepted.record],{includeMedia:true});
     if(!applied.acceptedIds.includes(id))throw Error("本机出现新修改，请重新读取差异");
-    const result=await this.ledger.commitIfUnchanged(baseline,[{id,revision:await recordRevision(accepted.record,true)}]);
+    const expected=await recordRevision(accepted.record,true);
+    const saved=(await this.local.list()).find(row=>row.id===id);
+    if(!saved||await recordRevision(saved,true)!==expected)throw Error("V3_RECORD_READBACK_MISMATCH");
+    const result=await this.ledger.commitIfUnchanged(baseline,[{id,revision:expected}]);
     if(result.deferredIds.length)throw Error("同步记录已变化，请刷新确认结果");
   }
 

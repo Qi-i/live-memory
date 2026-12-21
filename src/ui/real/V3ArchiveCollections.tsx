@@ -5,7 +5,7 @@ import type {EventRecord,WorkspacePreferences} from "../../domain";
 import {categoryLabels,primaryMedia,statusLabels,effectiveStatus} from "../../domain";
 import {useCachedMediaSrc} from "../../mediaCache";
 import {AdaptivePoster} from "./AdaptivePoster";
-import {groupByCity,groupByArtist,summarizeRecordedPrices,groupCalendarDays} from "./collectionMetrics";
+import {groupByCity,groupByArtist,summarizeRecordedPrices,formatTicketPriceTitle,groupCalendarDays} from "./collectionMetrics";
 import {groupConcertThemes} from "../../core/application/concertThemes";
 
 export type CollectionMode="画报"|"票夹"|"票根"|"日历"|"城市/场馆"|"票价"|"汇总"|"行程"|"巡演主题";
@@ -392,7 +392,7 @@ function Costs({records,onOpen}:Pick<Props,"records"|"onOpen">){
     <label className="v3-collection-local-filter">票价排序 <select aria-label="票价视图排序" value={priceOrder} onChange={e=>setPriceOrder(e.target.value)}><option value="high">从高到低</option><option value="low">从低到高</option><option value="date">按日期</option></select></label>
     <div className="v3-collection-cost-list v3-cost-ranked">
       {ranked.map(record=><button key={record.id} type="button" data-v3-record-id={record.id} onClick={()=>onOpen(record.id)}>
-        <time>{record.date}</time><strong>{record.title}</strong>
+        <time>{record.date}</time><strong>{formatTicketPriceTitle(record)}</strong>
         <i className="v3-price-track" aria-hidden="true"><b style={{width:Math.max(0,100*(record.price??0)/max)+"%"}}/></i>
         <span>{typeof record.price==="number"?format(record.price):"票价未记录"}</span>
       </button>)}

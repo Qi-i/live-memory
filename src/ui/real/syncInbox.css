@@ -20,3 +20,4 @@
 .v3-sync-inbox footer p{padding-bottom:.7rem}.v3-sync-inbox button.is-primary{background:var(--paper-brand,var(--v3-ink,#263f43));color:var(--paper-on-brand,var(--paper-raised,Canvas));border-color:transparent}
 .v3-sync-inbox button:disabled{opacity:.55;cursor:default}.v3-sync-inbox :focus-visible,.v3-inbox-trigger:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 @media(max-width:520px){.v3-sync-inbox{max-height:86dvh}.v3-sync-inbox header,.v3-sync-inbox footer,.v3-sync-inbox .v3-inbox-body{padding:.75rem .9rem}}
+.v3-sync-inbox button[aria-pressed="true"]{background:var(--paper-brand,#263f43);color:var(--paper-on-brand,#fff);border-color:transparent}

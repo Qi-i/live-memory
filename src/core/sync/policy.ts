@@ -19,6 +19,8 @@ export interface RecordSyncInput {
   /** Last successfully acknowledged *remote* revision for this scope/provider/id. */
   acknowledgedRevision?: string;
   editClock?: {local?:string;remote?:string;now:number};
+  /** Authenticated cloud has only added originals or filled missing image facts. */
+  cloudMediaEnrichment?: boolean;
 }
 
 export interface RecordSyncDecision {
@@ -69,6 +71,7 @@ export function decideRecordSync({
   remoteRevision: remote,
   acknowledgedRevision: base,
   editClock,
+  cloudMediaEnrichment,
 }: RecordSyncInput): RecordSyncDecision {
   if (!local && !remote) return { action: "unchanged", needsUserReview: false, reason: "no-record" };
   // Known history + a missing side may indicate a local deletion or an
@@ -80,6 +83,8 @@ export function decideRecordSync({
     ? { action: "defer-absence", needsUserReview: false, reason: "local-absence-requires-tombstone-reconciliation" }
     : { action: "pull-new", needsUserReview: false, reason: "missing-on-device" };
   if (local === remote) return { action: "unchanged", needsUserReview: false, reason: "semantically-identical" };
+  if(cloudMediaEnrichment&&(!base||local===base))
+    return {action:"pull",needsUserReview:false,reason:"cloud-media-enrichment"};
 
   // Missing history is not proof of concurrent edits and never allows
   // guessing that a local version should be uploaded.

@@ -2,7 +2,7 @@ import type { EventRecord } from "../../domain";
 import { RemoteRevisionChanged, type CloudRecordAdapter, type CloudRecordEnvelope } from "../ports/CloudRecordAdapter";
 import type { RecordRepository } from "../ports/RecordRepository";
 import type { RevisionBaselineStore, RevisionEntry } from "../sync/baselines";
-import { recordRevision, recordContentEqual, canUseWebEditClock } from "../sync/revision";
+import { recordRevision, recordContentEqual, canUseWebEditClock, isCloudMediaEnrichment } from "../sync/revision";
 import { decideRecordSync, webEditClock, newCloudOriginalWindow } from "../sync/policy";
 import type { RecordSyncAction, SyncActivity } from "../sync/policy";
 
@@ -94,6 +94,7 @@ export async function synchronizeRecords(
       localRevision: onDevice ? await recordRevision(onDevice, cloud.includeMedia) : undefined,
       remoteRevision: inCloud ? await recordRevision(inCloud, cloud.includeMedia) : undefined,
       acknowledgedRevision: baselines.read(id),
+      cloudMediaEnrichment:cloud.provider==="secure-account"&&cloud.includeMedia&&!!onDevice&&!!inCloud&&isCloudMediaEnrichment(onDevice,inCloud),
       editClock:options.webClock!==undefined&&onDevice&&inCloud&&canUseWebEditClock(onDevice,inCloud,newCloudOriginalWindow(onDevice.updatedAt,inCloud.updatedAt,options.webClock))
         ? webEditClock(cloud.provider,onDevice,inCloud,options.webClock):undefined,
     });
@@ -107,7 +108,7 @@ export async function synchronizeRecords(
       case "pull":
         if (inCloud) {
           downloadCandidates.push(inCloud);
-          if(decision.reason.startsWith("cloud-edit-clearly-newer"))clockPullIds.add(id);
+          if(decision.reason.startsWith("cloud-edit-clearly-newer")||decision.reason==="cloud-media-enrichment")clockPullIds.add(id);
         }
         break;
       case "push-new":
