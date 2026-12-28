@@ -118,7 +118,11 @@ await assert.rejects(wrapper.exports.synchronizeWithLedger(local, remote, {
 
 assert.match(idbCode, /DB_NAME = "live-memory-v3-revision-ledger"/);
 assert.match(idbCode, /db\.transaction\(STORE, "readwrite"\)/);
-assert.match(idbCode, /const request = store\.getAll\(\)/);
+// A single acknowledgement now compares the provider/owner/key snapshot by
+// primary key inside the same write transaction. Multi-row checks still
+// gather the same full baseline; v3-point-review-browser uses real IDB.
+assert.match(idbCode, /pending\.size===1/);
+assert.match(idbCode, /store\.get\(this\.prefix\+only\):store\.getAll\(\)/);
 assert.match(idbCode, /current\.get\(id\) !== expected\.get\(id\)/);
 assert.match(idbCode, /store\.put\(\{ key: this\.prefix \+ id, revision \}/);
 assert.doesNotMatch(idbCode, /store\.clear\(|deleteDatabase\(/);
