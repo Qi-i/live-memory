@@ -90,9 +90,10 @@ export async function synchronizeRecords(
     if (options.restoreMissingOnly && onDevice) continue;
     const envelope = remoteById.get(id);
     const inCloud = envelope?.record;
+    const remoteRevision=inCloud?await recordRevision(inCloud,cloud.includeMedia):undefined;
     const decision = decideRecordSync({
       localRevision: onDevice ? await recordRevision(onDevice, cloud.includeMedia) : undefined,
-      remoteRevision: inCloud ? await recordRevision(inCloud, cloud.includeMedia) : undefined,
+      remoteRevision,
       acknowledgedRevision: baselines.read(id),
       cloudMediaEnrichment:cloud.provider==="secure-account"&&cloud.includeMedia&&!!onDevice&&!!inCloud&&isCloudMediaEnrichment(onDevice,inCloud),
       editClock:options.webClock!==undefined&&onDevice&&inCloud&&canUseWebEditClock(onDevice,inCloud,newCloudOriginalWindow(onDevice.updatedAt,inCloud.updatedAt,options.webClock))
@@ -101,7 +102,7 @@ export async function synchronizeRecords(
 
     switch (decision.action) {
       case "unchanged":
-        if (inCloud) toAcknowledge.push({ id, revision: await recordRevision(inCloud, cloud.includeMedia) });
+        if (remoteRevision) toAcknowledge.push({ id, revision: remoteRevision });
         break;
       case "pull-new":
         if (options.newRecordPolicy === "none") { deferred.add(id); break; }
@@ -130,7 +131,9 @@ export async function synchronizeRecords(
   // again while our cloud listing request was in flight.
   if (toUpload.length) options.onPhase?.("upload");
   for (const candidate of toUpload) {
-    const current = (await local.list()).find((record) => record.id === candidate.record.id);
+    const current = local.readCurrentForUpload
+      ? await local.readCurrentForUpload(candidate.record.id)
+      : (await local.list()).find((record) => record.id === candidate.record.id);
     if (!current || !recordContentEqual(current, candidate.record, cloud.includeMedia)) {
       deferred.add(candidate.record.id);
       continue;
@@ -152,11 +155,21 @@ export async function synchronizeRecords(
       }
       throw error;
     }
+    if(!acknowledged?.record || acknowledged.record.id!==candidate.record.id ||
+       typeof acknowledged.serverRevision!=="string" || !/^[1-9]\d*$/.test(acknowledged.serverRevision) ||
+       !Number.isSafeInteger(Number(acknowledged.serverRevision)) ||
+       Number(acknowledged.serverRevision)<=Number(candidate.expected??"0")){
+      throw new Error("V3_SYNC_RECEIPT_IDENTITY_MISMATCH");
+    }
     uploadedIds.push(candidate.record.id);
     // The server may have normalized media references. Apply its response only
     // if there has been no new local edit in the meantime.
-    const confirmed = await local.applyRemoteIfUnchanged(snapshot, [acknowledged.record], { includeMedia: cloud.includeMedia });
-    if (confirmed.deferredIds.length) confirmed.deferredIds.forEach((id) => deferred.add(id));
+    if(local.applyUploadReceipt){
+      if(!await local.applyUploadReceipt(candidate.record,acknowledged.record,cloud.includeMedia))deferred.add(candidate.record.id);
+    }else{
+      const confirmed=await local.applyRemoteIfUnchanged(snapshot,[acknowledged.record],{includeMedia:cloud.includeMedia});
+      confirmed.deferredIds.forEach(id=>deferred.add(id));
+    }
     toAcknowledge.push({
       id: candidate.record.id,
       revision: await recordRevision(acknowledged.record, cloud.includeMedia),
