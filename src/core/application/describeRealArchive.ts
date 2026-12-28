@@ -29,13 +29,14 @@ export function describeRealArchive(records: readonly EventRecord[], search = ""
   let mediaCount = 0;
   let watchedCount = 0;
   for (const row of included) {
-    if (isWatchedRealRecord(row, now)) watchedCount += 1;
+    const watched=isWatchedRealRecord(row,now);
+    if (watched) watchedCount += 1;
     mediaCount += row.media.length;
     if (row.city.trim()) {
       const city = row.city.trim();
       const item = byCity.get(city) || {city,total:0,watched:0};
       item.total += 1;
-      if (isWatchedRealRecord(row, now)) item.watched += 1;
+      if (watched) item.watched += 1;
       byCity.set(city,item);
     }
     if (/^\d{4}-/.test(row.date)) {
