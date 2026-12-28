@@ -21,6 +21,9 @@ export class LocalRevisionChanged extends Error {
 export interface RecordRepository {
   readonly scope: string;
   list(): Promise<EventRecord[]>;
+  /** Optional indexed fast paths; legacy and alternative adapters retain list/batch semantics. */
+  readCurrentForUpload?(id: string): Promise<EventRecord | undefined>;
+  applyUploadReceipt?(expected: EventRecord, receipt: EventRecord, includeMedia:boolean): Promise<boolean>;
   /** Restricted to controlled migrations and imports; not for interactive editing. */
   upsert(record: EventRecord): Promise<void>;
   /**
