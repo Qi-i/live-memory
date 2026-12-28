@@ -18,7 +18,7 @@ import { useAccess } from "../../access";
 import { useExperienceTheme, type AppearanceMode } from "../../experience";
 import type { AppSettings, EventRecord, MediaAsset, WorkspacePreferences } from "../../domain";
 import { primaryMedia, mediaKindLabels, sourceLabels, statusLabels, categoryLabels, effectiveStatus } from "../../domain";
-import { currentStorageScope, listRecords, normalizeRecord, readSettings, writeSettings, storageScopeKey } from "../../storage";
+import { currentStorageScope, currentStorageEpoch, listRecords, normalizeRecord, readSettings, writeSettings, storageScopeKey } from "../../storage";
 import type { V3SyncRuntime } from "../../infrastructure/createV3SyncRuntime";
 import { resolveMediaSource, useCachedMediaSrc } from "../../mediaCache";
 import { describeRealArchive } from "../../core/application/describeRealArchive";
@@ -40,6 +40,7 @@ import { TicketWatchEntry } from "../../TicketWatchEntry";
 import { ConfirmDialog, ImageZoom, ImportDrawer } from "../../overlays";
 import { V3MigrationPanel } from "../system/V3MigrationPanel";
 import { FestivalNoteRepairCard } from "./FestivalNoteRepairCard";
+import { keepNoteRepairSession, type NoteRepairUiSession } from "./noteRepairUiSession";
 import { AccountSettingsCard, ArchiveViewSettings } from "./AccountSettingsCard";
 import { ActionToolbar, WorkspaceShell } from "../system/WorkspaceShell";
 import { useDialogBehavior } from "../useDialogBehavior";
@@ -354,6 +355,8 @@ export function V3RealWorkspace() {
   }|null>(null);
   const [posterRatios,setPosterRatios]=useState<Record<string,number>>({});
   const actualScope=currentStorageScope();
+  const repairUi=useRef<NoteRepairUiSession|null>(null);
+  const noteRepairSession=repairUi.current=keepNoteRepairSession(repairUi.current,actualScope,currentStorageEpoch());
   const insightSelection=insightSelections.scope===actualScope ? insightSelections :
     {scope:actualScope,stats:emptyArchiveFacets,city:emptyArchiveFacets};
   const changeInsightSelection=(pageKey:"stats"|"city",selection:InsightFacets)=>
@@ -1091,13 +1094,36 @@ export function V3RealWorkspace() {
           if(accountRuntime.current!==scoped||scoped.scope!==currentStorageScope())throw Error("V3_ACCOUNT_SESSION_CHANGED");
           return report;
         }}
+        proveMedia={async(item)=>{
+          const scoped=accountRuntime.current;
+          if(!scoped||scoped.scope!==currentStorageScope()||syncInFlight.current)throw Error("V3_ACCOUNT_SESSION_CHANGED");
+          const result=await scoped.runtime.previewUnbasedMedia(item);
+          if(accountRuntime.current!==scoped||scoped.scope!==currentStorageScope())throw Error("V3_ACCOUNT_SESSION_CHANGED");
+          return result;
+        }}
+        mergeMedia={async(item,token)=>{
+          const scoped=accountRuntime.current;
+          if(!scoped||scoped.scope!==currentStorageScope()||syncInFlight.current)throw Error("V3_ACCOUNT_SESSION_CHANGED");
+          syncInFlight.current=true;setSyncBusy(true);++statusGeneration.current;
+          try{
+            await scoped.runtime.mergeVerifiedUnbasedMedia(item,token);
+            if(accountRuntime.current!==scoped||scoped.scope!==currentStorageScope())throw Error("V3_ACCOUNT_SESSION_CHANGED");
+            setReload(n=>n+1);setSyncRevision(n=>n+1);
+            try{
+              const audit=await scoped.runtime.audit();
+              if(accountRuntime.current===scoped&&scoped.scope===currentStorageScope())setSyncIssue(describeSyncAudit(audit));
+            }catch(error){
+              if(accountRuntime.current===scoped&&scoped.scope===currentStorageScope())setSyncIssue(syncStatusUnavailable(error));
+            }
+          }finally{syncInFlight.current=false;setSyncBusy(false);}
+        }}
         choose={async(item,side)=>{
           const scoped=accountRuntime.current;
           if(!scoped||scoped.scope!==currentStorageScope()||syncInFlight.current||
             !item.localRevision||!item.remoteRevision||!["conflict","unbased-divergence"].includes(item.action))throw Error("V3_RECORD_REVIEW_STALE");
           syncInFlight.current=true;setSyncBusy(true);++statusGeneration.current;
           try{
-            await scoped.runtime.resolveRecordConflict(item.id,side,item.localRevision,item.remoteRevision);
+            await scoped.runtime.resolveRecordConflict(item.id,side,item.localRevision,item.remoteRevision,item.evidence==="media"&&side==="cloud");
             if(accountRuntime.current!==scoped||scoped.scope!==currentStorageScope())throw Error("V3_ACCOUNT_SESSION_CHANGED");
             setReload(n=>n+1);setSyncRevision(n=>n+1);
             try{
@@ -1439,8 +1465,9 @@ export function V3RealWorkspace() {
           <section className="settings-entry"><h3>安卓演出提醒</h3><p>导出场次与座位提醒，供安卓端导入。</p><div className="settings-actions"><button type="button" disabled={!canEdit||snapshot.busy||syncBusy} onClick={()=>void exportAndroidConcertReminders()}>导出安卓提醒</button></div></section>
           <section className="settings-entry"><h3>关联应用</h3><div className="settings-links"><a href="https://qiledger.pages.dev/" target="_blank" rel="noopener noreferrer">Qi-Ledger <ExternalLink size={13}/></a><a href="https://qihub.pages.dev/" target="_blank" rel="noopener noreferrer">QiHub 工作台 <ExternalLink size={13}/></a></div></section>
 
-          {canEditAccount&&<details className="settings-entry settings-disclosure"><summary><strong>历史导入备注</strong><span>管理</span></summary>
-            <FestivalNoteRepairCard key={actualScope} scope={actualScope}
+          {canEditAccount&&<details className="settings-entry settings-disclosure" open={noteRepairSession.getSnapshot().open}
+            onToggle={event=>{if(event.currentTarget.isConnected)noteRepairSession.update({open:event.currentTarget.open});}}><summary><strong>历史导入备注</strong><span>管理</span></summary>
+            <FestivalNoteRepairCard key={actualScope+":"+noteRepairSession.epoch} session={noteRepairSession}
                 disabled={syncBusy||snapshot.busy}
                 preview={async()=>{
                   const scoped=accountRuntime.current;

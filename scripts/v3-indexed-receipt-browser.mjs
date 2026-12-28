@@ -5,10 +5,11 @@ import {build} from 'esbuild';
 import {chromium} from 'playwright';
 const bundle=(await build({stdin:{contents:`
 import React from 'react';import {createRoot} from 'react-dom/client';
-import {setStorageScope} from './src/storage';
+import {setStorageScope,currentStorageEpoch} from './src/storage';
 import {IndexedDbRecordRepository as Repo} from './src/infrastructure/indexedDb/recordRepository';
 import {IndexedDbRevisionLedger} from './src/infrastructure/indexedDb/revisionLedger';
 import {FestivalNoteRepairCard} from './src/ui/real/FestivalNoteRepairCard';
+import {keepNoteRepairSession} from './src/ui/real/noteRepairUiSession';
 import {V3SyncRuntime} from './src/infrastructure/createV3SyncRuntime';
 import {festivalHelpNote} from './src/core/application/repairTemplateNotes';
  setStorageScope('fixture-owner');const repo=new Repo('fixture-owner');
@@ -25,7 +26,27 @@ import {festivalHelpNote} from './src/core/application/repairTemplateNotes';
  const ledger={snapshot:async()=>new Map(),commitIfUnchanged:async()=>({deferredIds:[]})};
  const runtime=new V3SyncRuntime(repo,cloud,ledger);
  window.verified=()=>({writes,notes:[...rows.values()].map(r=>[r.record.id,r.record.note]),revisions:[...rows.values()].map(r=>r.serverRevision)});
- createRoot(document.getElementById('ui')).render(React.createElement(FestivalNoteRepairCard,{scope:'fixture-owner',preview:()=>runtime.previewFestivalNoteRepair(),apply:p=>runtime.applyFestivalNoteRepair(p)}));
+ const root=createRoot(document.getElementById('ui'));
+ let session=keepNoteRepairSession(null,'fixture-owner',currentStorageEpoch());
+ session.update({open:true});
+ const nextFrame=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+ const render=()=>root.render(React.createElement('details',{open:session.getSnapshot().open,
+  onToggle:e=>{if(e.currentTarget.isConnected)session.update({open:e.currentTarget.open})}},
+  React.createElement('summary',{},'Owner note repair'),
+  React.createElement(FestivalNoteRepairCard,{session,preview:()=>runtime.previewFestivalNoteRepair(),apply:async p=>{
+   const result=await runtime.applyFestivalNoteRepair(p);
+   // Real workspace refresh unmounts before the old card receives its reply.
+   root.render(React.createElement('p',{},'Reloading owner archive'));
+   await nextFrame();render();await nextFrame();
+   return result;
+ }})));
+ window.retireNoteOwner=()=>{
+   const previous=session;session=keepNoteRepairSession(session,'other',currentStorageEpoch()+1);
+   previous.update({info:'This private receipt must not reappear'});
+   session.update({open:true});
+   render();
+ };
+ render();
 }};
 `,resolveDir:process.cwd(),loader:'tsx'},bundle:true,write:false,format:'iife',platform:'browser',define:{'import.meta.env':'{}'}})).outputFiles[0].text;
 const browser=await chromium.launch({headless:true,...(process.env.QIHUB_BROWSER_EXE?{executablePath:process.env.QIHUB_BROWSER_EXE}:{})});
@@ -61,16 +82,21 @@ try{
  await a.getByRole('button',{name:'清理选中的 1 条'}).click();
  await a.waitForFunction(()=>!document.querySelector('button:disabled')&&window.verified().writes===1,{},{timeout:5000}).catch(async()=>{throw Error(JSON.stringify({status:await a.getByRole('status').textContent(),verified:await a.evaluate(()=>window.verified())}));});
  assert.match(await a.getByRole('status').textContent(),/1 \/ 1/);
+ assert.equal(await a.locator('details').evaluate(e=>e.open),true);
  const ok=await a.evaluate(()=>window.verified());assert.equal(ok.writes,1);assert.equal(ok.notes.find(x=>x[0]==='case-0')[1],'');assert.equal(ok.notes.find(x=>x[0]==='case-2')[1],'my seat');
  await a.getByRole('button',{name:'撤销本轮清理'}).click();
  await a.waitForFunction(()=>!document.querySelector('button:disabled')&&window.verified().writes===2,{},{timeout:5000}).catch(async()=>{throw Error(JSON.stringify({status:await a.getByRole('status').textContent(),verified:await a.evaluate(()=>window.verified())}));});
  assert.match(await a.getByRole('status').textContent(),/1 \/ 1/);
  const undone=await a.evaluate(()=>window.verified());assert.equal(undone.writes,2);
  assert.equal(undone.notes.find(x=>x[0]==='case-0')[1],undone.notes.find(x=>x[0]==='case-1')[1]);
+ await a.evaluate(()=>window.retireNoteOwner());
+ await a.getByRole('button',{name:'预览重复的功能说明'}).waitFor();
+ assert.equal(await a.getByRole('status').count(),0);
+ assert.equal(await a.getByRole('button',{name:'撤销本轮清理'}).count(),0);
  const denied=await a.evaluate(async()=>{const ledger=await window.fixture.ledger(); const b=await ledger.snapshot();
   window.fixture.setStorageScope('other');window.fixture.setStorageScope('fixture-owner');
   let r=false,l=false;try{await window.fixture.repo.readCurrentForUpload('case-0')}catch{r=true}
   try{await ledger.commitIfUnchanged(b,[{id:'case-0',revision:'a'.repeat(64)}])}catch{l=true}
   return r&&l;});assert.equal(denied,true);
- assert.deepEqual(errors,[]);console.log(JSON.stringify({fixture:2000,changes:12,previous:proof.previous,indexed:proof.indexed,concurrentEditPreserved:true,oldAccountEpochRefused:true,ui:{previewOnly:true,manualSelection:true,verifiedCloudReceipt:true,rollback:true,personalNotePreserved:true}},null,2));
+ assert.deepEqual(errors,[]);console.log(JSON.stringify({fixture:2000,changes:12,previous:proof.previous,indexed:proof.indexed,concurrentEditPreserved:true,oldAccountEpochRefused:true,ui:{previewOnly:true,manualSelection:true,verifiedCloudReceipt:true,rollback:true,personalNotePreserved:true,retainedThroughRealReactUnmountAndRemount:true,closedOverOldOwnerReceiptRefused:true}},null,2));
 }finally{await browser.close();}

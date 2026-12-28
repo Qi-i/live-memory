@@ -31,6 +31,7 @@
   },
   "scripts": {
     "test:template-note-repair": "node scripts/template-note-repair-tests.mjs",
+    "test:unbased-media-proof": "node scripts/unbased-media-proof-tests.mjs",
     "dev": "vite --configLoader runner --host 0.0.0.0 --port 5173",
     "dev:local": "vite --configLoader runner --host 127.0.0.1 --port 5173",
     "typecheck": "tsc --noEmit",
@@ -40,7 +41,7 @@
     "test:concert-themes": "node scripts/concert-theme-tests.mjs",
     "test:concert-catalog": "node scripts/concert-catalog-handoff-tests.mjs && node scripts/ticket-receipt-handoff-tests.mjs",
     "test:ticket-watch": "node scripts/ticket-watch-tests.mjs",
-    "check": "npm run test && npm run test:template-note-repair && npm run test:qihub-native && npm run test:concert-themes && npm run test:concert-catalog && npm run test:ticket-watch && npm run build",
+    "check": "npm run test && npm run test:template-note-repair && npm run test:unbased-media-proof && npm run test:qihub-native && npm run test:concert-themes && npm run test:concert-catalog && npm run test:ticket-watch && npm run build",
     "preview": "vite preview --configLoader runner --host 0.0.0.0 --port 5174"
   },
   "dependencies": {

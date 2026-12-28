@@ -1,6 +1,6 @@
 import type { AppSettings, EventRecord } from "../domain";
 import { inspectLegacyV3Adoption } from "../core/application/inspectLegacyV3Adoption";
-import { recordRevision, recordContentEqual } from "../core/sync/revision";
+import { recordRevision, recordContentEqual, stableSerialize } from "../core/sync/revision";
 import { matchesNoteFix, planFestivalNotes, type NotePlan, type NoteResult } from "../core/application/repairTemplateNotes";
 import { blankRecord } from "../seeds";
 import { composeQiHubMemoryRecord, type QiHubMemoryCommand } from "./qihubNativeMemoryFields";
@@ -20,6 +20,7 @@ import { bootstrapEquivalentBaselines, type BaselineBootstrapReport } from "../c
 import type { SyncPhase, SyncRunResult } from "../core/application/synchronizeRecords";
 import type { CloudRecordEnvelope } from "../core/ports/CloudRecordAdapter";
 import {cleanImportInstructions,previewImportInstructions,type ImportInstructionApproval} from "../core/application/cleanImportInstructions";
+import {readInlineOriginal,verifyUnbasedMedia,type MediaProofReceipt} from "../core/application/verifyUnbasedMedia";
 
 async function verifyAccountMediaCache<T>(operation: () => Promise<T>): Promise<T> {
   try { return await operation(); }
@@ -146,6 +147,122 @@ export class V3SyncRuntime {
     if(!Number.isSafeInteger(offset)||offset<0)throw Error("V3_REVIEW_INVALID_OFFSET");
     const baseline=await this.ledger.snapshot();
     return reviewMigrationReadOnly(this.local,this.remote,{read:id=>baseline.get(id)},undefined,Date.now(),offset);
+  }
+
+  /** Explicit read-only proof for one no-baseline media conflict. Never use
+   * a poster already in a rendering cache, signed URL or role alone as an
+   * original-byte comparison. No storage uploads/SQL/record mutations. */
+  private async inspectUnbasedMedia(item:MigrationReviewItem){
+    const scope=this.local.scope, epoch=currentStorageEpoch();
+    const guard=()=>{
+      if(this.remote.provider!=="secure-account"||!this.remote.includeMedia||
+         this.remote.accountScope!==scope||currentStorageScope()!==scope||
+         currentStorageEpoch()!==epoch)throw Error("V3_ACCOUNT_SESSION_CHANGED");
+    };
+    guard();
+    if(item.action!=="unbased-divergence"||item.evidence!=="media"||
+       !item.localRevision||!item.remoteRevision||await this.remote.writerMode()!=="v3")
+      throw Error("V3_RECORD_REVIEW_STALE");
+    const read=async()=>{
+      const values=await Promise.all([this.local.byId(item.id),this.remote.readSecureRecord(item.id),this.ledger.snapshotFor(item.id)]);
+      guard();return values;
+    };
+    const [local,cloud,baseline]=await read();
+    if(!local||!cloud||baseline.has(item.id)||
+      await recordRevision(local,true)!==item.localRevision||
+      await recordRevision(cloud.record,true)!==item.remoteRevision)throw Error("V3_RECORD_REVIEW_STALE");
+    // Record revisions deliberately ignore transport metadata. Capture exact
+    // stored values too: a new inline original with an old Storage path
+    // must never sneak into a previously reviewed no-baseline merge.
+    const localContent=stableSerialize(local),cloudContent=stableSerialize(cloud.record);
+    guard();
+    const readPrivate=(asset:EventRecord["media"][number])=>this.remote.readVerifiedOriginalForQiHub(asset);
+    const result=await verifyUnbasedMedia(local,cloud.record,async asset=>{
+      const inline=await readInlineOriginal(asset);
+      guard();
+      if(inline)return inline;
+      if(!asset.storagePath||/^(?:data:|blob:)/i.test(asset.src??""))throw Error("V3_LOCAL_ORIGINAL_NOT_PROVEN");
+      // If a display URL is stored, it must point to this exact immutable
+      // private reference; a mutable external URL can denote another image.
+      if(asset.src){
+        const url=new URL(asset.src);
+        const path=decodeURIComponent(url.pathname);
+        if(asset.source!=="supabase"||url.protocol!=="https:"||
+           !path.endsWith("/storage/v1/object/sign/echo-v3-media-staging/"+asset.storagePath))
+          throw Error("V3_LOCAL_ORIGINAL_NOT_PROVEN");
+      }
+      return readPrivate(asset);
+    },readPrivate,guard);
+    const requireCurrent=async()=>{
+      const [freshLocal,freshCloud,freshBaseline]=await read();
+      if(!freshLocal||!freshCloud||freshBaseline.has(item.id)||
+        freshCloud.serverRevision!==cloud.serverRevision||
+        stableSerialize(freshLocal)!==localContent||stableSerialize(freshCloud.record)!==cloudContent)
+        throw Error("V3_RECORD_REVIEW_STALE");
+      guard();
+    };
+    await requireCurrent();
+    const receipt:MediaProofReceipt={...result.summary};
+    if("proposed" in result){
+      const value=stableSerialize({localContent,cloudContent,version:cloud.serverRevision,
+        originals:[...result.originals.entries()].sort(([a],[b])=>a.localeCompare(b)),scope,epoch});
+      const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));
+      receipt.proofToken=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+    }
+    guard();
+    return {result,receipt,local,cloud,baseline,guard,requireCurrent,scope};
+  }
+
+  async previewUnbasedMedia(item:MigrationReviewItem):Promise<MediaProofReceipt>{
+    // Only an in-memory review token and counts leave this layer, not any
+    // image hashes, references, local originals or owner credentials.
+    return (await this.inspectUnbasedMedia(item)).receipt;
+  }
+
+  /** Explicit second action after byte-proven preview. Recompute the proof
+   * and compare exact token; retain original local record before any change.
+   * Existing owner-scoped media staging, record CAS and local CAS remain the
+   * only write path. A lost receipt is never retried blindly. */
+  async mergeVerifiedUnbasedMedia(item:MigrationReviewItem,proofToken:string):Promise<void>{
+    const checked=await this.inspectUnbasedMedia(item);
+    const {result,receipt,local,cloud,baseline,guard,requireCurrent,scope}=checked;
+    if(!("proposed" in result)||!proofToken||receipt.proofToken!==proofToken)
+      throw Error("V3_RECORD_REVIEW_STALE");
+    const {saveHistoryRecoveryBackup}=await import("./indexedDb/historyRecoveryBackup");
+    await saveHistoryRecoveryBackup(scope,[local]);
+    await requireCurrent();
+    let verified:CloudRecordEnvelope=cloud;
+    if(!result.summary.cloudPreservesAll){
+      // Only a lossless union uses the remote CAS. An identical or enriched
+      // verified cloud record only needs a local reconciliation.
+      const accepted=await this.remote.compareAndSwap(result.proposed,cloud.serverRevision);
+      guard();
+      const row=await this.remote.readSecureRecord(item.id);guard();
+      if(!row||row.serverRevision!==accepted.serverRevision||
+         await recordRevision(row.record,true)!==await recordRevision(accepted.record,true)||
+         !recordContentEqual(row.record,result.proposed,false)||
+         stableSerialize(row.record.mediaTombstones??[])!==stableSerialize(result.proposed.mediaTombstones??[])||
+         row.record.media.length!==result.originals.size||new Set(row.record.media.map(a=>a.id)).size!==result.originals.size||
+         row.record.media.some(a=>!a.storagePath?.match(/\/([a-f0-9]{64})\.(?:jpg|png|webp|gif|avif)$/)||
+           a.storagePath.match(/\/([a-f0-9]{64})\.(?:jpg|png|webp|gif|avif)$/)?.[1]!==result.originals.get(a.id)))
+        throw Error("V3_RECORD_READBACK_MISMATCH");
+      verified=row;
+    }
+    const next=await this.remote.prepareIncoming(verified.record);guard();
+    const newest=await this.remote.readSecureRecord(item.id);guard();
+    const now=await this.local.byId(item.id);
+    if(!now||stableSerialize(now)!==stableSerialize(local)||
+       !newest||newest.serverRevision!==verified.serverRevision||
+       stableSerialize(newest.record)!==stableSerialize(verified.record)||
+       (await this.ledger.snapshotFor(item.id)).has(item.id))
+      throw Error("V3_RECORD_REVIEW_STALE");
+    // If a local writer changed anything during the cloud operation, leave
+    // that newer local record alone; cloud already contains the full union.
+    await this.local.saveExactIfUnchanged(next,local);guard();
+    const expected=await recordRevision(next,true),saved=await this.local.byId(item.id);
+    if(!saved||await recordRevision(saved,true)!==expected)throw Error("V3_RECORD_READBACK_MISMATCH");
+    const acknowledged=await this.ledger.commitIfUnchanged(baseline,[{id:item.id,revision:expected}]);guard();
+    if(acknowledged.deferredIds.length)throw Error("V3_RECORD_REVIEW_STALE");
   }
 
   async recoverCloudHistory(selected:readonly import("../core/application/recoverUnbasedHistory").HistoryApproval[]){

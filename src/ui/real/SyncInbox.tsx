@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Cloud, CloudDownload, X } from "lucide-react";
 import type { MigrationReview,MigrationReviewItem } from "../../core/application/reviewMigrationReadOnly";
 import type { SyncStatusMessage } from "../../core/application/auditSyncReadOnly";
+import type { MediaProofReceipt } from "../../core/application/verifyUnbasedMedia";
 import "./syncInbox.css";
 
 const fieldNames:Record<string,string>={title:"演出名称",date:"日期",time:"时间",city:"城市",venue:"场馆",address:"地址",coordinates:"坐标",artists:"艺人",lineup:"阵容",price:"票价",publicPriceRange:"票价范围",seat:"座位",companions:"同行人",tags:"标签",note:"备注",setlist:"歌单",sourceChannel:"购买平台",sourceUrl:"来源链接",media:"图片",mediaTombstones:"图片删除记录",status:"观看状态",recordState:"场次状态",deletedAt:"回收站状态",favorite:"收藏",category:"演出类型",colors:"配色",importConfidence:"导入信息",ticketPlatform:"票务平台",tourName:"巡演主题"};
@@ -34,6 +35,8 @@ function formatTime(raw?:string){
 type Props={issue:SyncStatusMessage|null; revision:number; busy:boolean; ready:boolean; connecting?:boolean; reconnect?:()=>void; blockedMedia?:readonly string[];
   inspect:(offset:number)=>Promise<MigrationReview>; sync:()=>Promise<boolean|undefined>;
   choose:(item:MigrationReviewItem,side:"cloud"|"local")=>Promise<void>;
+  proveMedia?:(item:MigrationReviewItem)=>Promise<MediaProofReceipt>;
+  mergeMedia?:(item:MigrationReviewItem,proofToken:string)=>Promise<void>;
 };
 type Selection={item:MigrationReviewItem;side:"local"|"cloud"};
 const selectable=(item:MigrationReviewItem)=>Boolean(["conflict","unbased-divergence"].includes(item.action)&&item.localRevision&&item.remoteRevision);
@@ -45,7 +48,7 @@ const failureText=(err:unknown)=>{
   if(/READBACK/i.test(s))return "写入后未能核实，请重新检查";
   return "未能确认同步结果，请重试";
 };
-export function SyncInbox({issue,revision,busy,ready,connecting=!ready,reconnect,blockedMedia=[],inspect,sync,choose}:Props){
+export function SyncInbox({issue,revision,busy,ready,connecting=!ready,reconnect,blockedMedia=[],inspect,sync,choose,proveMedia,mergeMedia}:Props){
   const [open,setOpen]=useState(false);
   const [page,setPage]=useState(0);
   const [refresh,setRefresh]=useState(0);
@@ -57,6 +60,9 @@ export function SyncInbox({issue,revision,busy,ready,connecting=!ready,reconnect
   const [failures,setFailures]=useState<Record<string,string>>({});
   const [progress,setProgress]=useState("");
   const [notice,setNotice]=useState("");
+  const [proofs,setProofs]=useState<Record<string,MediaProofReceipt>>({});
+  const [proofId,setProofId]=useState("");
+  const proofGeneration=useRef(0);
   const drawer=useRef<HTMLDialogElement>(null);
   const trigger=useRef<HTMLButtonElement>(null);
   const service=useRef(inspect);service.current=inspect;
@@ -82,6 +88,33 @@ export function SyncInbox({issue,revision,busy,ready,connecting=!ready,reconnect
     .finally(()=>{if(current)setReading(false);});
     return ()=>{current=false;};
   },[open,ready,page,refresh,revision]);
+  useEffect(()=>{
+    proofGeneration.current++;
+    setProofs({});setProofId("");
+    return ()=>{proofGeneration.current++;};
+  },[open,ready,page,refresh,revision]);
+  async function inspectOriginals(item:MigrationReviewItem){
+    if(!proveMedia||proofId||writeLock.current||busy)return;
+    const generation=proofGeneration.current;
+    setProofId(item.id);
+    try{
+      const proof=await proveMedia(item);
+      if(generation===proofGeneration.current)setProofs(previous=>({...previous,[item.id]:proof}));
+    }catch{
+      if(generation===proofGeneration.current)setProofs(previous=>({...previous,[item.id]:{state:"unverified",reason:"bytes"}}));
+    }finally{if(generation===proofGeneration.current)setProofId("");}
+  }
+  async function confirmOriginalUnion(item:MigrationReviewItem){
+    const receipt=proofs[item.id];
+    if(!mergeMedia||receipt?.state!=="verified"||!receipt.proofToken||writeLock.current||busy||proofId)return;
+    writeLock.current=true;setApplying(true);setNotice("");setError("");
+    try{
+      await mergeMedia(item,receipt.proofToken);
+      setNotice("原件已按校验结果完整保留，修复完成。");
+      setChoices(old=>Object.fromEntries(Object.entries(old).filter(([id])=>id!==item.id)));
+    }catch(error){setNotice(failureText(error));}
+    finally{writeLock.current=false;setApplying(false);setRefresh(value=>value+1);}
+  }
   async function apply(){
     if(writeLock.current||busy)return;
     writeLock.current=true;setApplying(true);setError("");setNotice("");
@@ -101,9 +134,12 @@ export function SyncInbox({issue,revision,busy,ready,connecting=!ready,reconnect
     }catch(e){setRefresh(n=>n+1);setNotice(failureText(e));}
     finally{writeLock.current=false;setApplying(false);setProgress("");}
   }
-  const isBusy=busy||applying;
+  const isBusy=busy||applying||Boolean(proofId);
   const selectedCount=Object.keys(choices).length;
   const candidates=report?.items.filter(selectable)??[];
+  // An unverified original conflict is not eligible for a bulk side-choice.
+  // Explicit manual choices still exist and use the normal revision guard.
+  const bulkCandidates=candidates.filter(item=>item.evidence!=="media");
   const pick=(item:MigrationReviewItem,side:"cloud"|"local")=>setChoices(prev=>({...prev,[item.id]:{item,side}}));
   function start(){setPage(0);setReport(null);setChoices({});setFailures({});setNotice("");setOpen(true);}
   return <>
@@ -119,12 +155,23 @@ export function SyncInbox({issue,revision,busy,ready,connecting=!ready,reconnect
         {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
         {!ready?(connecting?<p role="status">正在连接当前账号的云端。</p>:!issue&&<p role="status">尚未连接账号云端。</p>):reading&&!report?<p role="status">正在读取本机和云端档案…</p>:report&&<>
           <h3>{report.total?`有差异的档案 · ${report.total}`:"当前没有档案内容差异"}</h3>
-          {candidates.length>1&&<div className="v3-inbox-actions"><button type="button" disabled={isBusy||reading} onClick={()=>setChoices(Object.fromEntries(candidates.map(item=>[item.id,{item,side:"cloud" as const}])))}>{report.truncated||page?"本页":"全部"}采用云端（{candidates.length}）</button></div>}
+          {bulkCandidates.length>1&&<div className="v3-inbox-actions"><button type="button" disabled={isBusy||reading} onClick={()=>setChoices(Object.fromEntries(bulkCandidates.map(item=>[item.id,{item,side:"cloud" as const}])))}>{bulkCandidates.length===candidates.length?(report.truncated||page?"本页":"全部")+"采用云端":"采用可批量选择的云端版本"}（{bulkCandidates.length}）</button></div>}
           {report.items.map(item=><details key={item.id}><summary><span>{item.title}</span><small>{blockedMedia.includes(item.id)?"图片待核验":captions[item.action]}</small></summary>
             <p>{explainSyncItem(item)}</p>
             {blockedMedia.includes(item.id)&&<p>上次同步未能读取或保存这场演出的原图。原档案保留，可重新同步。</p>}
             <p className="v3-inbox-times">本机 {item.localPresent?formatTime(item.localModifiedAt):"无记录"}<br/>云端 {item.remotePresent?formatTime(item.remoteModifiedAt):"无记录"}（北京时间）</p>
             {!!item.differences?.length&&<dl>{item.differences.map(d=><div key={d.field}><dt>{fieldNames[d.field]??d.field}</dt><dd><small>本机</small>{d.local}</dd><dd><small>云端</small>{d.cloud}</dd></div>)}</dl>}
+            {proveMedia&&item.action==="unbased-divergence"&&item.evidence==="media"&&<>
+              <div className="v3-inbox-actions"><button type="button" disabled={isBusy||reading} onClick={()=>void inspectOriginals(item)}>{proofId===item.id?"正在校验图片原件…":"核对图片原件（只读）"}</button></div>
+              {proofs[item.id]&&<p role="status">{(()=>{
+                const p=proofs[item.id];
+                if(p.state==="unverified")return "未能证明所有原件一致或可无损合并。两端原件继续保留，未修改任何档案。";
+                return `原件已校验：共有 ${p.shared}，本机独有 ${p.localOnly}，云端独有 ${p.cloudOnly}。`+
+                  (p.cloudPreservesAll?"云端可完整保留两端原件及可见信息；仍需本人明确确认。":"已生成保留双方原件的合并预览；暂不覆盖任何一端。");
+              })()}</p>}
+              {mergeMedia&&proofs[item.id]?.state==="verified"&&proofs[item.id]?.proofToken&&
+                <div className="v3-inbox-actions"><button type="button" disabled={isBusy||reading} onClick={()=>void confirmOriginalUnion(item)}>确认无损合并</button></div>}
+            </>}
             {failures[item.id]&&<p role="alert">{failures[item.id]}</p>}
             {selectable(item)&&<div className="v3-inbox-actions"><button disabled={isBusy||reading} aria-pressed={choices[item.id]?.side==="cloud"} onClick={()=>pick(item,"cloud")}>采用云端版本</button><button disabled={isBusy||reading} aria-pressed={choices[item.id]?.side==="local"} onClick={()=>pick(item,"local")}>保留本机版本</button></div>}
           </details>)}

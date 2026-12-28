@@ -183,7 +183,14 @@ await page.close();
   await page.route("**/*",r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
   await page.goto(origin+"/five-all");await page.getByRole("button",{name:"查看账号同步状态"}).click();
   const d=page.getByRole("dialog",{name:"档案同步"});
-  await d.getByRole("button",{name:"全部采用云端（5）"}).click();
+  await d.getByRole("heading",{name:"有差异的档案 · 5"}).waitFor();
+  // Original conflicts cannot inherit a blanket cloud choice. Explicit
+  // per-row review still permits a deliberate manual selection.
+  assert.equal(await d.getByRole("button",{name:"全部采用云端（5）"}).count(),0);
+  for(const row of await d.locator("details").all()){
+    await row.locator("summary").click();
+    await row.getByRole("button",{name:"采用云端版本"}).click();
+  }
   await d.getByRole("button",{name:"确认采用"}).click();
   await d.getByText("已采用 5 条。").waitFor();
   await d.getByRole("heading",{name:"当前没有档案内容差异"}).waitFor();

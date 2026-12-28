@@ -71,6 +71,17 @@ export class IndexedDbRecordRepository implements RecordRepository {
     return this.byId(id);
   }
 
+  /** No-baseline original proof is bound to the exact stored representation:
+   * canonical media revisions omit transport URLs and therefore cannot detect
+   * every possible legacy inline-byte replacement with an old Storage path. */
+  async saveExactIfUnchanged(record:EventRecord,expected:EventRecord):Promise<void>{
+    if(record.id!==expected.id)throw Error("V3_RECORD_KEY_MISMATCH");
+    await this.withCurrent(record.id,"readwrite",(current,store)=>{
+      if(!current||stableSerialize(current)!==stableSerialize(expected))throw new LocalRevisionChanged(record.id);
+      store.put(normalizeRecord(record));
+    });
+  }
+
   applyUploadReceipt(expected:EventRecord,receipt:EventRecord,includeMedia:boolean):Promise<boolean>{
     if(expected.id!==receipt.id)return Promise.reject(Error("V3_SYNC_RECEIPT_IDENTITY_MISMATCH"));
     return this.withCurrent(expected.id,"readwrite",(row,store)=>{
