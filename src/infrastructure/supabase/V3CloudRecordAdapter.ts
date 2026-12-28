@@ -20,6 +20,7 @@ interface RpcResult {
 export interface V3RpcClient {
   from(table: string): {
     select(columns: string, options?: { count: "exact" }): {
+      eq(column:string,value:string):{limit(n:number):PromiseLike<RpcResult>};
       order(column: string, options: { ascending: boolean }): {
         range(from: number, through: number): PromiseLike<RpcResult>;
       };
@@ -156,6 +157,22 @@ export class SupabaseV3RecordAdapter implements CloudRecordAdapter {
     const blob=await this.mediaTransport.readVerifiedOriginal(asset);
     await this.guardIdentity();
     return blob;
+  }
+
+  /** Point read through the very same owner-scoped RLS view as sync. Never infer
+   * deletion from an incomplete inventory or a missing record. No signed media. */
+  async readSecureRecord(id:string):Promise<CloudRecordEnvelope|undefined>{
+    if(this.provider!=="secure-account"||!id.trim())throw Error("V3_POINT_READ_SCOPE_REQUIRED");
+    await this.guardIdentity();
+    const {data,error,count}=await this.client.from("live_memory_v3_secure_records")
+      .select("id,payload,v3_revision",{count:"exact"}).eq("id",id).limit(2);
+    await this.guardIdentity();
+    if(error)throw rpcFailure(error.message);
+    if(!Array.isArray(data)||!Number.isSafeInteger(count)||count!==data.length||data.length>1)throw Error("V3_POINT_READ_AMBIGUOUS");
+    if(!data.length)return;
+    const row=parseRow(data[0]);
+    if(row.record.id!==id)throw Error("V3_POINT_READ_WRONG_RECORD");
+    return row;
   }
 
   async listForSync(): Promise<CloudRecordEnvelope[]> {
