@@ -1,5 +1,5 @@
 import type { EventRecord } from "../../domain";
-import { currentStorageScope, normalizeRecord, storageScopeKey } from "../../storage";
+import { currentStorageScope, currentStorageEpoch, normalizeRecord, storageScopeKey } from "../../storage";
 import { LocalRevisionChanged, type RecordRepository, type AppliedRemoteBatch } from "../../core/ports/RecordRepository";
 import { recordContentEqual, stableSerialize } from "../../core/sync/revision";
 import { inspectLegacyV3Adoption } from "../../core/application/inspectLegacyV3Adoption";
@@ -18,8 +18,14 @@ const DB_BASE_NAME = "echo-archive-v2";
  * be overwritten by a network result based on an earlier snapshot.
  */
 export class IndexedDbRecordRepository implements RecordRepository {
+  private readonly epoch=currentStorageEpoch();
   constructor(readonly scope: string) {
     if (!scope.trim()) throw new Error("A scoped record repository cannot use the anonymous database");
+  }
+
+  /** Explicit detail/review: no unrelated record or poster leaves IndexedDB. */
+  async byId(id:string):Promise<EventRecord|undefined>{
+    return this.withCurrent(id,"readonly",row=>row);
   }
 
   async list(): Promise<EventRecord[]> {
@@ -29,11 +35,50 @@ export class IndexedDbRecordRepository implements RecordRepository {
       const req = tx.objectStore(RECORD_STORE).getAll();
       let value: EventRecord[] = [];
       req.onsuccess = () => {
+        if(!this.inScope()){tx.abort();return;}
         value = (req.result as EventRecord[]).map(normalizeRecord).sort((a, b) => b.date.localeCompare(a.date));
       };
-      tx.oncomplete = () => { db.close(); resolve(value); };
+      tx.oncomplete = () => { db.close(); try{this.checkScope();resolve(value);}catch(error){reject(error);} };
       tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Record read aborted")); };
       tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Record read failed")); };
+    });
+  }
+
+  // The live re-read before a network CAS and the transaction after its reply
+  // are deliberately separate. No database transaction crosses the network.
+  // Never emulate this with a memoized snapshot: a second tab can edit during either await.
+  private async withCurrent<T>(id:string,mode:IDBTransactionMode,
+    inspect:(row:EventRecord|undefined,store:IDBObjectStore)=>T):Promise<T>{
+    if(!id.trim())throw Error("V3_INVALID_RECORD_ID");
+    const db=await this.open();
+    return new Promise<T>((resolve,reject)=>{
+      let value:T,cause:unknown;
+      let tx:IDBTransaction;
+      try{this.checkScope();tx=db.transaction(RECORD_STORE,mode);}catch(error){db.close();reject(error);return;}
+      const store=tx.objectStore(RECORD_STORE),req=store.get(id);
+      req.onsuccess=()=>{
+        try{this.checkScope();const row=req.result?normalizeRecord(req.result):undefined;
+          if(row&&row.id!==id)throw Error("V3_RECORD_KEY_MISMATCH");
+          value=inspect(row,store);}
+        catch(error){cause=error;tx.abort();}
+      };
+      tx.oncomplete=()=>{db.close();try{this.checkScope();resolve(value);}catch(error){reject(error);}};
+      tx.onabort=()=>{db.close();reject(cause??tx.error??Error("Scoped record operation aborted"));};
+    });
+  }
+
+  readCurrentForUpload(id:string):Promise<EventRecord|undefined>{
+    return this.byId(id);
+  }
+
+  applyUploadReceipt(expected:EventRecord,receipt:EventRecord,includeMedia:boolean):Promise<boolean>{
+    if(expected.id!==receipt.id)return Promise.reject(Error("V3_SYNC_RECEIPT_IDENTITY_MISMATCH"));
+    return this.withCurrent(expected.id,"readwrite",(row,store)=>{
+      const result=applyRemoteAgainstLive([expected],[receipt],row?[row]:[],{includeMedia});
+      if(!result.acceptedIds.length)return false;
+      const merged=result.records[0];
+      if(JSON.stringify(row)!==JSON.stringify(merged))store.put(normalizeRecord(merged));
+      return true;
     });
   }
 
@@ -104,7 +149,7 @@ export class IndexedDbRecordRepository implements RecordRepository {
       const currentRequest = store.get(record.id);
       let preconditionError: Error | null = null;
       currentRequest.onsuccess = () => {
-        if (currentStorageScope() !== this.scope) {
+        if (!this.inScope()) {
           preconditionError = new Error("Account changed before record save committed");
           tx.abort();
           return;
@@ -213,7 +258,7 @@ export class IndexedDbRecordRepository implements RecordRepository {
       req.onsuccess = () => {
         // All get/compare/put work occurs in this same live IndexedDB
         // transaction. Do not await a network promise inside this callback.
-        if (currentStorageScope() !== this.scope) {
+        if (!this.inScope()) {
           tx.abort();
           return;
         }
@@ -236,7 +281,7 @@ export class IndexedDbRecordRepository implements RecordRepository {
           reject(new Error("Remote batch finished without a validated write plan"));
           return;
         }
-        resolve(planned);
+        try{this.checkScope();resolve(planned);}catch(error){reject(error);}
       };
       tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Remote batch transaction aborted")); };
       tx.onerror = () => { db.close(); reject(tx.error ?? new Error("Remote batch transaction failed")); };
@@ -244,10 +289,11 @@ export class IndexedDbRecordRepository implements RecordRepository {
   }
 
   private checkScope(): void {
-    if (currentStorageScope() !== this.scope) {
+    if (!this.inScope()) {
       throw new Error("Account scope changed while preparing a database operation");
     }
   }
+  private inScope(){return currentStorageScope()===this.scope&&currentStorageEpoch()===this.epoch;}
 
   private async open(): Promise<IDBDatabase> {
     this.checkScope();
@@ -267,7 +313,7 @@ export class IndexedDbRecordRepository implements RecordRepository {
       };
       request.onsuccess = () => {
         const db = request.result;
-        if (currentStorageScope() !== this.scope) {
+        if (!this.inScope()) {
           db.close();
           reject(new Error("Account switched while opening scoped IndexedDB"));
           return;
