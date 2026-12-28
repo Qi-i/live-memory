@@ -32,13 +32,14 @@ import { WatchPromotion } from "../../WatchPromotion";
 import { blankRecord } from "../../seeds";
 import { ShareStudio, type ShareFormat } from "../../shareStudio";
 import { duplicateRecordForNextShow } from "../../recordActions";
+import {readReceiptPointer,ledgerOwnerTag,ledgerReceiptUrl,exactActiveConcert} from "../../core/application/ticketReceiptHandoff";
 import { createConcertReminderHandoff } from "../../core/application/concertReminderHandoff";
 import { readConcertCatalogRequest, createConcertCatalogReply } from "../../core/application/concertCatalogHandoff";
 import { hasPersonalCloudConnection,loadUserProfileBinding,settingsFromProfileBinding,saveUserProfileBinding,signInStorageWithAccount,hasSupabaseConfig } from "../../supabase";
 import { TicketWatchEntry } from "../../TicketWatchEntry";
 import { ConfirmDialog, ImageZoom, ImportDrawer } from "../../overlays";
 import { V3MigrationPanel } from "../system/V3MigrationPanel";
-import { ImportInstructionCleanup } from "../system/ImportInstructionCleanup";
+import { FestivalNoteRepairCard } from "./FestivalNoteRepairCard";
 import { AccountSettingsCard, ArchiveViewSettings } from "./AccountSettingsCard";
 import { ActionToolbar, WorkspaceShell } from "../system/WorkspaceShell";
 import { useDialogBehavior } from "../useDialogBehavior";
@@ -158,7 +159,8 @@ function RecordMediaPreview({media,onOpen}:{
     <small>{mediaKindLabels[media.kind]}{media.title?" · "+media.title:""}</small>
   </button>;
 }
-function RecordDetail({record,onClose,onEdit,onDuplicate,onTrash,onShare,onZoom,recordSync}:{
+function RecordDetail({record,onClose,onEdit,onDuplicate,onTrash,onShare,onZoom,recordSync,receiptUrl}:{
+  receiptUrl?:string|null;
   record:EventRecord;onClose:()=>void;onEdit?:(record:EventRecord)=>void;
   onDuplicate?:(record:EventRecord)=>void;onTrash?:(record:EventRecord)=>void;
   onShare:(record:EventRecord)=>void;
@@ -218,6 +220,7 @@ function RecordDetail({record,onClose,onEdit,onDuplicate,onTrash,onShare,onZoom,
       </section>}
       <footer>
         <div className="v3-real-detail-actions">
+          {receiptUrl&&<a className="v3-receipt-link" href={receiptUrl} rel="noreferrer" aria-label="在账本查找本场演出关联的购票记录">查找关联账单</a>}
           <button type="button" onClick={()=>onShare(record)}>分享本场</button>
           {onDuplicate&&<button type="button" onClick={()=>onDuplicate(record)}>复制为下一场</button>}
           {onTrash&&<button className="v3-real-detail-danger" type="button" onClick={()=>onTrash(record)}>移入回收站</button>}
@@ -574,7 +577,7 @@ export function V3RealWorkspace() {
     return ()=>{alive=false;};
   },[access.mode,access.user?.id,validScope,reload]);
   useEffect(()=>{setNotice("");setSyncIssue(null);setMapEditor(null);setRestorePreview(null);setSharing(false);setCardMenu(null);},[access.mode,access.user?.id]);
-  const records=snapshot.scope===actualScope?snapshot.records:[];
+  const records=useMemo(()=>snapshot.scope===actualScope?snapshot.records:[],[snapshot.scope,snapshot.records,actualScope]);
   const captionsNeedThemes=mode==="海报"?cardFields.poster.theme:mode==="列表"&&cardFields.list.theme;
   const captionThemes=useMemo(()=>{
     const result=new Map<string,string>();
@@ -585,6 +588,23 @@ export function V3RealWorkspace() {
     }
     return result;
   },[actualScope,captionsNeedThemes,snapshot.records,snapshot.scope]);
+  const ticketIntent=useRef(readReceiptPointer(window.location.hash));
+  const [scopeHash,setScopeHash]=useState({scope:"",tag:""});
+  useEffect(()=>{
+    let active=true;if(!accountScope)return;
+    void ledgerOwnerTag(accountScope).then(tag=>{if(active&&currentStorageScope()===accountScope)setScopeHash({scope:accountScope,tag});}).catch(()=>{});
+    return()=>{active=false;};
+  },[accountScope]);
+  useEffect(()=>{
+    const intent=ticketIntent.current;
+    if(!intent||!accountScope||scopeHash.scope!==accountScope||!scopeHash.tag||
+       currentStorageScope()!==accountScope||snapshot.scope!==accountScope||snapshot.busy||snapshot.error)return;
+    ticketIntent.current=null;
+    if(window.location.hash.startsWith("#qi-ticket-v1:"))window.history.replaceState(window.history.state,"",window.location.pathname+window.location.search);
+    const matched=exactActiveConcert(snapshot.records,intent,scopeHash.tag);
+    if(matched)setSelectedId(matched);
+    else setNotice("当前账号没有可打开的对应演出。");
+  },[snapshot,accountScope,scopeHash]);
   const catalogReplySent=useRef("");
   useEffect(()=>{
     const request=readConcertCatalogRequest(window.location.search);
@@ -600,9 +620,10 @@ export function V3RealWorkspace() {
   const measurePoster=(id:string,ratio:number)=>{
     setPosterRatios(previous=>previous[id]===ratio?previous:{...previous,[id]:ratio});
   };
-  const model=useMemo(()=>describeRealArchive(records,search),[records,search]);
+  const visibleModel=useMemo(()=>describeRealArchive(records),[records]);
+  const model=useMemo(()=>search.trim()?describeRealArchive(records,search):visibleModel,[records,search,visibleModel]);
   const facets=useMemo(()=>{
-    const all=describeRealArchive(records).records;
+    const all=visibleModel.records;
     return {
       cities:[...new Set(all.map(row=>row.city.trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"zh")),
       years:[...new Set(all.map(row=>row.date.slice(0,4)).filter(y=>/^\d{4}$/.test(y)))].sort().reverse(),
@@ -610,7 +631,7 @@ export function V3RealWorkspace() {
       artists:archiveArtistOptions(all),
       tags:[...new Set(all.flatMap(row=>row.tags).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"zh")),
     };
-  },[records]);
+  },[visibleModel]);
   const active=useMemo(()=>model.records.filter(row=>
     matchesArchiveFacets(row,{status:filterStatus,city:filterCity,year:filterYear,category:filterCategory,artist:filterArtist})&&
     (!filterFrom||row.date>=filterFrom)&&
@@ -640,13 +661,13 @@ export function V3RealWorkspace() {
     favoritesOnly?{key:"favorite",label:"仅收藏",clear:()=>setFavoritesOnly(false)}:null,
     sortMode!=="date"||sortDirection!=="desc"?{key:"sort",label:sortLabels[sortMode]+(sortDirection==="asc"?"升序":"降序"),clear:()=>{setSortMode("date");setSortDirection("desc");}}:null,
   ];
-  const visibleModel=useMemo(()=>describeRealArchive(records),[records]);
+
   const pageFacets=page==="统计"?insightSelection.stats:page==="城市"?insightSelection.city:null;
   const pageModel=useMemo(()=>pageFacets&&countArchiveFacets(pageFacets)>0
     ?describeRealArchive(visibleModel.records.filter(row=>matchesInsightFacets(row,pageFacets)))
     :visibleModel,[visibleModel,pageFacets]);
   const shareCandidates=page==="档案"?active:pageModel.records;
-  const selected=records.find(row=>row.id===selectedId);
+  const selected=useMemo(()=>selectedId?records.find(row=>row.id===selectedId&&!row.deletedAt):undefined,[records,selectedId]);
   const canEditLocal=validScope && access.mode==="device" && actualScope==="device-local";
   const canEditAccount=validScope && access.mode==="account" &&
     actualScope===cloudMode.scope && cloudMode.mode==="v3";
@@ -1186,7 +1207,7 @@ export function V3RealWorkspace() {
       ? <RecordEditor record={editing.draft} cloudMediaSyncEnabled={false}
           onCancel={()=>setEditing(null)} onSave={saveLocalDraft}/>
       : selected
-        ? <RecordDetail record={selected} onClose={()=>setSelectedId(null)}
+        ? <RecordDetail record={selected} receiptUrl={accountScope&&scopeHash.scope===accountScope&&selected.category==="concert"&&!selected.deletedAt?ledgerReceiptUrl(scopeHash.tag,selected.id):null} onClose={()=>setSelectedId(null)}
             onEdit={canEdit?startEdit:undefined}
             onDuplicate={canEdit?requestDuplicate:undefined}
             onTrash={canEdit?setDeleteCandidate:undefined}
@@ -1419,21 +1440,21 @@ export function V3RealWorkspace() {
           <section className="settings-entry"><h3>关联应用</h3><div className="settings-links"><a href="https://qiledger.pages.dev/" target="_blank" rel="noopener noreferrer">Qi-Ledger <ExternalLink size={13}/></a><a href="https://qihub.pages.dev/" target="_blank" rel="noopener noreferrer">QiHub 工作台 <ExternalLink size={13}/></a></div></section>
 
           {canEditAccount&&<details className="settings-entry settings-disclosure"><summary><strong>历史导入备注</strong><span>管理</span></summary>
-            <ImportInstructionCleanup key={actualScope}
+            <FestivalNoteRepairCard key={actualScope} scope={actualScope}
                 disabled={syncBusy||snapshot.busy}
                 preview={async()=>{
                   const scoped=accountRuntime.current;
-                  if(!scoped||scoped.scope!==currentStorageScope())throw Error("V3_ACCOUNT_SESSION_CHANGED");
-                  const result=await scoped.runtime.previewHistoricalImportCleanup();
+                  if(!canEditAccount||!scoped||scoped.scope!==currentStorageScope()||syncInFlight.current)throw Error("请等待本轮同步完成或重新登录。");
+                  const result=await scoped.runtime.previewFestivalNoteRepair();
                   if(scoped!==accountRuntime.current||scoped.scope!==currentStorageScope())throw Error("V3_ACCOUNT_SESSION_CHANGED");
                   return result;
                 }}
-                clean={async approved=>{
+                apply={async approved=>{
                   const scoped=accountRuntime.current;
-                  if(!scoped||scoped.scope!==currentStorageScope()||syncInFlight.current)throw Error("V3_ACCOUNT_SESSION_CHANGED");
+                  if(!canEditAccount||!scoped||scoped.scope!==currentStorageScope()||syncInFlight.current)throw Error("请等待本轮同步完成或重新登录。");
                   syncInFlight.current=true;
                   try{
-                    return await scoped.runtime.cleanHistoricalImports(approved);
+                    return await scoped.runtime.applyFestivalNoteRepair(approved);
                   }finally{
                     syncInFlight.current=false;
                     if(scoped===accountRuntime.current&&scoped.scope===currentStorageScope())setReload(n=>n+1);
