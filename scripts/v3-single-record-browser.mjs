@@ -26,7 +26,8 @@ const current={...old,title:"新版 App",seat:"云端座位"};
 await local.insertMissingAtomic((await local.list()).length?[]:[old,other]);
 let checks=0,writes=0;
 const cloud={provider:"secure-account",accountScope:scope,identity,includeMedia:true,writerMode:async()=>"v3",
-listForSync:async()=>{checks++;return [current,other].map(record=>({record:structuredClone(record),serverRevision:"4"}))},
+readSecureRecord:async wanted=>{checks++;return [current,other].filter(record=>record.id===wanted).map(record=>({record:structuredClone(record),serverRevision:"4"}))[0]},
+listForSync:async()=>{throw Error("Unrequested full inventory")},
 prepareIncoming:async row=>row,compareAndSwap:async()=>{writes++;throw Error("cloud write blocked")}};
 const runtime=new V3SyncRuntime(local,cloud,ledger);
 window.proof=async()=>({checks,writes,cloud:current.title,title:(await local.list()).find(row=>row.id===id).title,backup:(await latestHistoryRecoveryBackup(scope))?.records.map(row=>row.title)});
