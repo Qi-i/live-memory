@@ -1,9 +1,10 @@
 import type { AppSettings, EventRecord } from "../domain";
 import { inspectLegacyV3Adoption } from "../core/application/inspectLegacyV3Adoption";
 import { recordRevision, recordContentEqual } from "../core/sync/revision";
+import { matchesNoteFix, planFestivalNotes, type NotePlan, type NoteResult } from "../core/application/repairTemplateNotes";
 import { blankRecord } from "../seeds";
 import { composeQiHubMemoryRecord, type QiHubMemoryCommand } from "./qihubNativeMemoryFields";
-import { currentStorageScope } from "../storage";
+import { currentStorageScope, currentStorageEpoch } from "../storage";
 import { getAccountClient, makeSupabaseClient } from "../supabase";
 import { hasVerifiedOfflineMedia, persistVerifiedOfflineMedia, resolveMediaSource } from "../mediaCache";
 import { SupabaseV3MediaTransport, V3_PRIVATE_MEDIA_BUCKET, type V3MediaStorageClient } from "./supabase/V3MediaTransport";
@@ -55,8 +56,86 @@ export class V3SyncRuntime {
     }, Date.now());
   }
 
+  async previewFestivalNoteRepair(): Promise<NotePlan> {
+    const scope=this.local.scope;
+    const epoch=currentStorageEpoch();
+    if(currentStorageScope()!==scope)throw Error("账号已切换");
+    const rows=await this.readAuthenticatedV3ManifestForQiHub();
+    if(currentStorageScope()!==scope||currentStorageEpoch()!==epoch)throw Error("账号已切换");
+    return planFestivalNotes(scope,epoch,rows);
+  }
+
+  // One explicitly selected, owner-scoped batch. Standard V3 RPC guards
+  // the user, revision, and staged media. No admin key and no cash fields.
+  async applyFestivalNoteRepair(plan:NotePlan):Promise<NoteResult[]> {
+    const scope=this.local.scope;
+    const guard=()=>{if(!scope||scope!==plan.scope||currentStorageScope()!==scope||currentStorageEpoch()!==plan.epoch)throw Error("账号已切换");};
+    guard();
+    if(!plan.fixes.length||plan.fixes.length>25||new Set(plan.fixes.map(f=>f.id)).size!==plan.fixes.length)
+      throw Error("请选择 1–25 条不同的记录");
+    const original=await this.readAuthenticatedV3ManifestForQiHub();
+    const local=await this.local.list();
+    const localById=new Map(local.map(r=>[r.id,r]));
+    const remoteById=new Map(original.map(r=>[r.record.id,r]));
+    // Preflight all items before writing any; never trample an offline edit.
+    for(const f of plan.fixes) {
+      const row=remoteById.get(f.id), here=localById.get(f.id);
+      if(!row||!here||!(await matchesNoteFix(row,f,true))||!recordContentEqual(here,row.record,true)||
+          row.record.media.some(m=>m.storagePath&&m.src))
+        throw Error("档案已变化，或本机尚未同步。请刷新预览。");
+    }
+    const touched=new Set<string>();
+    for(const f of plan.fixes) {
+      guard();
+      const row=remoteById.get(f.id)!;
+      touched.add(f.id);
+      try {
+        const committed=await this.remote.compareAndSwapQiHubMetadata({...row.record,note:f.after},row);
+        if(!(await matchesNoteFix(committed,f,false)))break;
+      } catch {break;} // A lost reply must be reconciled by reading, never retry blind.
+    }
+    guard();
+    const current=await this.readAuthenticatedV3ManifestForQiHub();
+    const map=new Map(current.map(row=>[row.record.id,row]));
+    const result:NoteResult[]=[];
+    const forLocal:EventRecord[]=[];
+    for(const f of plan.fixes) {
+      const row=map.get(f.id);
+      if(touched.has(f.id)&&row&&await matchesNoteFix(row,f,false)){
+        result.push({id:f.id,state:"verified",revision:row.serverRevision});
+        forLocal.push({...row.record,media:localById.get(f.id)!.media});
+      }else result.push({id:f.id,state:touched.has(f.id)?"unverified":"conflict"});
+    }
+    guard();
+    if(forLocal.length){
+      // A private browser may run out of IndexedDB quota. Do not discard an
+      // independently verified cloud receipt or resubmit that transaction.
+      const localDone=new Set<string>();
+      try {
+        const baseLedger=await this.ledger.snapshot();
+        guard();
+        const applied=await this.local.applyRemoteIfUnchanged(local,forLocal,{includeMedia:true});
+        const accepted=new Set(applied.acceptedIds);
+        guard();
+        const reconciled=await this.ledger.commitIfUnchanged(baseLedger,await Promise.all(forLocal.filter(r=>accepted.has(r.id))
+          .map(async r=>({id:r.id,revision:await recordRevision(r,true)}))));
+        for(const id of accepted)if(!reconciled.deferredIds.includes(id))localDone.add(id);
+      } catch { /* Local reconciliation may be retried by the normal writer. */ }
+      guard();
+      for(const r of result) if(r.state==="verified"&&!localDone.has(r.id))r.localSyncPending=true;
+    }
+    return result;
+  }
+
   /** Shows only private, in-browser conflict metadata. Never writes any record. */
   async review(recordId?:string): Promise<MigrationReview> {
+    if(recordId!==undefined&&this.remote.provider==="secure-account"){
+      const [here,there,base]=await Promise.all([this.local.byId(recordId),this.remote.readSecureRecord(recordId),this.ledger.snapshotFor(recordId)]);
+      if(this.local.scope!==this.remote.accountScope||currentStorageScope()!==this.local.scope)throw Error("V3_ACCOUNT_SESSION_CHANGED");
+      return reviewMigrationReadOnly({scope:this.local.scope,list:async()=>here?[here]:[]},{
+        accountScope:this.remote.accountScope,provider:this.remote.provider,identity:this.remote.identity,
+        includeMedia:this.remote.includeMedia,list:async()=>there?[there]:[]},{read:id=>base.get(id)},recordId,Date.now());
+    }
     const baseline = await this.ledger.snapshot();
     return reviewMigrationReadOnly(this.local, this.remote, {
       read: (id) => baseline.get(id),
@@ -110,15 +189,12 @@ export class V3SyncRuntime {
   /** A deliberate per-record choice, fenced by the exact content the user saw. */
   async resolveRecordConflict(id:string,choice:"local"|"cloud",expectedLocal:string,expectedCloud:string,backupLocal=false):Promise<void>{
     if(this.remote.provider!=="secure-account"||await this.remote.writerMode()!=="v3"||currentStorageScope()!==this.local.scope)throw Error("当前账号无法修改云端档案");
-    const baseline=await this.ledger.snapshot();
-    const snapshot=await this.local.list();
-    const here=snapshot.find(row=>row.id===id);
-    const there=(await this.remote.listForSync()).find(row=>row.record.id===id);
+    const [baseline,here,there]=await Promise.all([this.ledger.snapshotFor(id),this.local.byId(id),this.remote.readSecureRecord(id)]);
     if(!here||!there||await recordRevision(here,true)!==expectedLocal||await recordRevision(there.record,true)!==expectedCloud)throw Error("档案已变化，请重新读取差异后选择");
     if(currentStorageScope()!==this.local.scope)throw Error("账号已切换");
     let accepted:CloudRecordEnvelope=there;
     if(choice==="local"){
-      const current=(await this.local.list()).find(row=>row.id===id);
+      const current=await this.local.byId(id);
       if(!current||await recordRevision(current,true)!==expectedLocal)throw Error("本机档案已变化，请重新读取");
       accepted=await this.remote.compareAndSwap(here,there.serverRevision);
     }else{
@@ -127,13 +203,12 @@ export class V3SyncRuntime {
         const {saveHistoryRecoveryBackup}=await import("./indexedDb/historyRecoveryBackup");
         await saveHistoryRecoveryBackup(this.local.scope,[here]);
       }
-      const current=(await this.remote.listForSync()).find(row=>row.record.id===id);
+      const current=await this.remote.readSecureRecord(id);
       if(!current||current.serverRevision!==there.serverRevision||await recordRevision(current.record,true)!==expectedCloud)throw Error("云端档案已变化，请重新读取");
     }
-    const applied=await this.local.applyRemoteIfUnchanged(snapshot,[accepted.record],{includeMedia:true});
-    if(!applied.acceptedIds.includes(id))throw Error("本机出现新修改，请重新读取差异");
+    await this.local.saveIfUnchanged(accepted.record,here);
     const expected=await recordRevision(accepted.record,true);
-    const saved=(await this.local.list()).find(row=>row.id===id);
+    const saved=await this.local.byId(id);
     if(!saved||await recordRevision(saved,true)!==expected)throw Error("V3_RECORD_READBACK_MISMATCH");
     const result=await this.ledger.commitIfUnchanged(baseline,[{id,revision:expected}]);
     if(result.deferredIds.length)throw Error("同步记录已变化，请刷新确认结果");
