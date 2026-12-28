@@ -1,0 +1,17 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {createHash} from "node:crypto";
+import ts from "typescript";
+const src=readFileSync(new URL("../src/core/application/ticketReceiptHandoff.ts",import.meta.url),"utf8");
+const code=ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+const {ledgerOwnerTag,ledgerReceiptUrl,readReceiptPointer,exactActiveConcert}=await import("data:text/javascript;base64,"+Buffer.from(code).toString("base64"));
+const tag=await ledgerOwnerTag("synthetic-a"),other=await ledgerOwnerTag("synthetic-b"),id="concert-test-001";
+assert.equal(tag,createHash('sha256').update('qiledger-livememory-owner-v1:synthetic-a').digest('hex'));assert.notEqual(tag,other);
+const url=new URL(ledgerReceiptUrl(tag,id));assert.equal(url.origin,"https://qiledger.pages.dev");assert.equal(url.search,"");
+const ptr=readReceiptPointer(url.hash);assert.deepEqual(ptr,{ownerScopeTag:tag,recordId:id});
+for(const bad of [url.hash+'/next',url.hash+'#',url.hash+'&token=x',"#"+id,url.hash.replace(id,'id/x')])assert.equal(readReceiptPointer(bad),null);
+const row={id,category:"concert",deletedAt:null};
+assert.equal(exactActiveConcert([row],ptr,tag),id);assert.equal(exactActiveConcert([row],ptr,other),null);
+for(const rows of [[],[row,row],[{...row,deletedAt:'yes'}],[{...row,category:'festival'}],[{...row,id:'different'}]])assert.equal(exactActiveConcert(rows,ptr,tag),null);
+assert.equal(ledgerReceiptUrl(tag,'abc/def/ghi'),null);assert.equal(ledgerReceiptUrl('x',id),null);
+console.log("Two origins, exact active record, owner switch, duplicates, deleted, non-concert and malformed pointers verified; no credential is transferred.");
