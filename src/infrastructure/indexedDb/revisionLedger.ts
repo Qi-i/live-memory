@@ -1,4 +1,4 @@
-import { currentStorageScope } from "../../storage";
+import { currentStorageScope, currentStorageEpoch } from "../../storage";
 import { createBaselineKey, type RevisionEntry } from "../../core/sync/baselines";
 import type { LedgerCommitResult, LedgerSnapshot, RevisionLedger } from "../../core/ports/RevisionLedger";
 
@@ -26,6 +26,7 @@ export class IndexedDbRevisionLedger implements RevisionLedger {
     readonly provider: "personal" | "account" | "secure-account",
     readonly identity: string,
     private readonly prefix: string,
+    private readonly epoch:number,
   ) {}
 
   static async create(
@@ -33,8 +34,27 @@ export class IndexedDbRevisionLedger implements RevisionLedger {
     provider: "personal" | "account" | "secure-account",
     identity: string,
   ): Promise<IndexedDbRevisionLedger> {
+    const epoch=currentStorageEpoch();
     const prefix = await createBaselineKey(accountScope, provider, identity);
-    return new IndexedDbRevisionLedger(accountScope, provider, identity, prefix + ":");
+    if(currentStorageScope()!==accountScope||currentStorageEpoch()!==epoch)
+      throw Error("V3 ledger account changed while preparing its identity");
+    return new IndexedDbRevisionLedger(accountScope, provider, identity, prefix + ":",epoch);
+  }
+
+  /** A scoped baseline read, keyed by provider, owner and record; not a global inventory audit. */
+  async snapshotFor(id:string):Promise<LedgerSnapshot>{
+    if(!id.trim())throw Error("V3_INVALID_RECORD_ID");
+    const db=await this.open();
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction(STORE,"readonly"),req=tx.objectStore(STORE).get(this.prefix+id);
+      let result:LedgerSnapshot=new Map(),cause:unknown;
+      req.onsuccess=()=>{try{this.checkScope();if(req.result){
+        if(req.result.key!==this.prefix+id)throw Error("V3_BASELINE_KEY_MISMATCH");
+        result=this.readPartition([req.result]);
+      }}catch(e){cause=e;tx.abort();}};
+      tx.oncomplete=()=>{db.close();try{this.checkScope();resolve(result);}catch(e){reject(e);}};
+      tx.onabort=tx.onerror=()=>{db.close();reject(cause??tx.error??Error("V3_BASELINE_READ_INTERRUPTED"));};
+    });
   }
 
   async snapshot(): Promise<LedgerSnapshot> {
@@ -46,7 +66,7 @@ export class IndexedDbRevisionLedger implements RevisionLedger {
       let snapshot = new Map<string, string>();
       let validationError: Error | null = null;
       request.onsuccess = () => {
-        if (currentStorageScope() !== this.accountScope) {
+        if (!this.inScope()) {
           validationError = new Error("Account switched during revision ledger read");
           tx.abort();
           return;
@@ -58,7 +78,7 @@ export class IndexedDbRevisionLedger implements RevisionLedger {
           tx.abort();
         }
       };
-      tx.oncomplete = () => { db.close(); resolve(snapshot); };
+      tx.oncomplete = () => { db.close();try{this.checkScope();resolve(snapshot);}catch(error){reject(error);} };
       tx.onabort = () => { db.close(); reject(validationError ?? tx.error ?? new Error("Ledger read aborted")); };
       tx.onerror = () => { db.close(); reject(validationError ?? tx.error ?? new Error("Ledger read failed")); };
     });
@@ -86,18 +106,21 @@ export class IndexedDbRevisionLedger implements RevisionLedger {
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE, "readwrite");
       const store = tx.objectStore(STORE);
-      const request = store.getAll();
+      const only=pending.size===1?[...pending.keys()][0]:undefined;
+      const request = only!==undefined?store.get(this.prefix+only):store.getAll();
       const acknowledgedIds: string[] = [];
       const deferredIds: string[] = [];
       let validationError: Error | null = null;
       request.onsuccess = () => {
-        if (currentStorageScope() !== this.accountScope) {
+        if (!this.inScope()) {
           validationError = new Error("Account switched before revision ledger commit");
           tx.abort();
           return;
         }
         try {
-          const current = this.readPartition(request.result as StoredEntry[]);
+          const raw=only!==undefined?(request.result?[request.result]:[]):request.result;
+          if(only!==undefined&&raw.some((r:StoredEntry)=>r.key!==this.prefix+only))throw Error("V3_BASELINE_KEY_MISMATCH");
+          const current = this.readPartition(raw as StoredEntry[]);
           for (const [id, revision] of pending) {
             if (current.get(id) !== expected.get(id)) {
               deferredIds.push(id);
@@ -111,7 +134,7 @@ export class IndexedDbRevisionLedger implements RevisionLedger {
           tx.abort();
         }
       };
-      tx.oncomplete = () => { db.close(); resolve({ acknowledgedIds, deferredIds }); };
+      tx.oncomplete = () => { db.close();try{this.checkScope();resolve({ acknowledgedIds, deferredIds });}catch(error){reject(error);} };
       tx.onabort = () => { db.close(); reject(validationError ?? tx.error ?? new Error("Ledger commit aborted")); };
       tx.onerror = () => { db.close(); reject(validationError ?? tx.error ?? new Error("Ledger commit failed")); };
     });
@@ -132,10 +155,11 @@ export class IndexedDbRevisionLedger implements RevisionLedger {
   }
 
   private checkScope(): void {
-    if (currentStorageScope() !== this.accountScope) {
+    if (!this.inScope()) {
       throw new Error("V3 ledger account scope does not match active user");
     }
   }
+  private inScope(){return currentStorageScope()===this.accountScope&&currentStorageEpoch()===this.epoch;}
 
   private async open(): Promise<IDBDatabase> {
     this.checkScope();
@@ -148,7 +172,7 @@ export class IndexedDbRevisionLedger implements RevisionLedger {
       };
       request.onerror = () => reject(request.error ?? new Error("Revision ledger unavailable"));
       request.onsuccess = () => {
-        if (currentStorageScope() !== this.accountScope) {
+        if (!this.inScope()) {
           request.result.close();
           reject(new Error("User changed while opening revision ledger"));
           return;
