@@ -15,6 +15,7 @@ import {
 } from "./domain";
 import { makeMedia, nowIso } from "./media";
 import { normalizeLegacyAssetUrl } from "./posterRegistry";
+import { applyMediaLeases, type LeaseEdits } from "./mediaLeases";
 
 const DB_NAME = "echo-archive-v2";
 const DB_VERSION = 1;
@@ -32,6 +33,8 @@ const MIGRATION_DONE_KEY = "echoArchiveV2MigrationDone";
 let dbPromise: Promise<IDBDatabase> | null = null;
 let dbPromiseName = "";
 let storageScope = "";
+let storageEpoch = 0;
+export function currentStorageEpoch(){return storageEpoch;}
 let allowLegacyScopeMigration = false;
 let guestRecords: EventRecord[] = [];
 
@@ -61,6 +64,7 @@ export function setStorageScope(scope: string, allowLegacyMigration = false) {
   const normalized = normalizeStorageScope(scope);
   if (storageScope === normalized && allowLegacyScopeMigration === allowLegacyMigration) return;
   const previousDb = dbPromise;
+  storageEpoch++;
   storageScope = normalized;
   allowLegacyScopeMigration = allowLegacyMigration;
   dbPromise = null;
@@ -204,6 +208,37 @@ export async function saveRecord(record: EventRecord) {
     writeFallbackRecords(rows);
   }
   return next;
+}
+
+/** Rotate temporary URLs without rewriting archive content. Do not fall back
+ * to a localStorage read/modify/write: it cannot serialize concurrent tabs.
+ * With IndexedDB unavailable the view can use a session-only lease; offline
+ * image bytes are still maintained separately by the scoped media cache. */
+export async function commitMediaLeases(changes:LeaseEdits, scope:string, epoch:number):Promise<number>{
+  const valid=()=>!!scope&&storageScope===scope&&storageEpoch===epoch&&!isGuestSession();
+  if(!valid())throw Error("档案账号已切换");
+  if(!changes.size)return 0;
+  let db:IDBDatabase;
+  try{db=await openDb();}catch{if(!valid())throw Error("档案账号已切换");return 0;}
+  if(!valid())throw Error("档案账号已切换");
+  return new Promise<number>((resolve,reject)=>{
+    const tx=db.transaction(RECORD_STORE,"readwrite"), store=tx.objectStore(RECORD_STORE);
+    let writes=0,cause:unknown;
+    tx.oncomplete=()=>valid()?resolve(writes):reject(Error("档案账号已切换"));
+    tx.onabort=()=>reject(cause??tx.error??Error("图片链接缓存未提交"));
+    for(const id of changes.keys()){
+      const read=store.get(id);
+      read.onsuccess=()=>{
+        try{
+          if(!valid())throw Error("档案账号已切换");
+          const row=read.result as EventRecord|undefined;
+          if(!row)return;
+          const changed=applyMediaLeases(row,changes);
+          if(changed!==row){store.put(changed);writes++;}
+        }catch(error){cause=error;tx.abort();}
+      };
+    }
+  });
 }
 
 export async function deleteRecord(id: string) {
