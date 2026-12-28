@@ -2,8 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { AppSettings, EventRecord, MediaAsset } from "./domain";
 import { defaultSettings } from "./domain";
 import { nowIso } from "./media";
+import { changedMediaLeases, applyMediaLeasesToList } from "./mediaLeases";
 import {
   currentStorageScope,
+  currentStorageEpoch,
+  commitMediaLeases,
   deleteRecord,
   loadRecordsWithMigration,
   readSettings,
@@ -340,26 +343,29 @@ export function useAppController() {
     if (isGuest || !access.user || !hasPersonalCloudConnection(settings) || !settings.supabase.syncMedia || !cloudMediaPaths) return;
     let cancelled = false;
     const mediaScope = currentStorageScope();
+    const mediaEpoch = currentStorageEpoch();
 
     async function refresh(force = false, storagePath?: string) {
       if (mediaRefreshInFlight.current) return;
       if (!force && lastMediaRefreshAt.current && Date.now() - lastMediaRefreshAt.current < MEDIA_REFRESH_INTERVAL) return;
       mediaRefreshInFlight.current = true;
       const snapshot = recordsRef.current;
-      const before = mediaFingerprint(snapshot);
       try {
         const next = await refreshSignedMediaUrls(settings, snapshot, { force, storagePath });
         if (cancelled || currentStorageScope() !== mediaScope) return;
+        if (currentStorageEpoch() !== mediaEpoch) return;
         void preloadRecordMedia(next);
         lastMediaRefreshAt.current = Date.now();
-        if (mediaFingerprint(next) !== before) {
-          await replaceAllRecords(next);
-          if (!cancelled && currentStorageScope() === mediaScope) setRecords(next);
+        const changes=changedMediaLeases(snapshot,next);
+        if(changes.size){
+          await commitMediaLeases(changes,mediaScope,mediaEpoch);
+          if(!cancelled && currentStorageEpoch()===mediaEpoch) setRecords(current=>
+            currentStorageEpoch()===mediaEpoch?applyMediaLeasesToList(current,changes):current);
         }
       } catch (error) {
         if (force && !cancelled && currentStorageScope() === mediaScope) flash(friendlySupabaseErrorMessage(error, "云端图片刷新失败"));
       } finally {
-        if (currentStorageScope() === mediaScope) mediaRefreshInFlight.current = false;
+        if (currentStorageEpoch() === mediaEpoch) mediaRefreshInFlight.current = false;
       }
     }
 
@@ -457,17 +463,20 @@ export function useAppController() {
     if (mediaRefreshInFlight.current) return false;
     mediaRefreshInFlight.current = true;
     const refreshScope = currentStorageScope();
+    const refreshEpoch = currentStorageEpoch();
     const snapshot = recordsRef.current;
-    const before = mediaFingerprint(snapshot);
     try {
       const next = await refreshSignedMediaUrls(settings, snapshot, { force: true });
       if (currentStorageScope() !== refreshScope) return false;
+      if (currentStorageEpoch() !== refreshEpoch) return false;
       void preloadRecordMedia(next);
       lastMediaRefreshAt.current = Date.now();
-      if (mediaFingerprint(next) !== before) {
-        await replaceAllRecords(next);
+      const changes=changedMediaLeases(snapshot,next);
+      if (changes.size) {
+        await commitMediaLeases(changes,refreshScope,refreshEpoch);
         if (currentStorageScope() !== refreshScope) return false;
-        setRecords(next);
+        if(currentStorageEpoch()!==refreshEpoch)return false;
+        setRecords(current=>currentStorageEpoch()===refreshEpoch?applyMediaLeasesToList(current,changes):current);
       }
       flash("云端图片链接已刷新");
       return true;
@@ -475,7 +484,7 @@ export function useAppController() {
       if (currentStorageScope() === refreshScope) flash(friendlySupabaseErrorMessage(error, "云端图片刷新失败"));
       return false;
     } finally {
-      if (currentStorageScope() === refreshScope) mediaRefreshInFlight.current = false;
+      if (currentStorageEpoch() === refreshEpoch) mediaRefreshInFlight.current = false;
     }
   }
 
