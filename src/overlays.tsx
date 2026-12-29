@@ -1,4 +1,5 @@
-import { resolveMediaSource, useCachedMediaSrc } from "./mediaCache";
+import { observeOverlayMedia } from "./ui/observeOverlayMedia";
+import { mediaScopeVersion, peekResolvedMediaSource, resolveMediaSource, useCachedMediaSrc } from "./mediaCache";
 import {
   Check,
   Copy,
@@ -14,7 +15,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { FormEvent, ReactNode, useEffect, useState } from "react";
+import { FormEvent, ReactNode, useEffect, useId, useRef, useState } from "react";
 import type {
   EventCategory,
   EventRecord,
@@ -91,13 +92,14 @@ export function DetailDrawer({
   onSave: (record: EventRecord) => Promise<unknown>;
 }) {
   const modalRef = useDialogBehavior({ onClose, focusSelector: 'button[aria-label="关闭"]' });
+  const titleId = useId();
   const poster = primaryMedia(record);
   const tickets = mediaByKind(record, "ticket");
   const seatMaps = mediaByKind(record, "seatMap");
   const photos = mediaByKind(record, "livePhoto");
   return (
     <div ref={modalRef} className="overlay-backdrop" role="presentation" onClick={onClose}>
-      <aside className="record-detail-v2" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
+      <aside className="record-detail-v2" role="dialog" aria-labelledby={titleId} aria-modal="true" onClick={(event) => event.stopPropagation()}>
         <header className="overlay-header-v2">
           <button type="button" aria-label="关闭" onClick={onClose}><X /></button>
           <div>
@@ -109,15 +111,15 @@ export function DetailDrawer({
         </header>
 
         <section className="detail-hero-v2">
-          <button className="detail-cover-v2" type="button" onClick={() => poster && onZoom(poster)}><OverlayMedia media={poster} alt={record.title} fallback={<ImagePlus />} /></button>
+          <button className="detail-cover-v2" type="button" disabled={!poster} aria-label={poster?"查看海报原图":"暂无海报"} onClick={() => poster && onZoom(poster)}><OverlayMedia priority media={poster} alt={record.title} fallback={<ImagePlus />} /></button>
           <div className="detail-copy-v2">
             <span>{categoryLabels[record.category]} · {statusLabels[effectiveStatus(record)]}</span>
-            <h2>{record.title}</h2>
+            <h2 id={titleId}>{record.title || "演出详情"}</h2>
             <p>{record.artists.join(" / ") || "艺人待补"}</p>
             <div className="detail-facts-v2">
               <Info label="日期" value={formatDateCn(record.date, record.time)} />
               <Info label="场馆" value={`${record.city || "城市待补"} · ${record.venue || "场馆待补"}`} />
-              <Info label="票价" value={record.price ? `¥${record.price}` : record.publicPriceRange || "票价待补"} />
+              <Info label="票价" value={record.price != null ? `¥${record.price}` : record.publicPriceRange || "票价待补"} />
               <Info label="座位" value={record.seat || "座位待补"} />
               <Info label="同行" value={record.companions.join(" / ") || "未记录"} />
               <Info label="购买平台" value={<><PlatformLogo channel={record.sourceChannel}/>{sourceLabels[record.sourceChannel]}</>} />
@@ -130,12 +132,12 @@ export function DetailDrawer({
         <MediaSection title="座位图" items={seatMaps} onZoom={onZoom} />
         <MediaSection title="现场精选" items={photos} onZoom={onZoom} />
 
-        <section className="detail-text-v2">
-          <header><span>MEMORY NOTES</span><h3>现场记录</h3></header>
+        {Boolean(record.note || record.tags.length || record.setlist.length) && <section className="detail-text-v2">
+          <header><h3>现场记录</h3></header>
           {record.tags.length > 0 && <div>{record.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>}
-          <p>{record.note || "还没有写下演出记录。"}</p>
+          {record.note && <p>{record.note}</p>}
           {record.setlist.length > 0 && <ol>{record.setlist.map((song) => <li key={song}>{song}</li>)}</ol>}
-        </section>
+        </section>}
       </aside>
     </div>
   );
@@ -143,7 +145,7 @@ export function DetailDrawer({
 
 function MediaSection({ title, items, onZoom }: { title: string; items: MediaAsset[]; onZoom: (media: MediaAsset) => void }) {
   if (!items.length) return null;
-  return <section className="detail-media-v2"><header><span>{title}</span><strong>{items.length}</strong></header><div>{items.map((item) => <button key={item.id} type="button" onClick={() => onZoom(item)}><OverlayMedia media={item} alt={item.title || title} /></button>)}</div></section>;
+  return <section className="detail-media-v2"><header><span>{title}</span><strong>{items.length}</strong></header><div>{items.map((item) => <button key={item.id} aria-label={`查看${item.title || title}原图`} type="button" onClick={() => onZoom(item)}><OverlayMedia media={item} alt={item.title || title} /></button>)}</div></section>;
 }
 
 type MediaProcessState = "idle" | "processing" | "ready" | "error";
@@ -462,6 +464,8 @@ export function ImportDrawer({ onClose, onSave, flash }: { onClose: () => void; 
   const [ocrProgress, setOcrProgress] = useState("");
   const [importError, setImportError] = useState("");
   const requestClose = () => { if (!loading) onClose(); };
+  const importTitle = useId();
+  const instructionId = useId();
   const importRef = useDialogBehavior({ onClose: requestClose, allowEscape: !loading, focusSelector: '.editor-header-v2 button' });
 
   function updateDraft(id: string, patch: Partial<ImportDraft>) {
@@ -542,16 +546,17 @@ export function ImportDrawer({ onClose, onSave, flash }: { onClose: () => void; 
 
   return (
     <div ref={importRef} className="overlay-backdrop" onClick={loading ? undefined : requestClose}>
-      <aside className="import-drawer-v2" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
-        <header className="editor-header-v2"><div><span>BATCH IMPORT</span><h2>批量添加</h2><small>选择“海报 / 截图识别”可提取场次与票档；“仅海报导入”将原图存入档案。</small></div><button type="button" aria-label="关闭批量导入" disabled={loading} onClick={requestClose}><X /></button></header>
-        <textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="粘贴大麦、纷玩岛、票星球演出链接，或票务页文字。也可直接使用下方截图识别。" />
-        <div className="import-actions-v2"><button className="button primary" disabled={loading || !text.trim()} type="button" onClick={() => void parse()}>{loading ? <Loader2 className="spin" /> : <Sparkles />}识别链接/文字</button><label className="button ghost"><ImagePlus />海报 / 截图识别<input type="file" accept="image/*" multiple onChange={(event) => void importScreenshots(event.target.files)} /></label><label className="button ghost"><Upload />仅海报导入<input type="file" accept="image/*" multiple onChange={(event) => void importImages(event.target.files)} /></label>{ocrProgress && <span className="import-ocr-progress-v2">{ocrProgress}</span>}</div>
+      <aside className="import-drawer-v2" role="dialog" aria-labelledby={importTitle} aria-modal="true" onClick={(event) => event.stopPropagation()}>
+        <header className="editor-header-v2"><div><h2 id={importTitle}>批量添加</h2><small id={instructionId}>粘贴票务链接或文字以生成草稿。截图可识别；仅存海报会直接加入档案。</small></div><button type="button" aria-label="关闭批量导入" disabled={loading} onClick={requestClose}><X /></button></header>
+        <textarea aria-label="票务链接或文字" aria-describedby={instructionId} disabled={loading} value={text} onChange={(event) => setText(event.target.value)} placeholder="粘贴大麦、纷玩岛、票星球演出链接，或票务页文字。也可直接使用下方截图识别。" />
+        <div className="import-actions-v2"><button className="button primary" disabled={loading || !text.trim()} type="button" onClick={() => void parse()}>{loading ? <Loader2 className="spin" /> : <Sparkles />}识别链接/文字</button><label className="button ghost"><ImagePlus />海报 / 截图识别<input type="file" accept="image/*" multiple disabled={loading} onChange={(event) => void importScreenshots(event.target.files)} /></label><label className="button ghost"><Upload />仅海报导入<input type="file" accept="image/*" multiple disabled={loading} onChange={(event) => void importImages(event.target.files)} /></label>{ocrProgress && <span className="import-ocr-progress-v2" role="status">{ocrProgress}</span>}</div>
         {importError && <p className="import-error-v3" role="alert">{importError}</p>}
+        {drafts.length > 0 && <h3 className="import-drafts-title">待核对草稿 <span>{drafts.length}</span></h3>}
         <div className="import-drafts-v2">
           {drafts.map((draft) => (
             <article key={draft.id}>
               <div className="import-draft-poster-v2">
-                {draft.posterUrl ? <img src={draft.posterUrl} alt="" /> : <span><ImagePlus />海报待补</span>}
+                {draft.posterUrl ? <img src={draft.posterUrl} alt="" loading="lazy" decoding="async" /> : <span><ImagePlus />海报待补</span>}
               </div>
               <div className="import-draft-copy-v2">
                 <span>{categoryLabels[draft.category]} · 置信度 {Math.round(draft.importConfidence * 100)}%{draft.seatMapUrl ? " · 已识别座位图" : ""}{!draft.date ? " · 日期待核实" : ""}</span>
@@ -631,11 +636,39 @@ export function SyncConflictDialog({ conflicts, settings, onResolve, onDismiss }
   return <div ref={conflictRef} className="dialog-backdrop-v2" onClick={working ? undefined : onDismiss}><section className="conflict-dialog-v2" role="dialog" aria-modal="true" aria-label="处理云同步冲突" onClick={(event) => event.stopPropagation()}><header><span>SYNC CONFLICT</span><h2>{remaining.length} 条记录同时被修改</h2><p>选择本地或云端版本，不再静默覆盖。</p></header>{remaining.length > 1 && <div className="conflict-bulk-v2"><button className="button ghost" disabled={working} type="button" onClick={() => void resolveAll("local")}>全部保留本地</button><button className="button ghost" disabled={working} type="button" onClick={() => void resolveAll("cloud")}>全部保留云端</button></div>}<div>{remaining.map((conflict) => <article key={conflict.recordId}><strong>{conflict.title}</strong><p>本地：{new Date(conflict.localUpdatedAt).toLocaleString("zh-CN")}<br />云端：{new Date(conflict.cloudUpdatedAt).toLocaleString("zh-CN")}</p><div><button className="button primary" disabled={working} type="button" onClick={() => void resolveOne(conflict, "local")}>保留本地</button><button className="button ghost" disabled={working} type="button" onClick={() => void resolveOne(conflict, "cloud")}>保留云端</button></div></article>)}</div><footer><button className="button ghost" type="button" disabled={working} onClick={onDismiss}>稍后处理</button></footer></section></div>;
 }
 
-function OverlayMedia({ media, alt, fallback = "图片待补" }: { media?: MediaAsset; alt?: string; fallback?: ReactNode }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [media?.src]);
-  if (!media?.src || failed) return <span className="overlay-media-fallback">{media?.storagePath ? "云端图片待刷新" : fallback}</span>;
-  return <img src={media.src} alt={alt || ""} loading="lazy" decoding="async" onError={() => { setFailed(true); if (media.storagePath) window.dispatchEvent(new Event("live-memory:cloud-media-refresh")); }} />;
+function OverlayMedia({ media, alt, fallback = "图片待补", priority = false }: { media?: MediaAsset; alt?: string; fallback?: ReactNode; priority?: boolean }) {
+  const anchor = useRef<HTMLSpanElement>(null);
+  const [scope] = useState(mediaScopeVersion);
+  const [near, setNear] = useState(priority);
+  useEffect(() => {
+    if (near || !anchor.current || scope!==mediaScopeVersion()) return;
+    return observeOverlayMedia(anchor.current, () => { if(scope===mediaScopeVersion()) setNear(true); });
+  }, [near,scope]);
+  // No per-image cache subscriber or request before this thumbnail nears the viewport.
+  return near && media && scope===mediaScopeVersion()
+    ? <ResolvedOverlayMedia key={media.id} priority={priority} media={media} scope={scope} alt={alt || ""} fallback={fallback} />
+    : <span ref={anchor} className="overlay-media-fallback" aria-hidden="true">{media ? null : fallback}</span>;
+}
+
+function ResolvedOverlayMedia({media, scope, priority, alt, fallback}:{media:MediaAsset; scope:number; priority:boolean; alt:string; fallback:ReactNode}) {
+  // A visible detail from the old account must never restart its request in the new scope.
+  const [src,setSrc]=useState(()=>scope===mediaScopeVersion()?peekResolvedMediaSource(media):"");
+  useEffect(()=>{
+    let active=true;
+    const clear=()=>{active=false;setSrc("");};
+    window.addEventListener("live-memory:media-cache-scope",clear);
+    setSrc(scope===mediaScopeVersion()?peekResolvedMediaSource(media):"");
+    if (scope===mediaScopeVersion()) void resolveMediaSource(media)
+      .then(next=>{if(active && scope===mediaScopeVersion())setSrc(next);}).catch(()=>{if(active)setSrc("");});
+    return ()=>{active=false;window.removeEventListener("live-memory:media-cache-scope",clear);};
+  },[scope,media.id,media.src,media.storagePath,media.updatedAt]);
+  const [failed,setFailed] = useState("");
+  if (!src) return <span className="overlay-media-fallback">{media.src || media.storagePath ? "图片待显示" : fallback}</span>;
+  if (failed === src) return <span className="overlay-media-fallback">{media.storagePath ? "云端图片待刷新" : fallback}</span>;
+  return <img key={src} src={src} alt={alt} loading={priority?"eager":"lazy"} decoding="async" onError={() => {
+    setFailed(src);
+    if (media.storagePath) window.dispatchEvent(new Event("live-memory:cloud-media-refresh"));
+  }} />;
 }
 
 function Info({ label, value }: { label: string; value: ReactNode }) { return <p><span>{label}</span><strong>{value}</strong></p>; }

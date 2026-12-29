@@ -5,6 +5,20 @@ name: Deploy GitHub Pages
 on:
   workflow_dispatch:
     inputs:
+      expected_sha:
+        description: "Exact reviewed 40-character main commit SHA"
+        required: true
+        type: string
+      attach_demo_run_id:
+        description: "Optional explicit verified demo-only artifact run ID (leave blank to exclude)"
+        required: false
+        default: ""
+        type: string
+      attach_demo_sha:
+        description: "Optional exact demo-only artifact SHA (required with run ID)"
+        required: false
+        default: ""
+        type: string
       enable_account_ticket_watch:
         description: "Enable the account ticket-watch UI after migration 028 is verified"
         type: boolean
@@ -26,9 +40,45 @@ jobs:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      deployed_sha: ${{ steps.version.outputs.sha }}
     steps:
+      - name: Reject a stale or unreviewed manual release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          DISPATCH_SHA: ${{ github.sha }}
+          DISPATCH_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$DISPATCH_REF" = "refs/heads/main"
+          test "$DISPATCH_SHA" = "$EXPECTED_SHA"
+          current_sha="$(gh api "/repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq '.object.sha')"
+          test "$current_sha" = "$EXPECTED_SHA"
+      - name: Validate optional exact demo input
+        shell: bash
+        env:
+          DEMO_RUN: ${{ inputs.attach_demo_run_id }}
+          DEMO_SHA: ${{ inputs.attach_demo_sha }}
+        run: |
+          set -euo pipefail
+          if [ -n "$DEMO_RUN" ] || [ -n "$DEMO_SHA" ]; then
+            [[ "$DEMO_RUN" =~ ^[0-9]+$ ]]
+            [[ "$DEMO_SHA" =~ ^[0-9a-f]{40}$ ]]
+          fi
       - name: Check out repository
         uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.expected_sha }}
+      - name: Confirm the immutable checkout
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+
 
       - name: Set up Node.js
         uses: actions/setup-node@v5
@@ -50,63 +100,53 @@ jobs:
           VITE_ACCOUNT_SUPABASE_URL: ${{ vars.VITE_ACCOUNT_SUPABASE_URL || vars.VITE_SUPABASE_URL }}
           VITE_ACCOUNT_SUPABASE_ANON_KEY: ${{ vars.VITE_ACCOUNT_SUPABASE_ANON_KEY || vars.VITE_SUPABASE_ANON_KEY }}
 
-      - name: Attach verified V3 demo without changing production app
+      - name: Attach only explicitly selected, verified V3 demo
+        if: inputs.attach_demo_run_id != '' && inputs.attach_demo_sha != ''
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          EVENT_TYPE: ${{ github.event_name }}
-          TRIGGER_RUN: ${{ github.event.workflow_run.id }}
-          TRIGGER_SHA: ${{ github.event.workflow_run.head_sha }}
+          DEMO_RUN: ${{ inputs.attach_demo_run_id }}
+          DEMO_SHA: ${{ inputs.attach_demo_sha }}
         run: |
           set -euo pipefail
-          source_run=""
-          if [ "$EVENT_TYPE" = "workflow_run" ]; then
-            source_run="$TRIGGER_RUN"
-          else
-            source_run="$(gh run list --workflow v3-preview.yml --branch refactor/core-v3-architecture-20261108 --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty' || true)"
-          fi
-          if [ -z "$source_run" ]; then
-            echo "No approved V3 standalone preview artifact yet; production V2 stays available."
-            exit 0
-          fi
+          [[ "$DEMO_RUN" =~ ^[0-9]+$ ]]
+          [[ "$DEMO_SHA" =~ ^[0-9a-f]{40}$ ]]
+          gh api "/repos/${GITHUB_REPOSITORY}/actions/runs/$DEMO_RUN" | node -e '
+            let s="";process.stdin.on("data",x=>s+=x);process.stdin.on("end",()=>{
+              try {
+                const r=JSON.parse(s);
+                if(r.head_sha!==process.argv[1] || r.conclusion!=="success" || r.event!=="workflow_dispatch" ||
+                   r.head_branch!=="refactor/core-v3-architecture-20261108" ||
+                   r.head_repository?.full_name!==process.argv[2] ||
+                   !/^\.github\/workflows\/v3-preview\.yml(?:@.*)?$/.test(r.path||"")) process.exit(1);
+              } catch { process.exit(1); }
+            });
+          ' "$DEMO_SHA" "$GITHUB_REPOSITORY"
           mkdir -p "$RUNNER_TEMP/v3-preview"
-          if ! gh run download "$source_run" --name v3-static-preview --dir "$RUNNER_TEMP/v3-preview"; then
-            if [ "$EVENT_TYPE" = "workflow_run" ]; then
-              echo "V3 preview build claimed success but its artifact is missing" >&2
-              exit 1
-            fi
-            echo "Latest V3 artifact not available. Leaving existing production app unchanged."
-            exit 0
-          fi
+          gh run download "$DEMO_RUN" --name v3-static-preview --dir "$RUNNER_TEMP/v3-preview"
           test -f "$RUNNER_TEMP/v3-preview/index.html"
           test -f "$RUNNER_TEMP/v3-preview/preview-info.json"
-          if ! node -e '
+          node -e '
             const fs=require("fs");
-            const info=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
-            if (info.browserVerified !== true || info.type !== "demo-only") process.exit(1);
-          ' "$RUNNER_TEMP/v3-preview/preview-info.json"; then
-            if [ "$EVENT_TYPE" = "workflow_run" ]; then
-              echo "V3 artifact is missing required browser and isolation verification" >&2
-              exit 1
-            fi
-            echo "No browser-verified V3 artifact yet; publish V2 unchanged."
-            exit 0
-          fi
-          if [ "$EVENT_TYPE" = "workflow_run" ]; then
-            node -e '
-              const fs=require("fs");
-              const manifest=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
-              if (manifest.sha !== process.argv[2] || manifest.type !== "demo-only") process.exit(1);
-            ' "$RUNNER_TEMP/v3-preview/preview-info.json" "$TRIGGER_SHA"
-          fi
+            const i=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
+            if(i.sha!==process.argv[2]||i.browserVerified!==true||i.type!=="demo-only")process.exit(1);
+          ' "$RUNNER_TEMP/v3-preview/preview-info.json" "$DEMO_SHA"
           mkdir -p dist/v3-preview
           cp -a "$RUNNER_TEMP/v3-preview/." dist/v3-preview/
-          echo "V3 isolated preview artifact from Actions run $source_run attached under /v3-preview/"
-
-      - name: Write deployment build info
+      - id: version
+        name: Write deployment build info
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
         run: |
-          printf '{"sha":"%s","app":"v3-main-safe","builtAt":"%s"}\n' "$GITHUB_SHA" "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" > dist/build-info.json
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          test "$sha" = "$EXPECTED_SHA"
+          current_sha="$(gh api "/repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq '.object.sha')"
+          test "$current_sha" = "$EXPECTED_SHA"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          printf '{"sha":"%s","app":"v3-main-safe","builtAt":"%s"}\n' "$sha" "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" > dist/build-info.json
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4
@@ -124,6 +164,17 @@ jobs:
     outputs:
       page_url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Refuse deployment if the reviewed main changed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          BUILT_SHA: ${{ needs.build.outputs.deployed_sha }}
+        run: |
+          set -euo pipefail
+          test "$BUILT_SHA" = "$EXPECTED_SHA"
+          current_sha="$(gh api "/repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq '.object.sha')"
+          test "$current_sha" = "$EXPECTED_SHA"
       - name: Deploy Pages artifact
         id: deployment
         uses: actions/deploy-pages@v4
@@ -134,7 +185,7 @@ jobs:
     timeout-minutes: 10
     needs: deploy
     env:
-      EXPECTED_SHA: ${{ github.sha }}
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
       LIVE_URL: ${{ needs.deploy.outputs.page_url }}
     steps:
       - name: Wait for the deployed SHA
@@ -173,27 +224,23 @@ jobs:
             fs.writeFileSync("/tmp/live-deployment-status.json", JSON.stringify({ sha, verifiedAt, url, status: "verified" }, null, 2) + "\n");
           ' "$EXPECTED_SHA" "$verified_at" "$LIVE_URL"
 
-      - name: Verify independently published V3 demo
-        if: github.event_name == 'workflow_run'
+      - name: Verify explicitly selected V3 demo
+        if: inputs.attach_demo_run_id != '' && inputs.attach_demo_sha != ''
         shell: bash
         env:
-          PREVIEW_SHA: ${{ github.event.workflow_run.head_sha }}
+          PREVIEW_SHA: ${{ inputs.attach_demo_sha }}
         run: |
           set -euo pipefail
           endpoint="${LIVE_URL%/}/v3-preview/preview-info.json"
           for attempt in $(seq 1 40); do
             current="$(curl -fsSL --max-time 15 -H 'Cache-Control: no-cache' "${endpoint}?sha=${PREVIEW_SHA}&attempt=${attempt}" || true)"
-            received="$(printf '%s' "$current" | node -e '
-              let s=""; process.stdin.on("data",x=>s+=x);
-              process.stdin.on("end",()=>{try{process.stdout.write(JSON.parse(s).sha||"")}catch{}});
-            ')"
-            if [ "$received" = "$PREVIEW_SHA" ]; then
-              echo "Public V3 preview verified at ${LIVE_URL%/}/v3-preview/ for $PREVIEW_SHA"
+            if printf '%s' "$current" | node -e '
+              let s="";process.stdin.on("data",x=>s+=x);process.stdin.on("end",()=>{try{const i=JSON.parse(s);if(i.sha!==process.argv[1]||i.type!=="demo-only"||i.browserVerified!==true)process.exit(1)}catch{process.exit(1)}});
+            ' "$PREVIEW_SHA"; then
               exit 0
             fi
             sleep 5
           done
-          echo "V3 preview did not reach its requested SHA: ${PREVIEW_SHA}" >&2
           exit 1
 
       - name: Publish verification record
@@ -207,9 +254,10 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout --orphan deployment-status-write
-          git rm -rf . >/dev/null 2>&1 || true
+          git fetch --no-tags origin refs/heads/deployment-status:refs/remotes/origin/deployment-status
+          git switch -c deployment-status-write origin/deployment-status
           cp /tmp/live-deployment-status.json latest.json
           git add latest.json
+          if git diff --cached --quiet; then exit 0; fi
           git commit -m "Record verified deployment ${EXPECTED_SHA}"
-          git push --force origin HEAD:deployment-status
+          git push origin HEAD:refs/heads/deployment-status

@@ -12,6 +12,9 @@ let cleanupRegistered = false;
 let mediaCacheScope = "anonymous";
 let mediaCacheEpoch = 0;
 
+/** Monotonic identity; does not expose the owner or cached keys. */
+export function mediaScopeVersion(): number { return mediaCacheEpoch; }
+
 function currentCacheName() {
   return `${CACHE_PREFIX}-${hashIdentity(mediaCacheScope || "anonymous")}`;
 }
