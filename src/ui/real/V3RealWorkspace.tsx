@@ -1419,7 +1419,7 @@ export function V3RealWorkspace() {
                   <input type="file" accept=".json,application/json" aria-label="选择原图完整备份" disabled={restoreBusy} onChange={event=>void inspectRestore(event.currentTarget.files?.[0])}/>
                 </label>
                 <button type="button" onClick={()=>void exportVerifiedLocalBackup()} disabled={exportBusy||restoreBusy||snapshot.busy||syncBusy}>
-                  {exportBusy?"正在导出…":"导出备份（含原图）"}</button>
+                  {exportBusy?"正在导出…":"导出完整备份"}</button>
               </div>
               {restorePreview&&restorePreview.scope===actualScope&&<div className="settings-form settings-restore-review" aria-live="polite">
                 <strong>{restorePreview.name}</strong><span>{restorePreview.records} 条演出 · {restorePreview.assets} 份原图</span>
