@@ -143,3 +143,95 @@ export async function recordRevision(
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
+
+
+/** Only representation differences; never "fill" unknown values when the
+ * common history is absent. Empty optional fields describe the same absence.
+ * Title city suffixes are display-only when the explicit city agrees. */
+function comparableMetadata(record:EventRecord){
+  const value=canonicalRecord(record,false) as Record<string,unknown>;
+  for(const k of ["time","address","coordinates","price","publicPriceRange","seat","note","sourceUrl","importConfidence","deletedAt"]){
+    if(value[k]===null||value[k]===undefined||value[k]==="")delete value[k];
+  }
+  if(typeof value.city==="string"&&typeof value.title==="string"){
+    const city=value.city.trim().replace(/市$/,"");
+    const tail=value.title.match(/[-‐‑–—－]\s*([^\n]+)站\s*$/);
+    if(city&&tail&&tail[1].trim().replace(/市$/,"")===city)value.title=value.title.slice(0,tail.index).trimEnd();
+  }
+  return value;
+}
+
+export function semanticSyncFields(record:EventRecord,includeMedia:boolean){
+  const out=comparableMetadata(record);
+  if(includeMedia){
+    out.media=record.media.map(a=>{
+      const m=canonicalMedia(a) as Record<string,unknown>;
+      for(const k of ["title","width","height","size","mimeType"])if(m[k]===undefined||m[k]===null||m[k]==="")delete m[k];
+      return m;
+    }).sort((a,b)=>String(a.id).localeCompare(String(b.id)));
+    out.mediaTombstones=(record.mediaTombstones??[]).map(t=>({...t})).sort((a,b)=>a.id.localeCompare(b.id));
+  }
+  return out;
+}
+
+/** Prove an inline image is the immutable referenced original before
+ * accepting representation-only reconciliation; a blob cannot prove that. */
+async function safePrivateReferences(record:EventRecord){
+  for(const a of record.media){
+    if(!a.storagePath)continue;
+    if(!a.src||/^https:\/\//i.test(a.src))continue;
+    const hash=a.storagePath.match(/\/([a-f0-9]{64})\.(?:jpg|png|webp|gif|avif)$/)?.[1];
+    const encoded=a.src.match(/^data:image\/(?:jpeg|png|webp|gif|avif);base64,([A-Za-z0-9+/]+={0,2})$/i)?.[1];
+    if(!hash||!encoded||encoded.length>44_739_288)return false;
+    try{
+      const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+      const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("");
+      if(digest!==hash)return false;
+    }catch{return false;}
+  }
+  return true;
+}
+
+/** Reconstruct the exact acknowledged ancestor from the two current
+ * variants. A bounded SHA-256 search proves common history without storing
+ * private record bodies or inventing a base. Each differing field must
+ * match precisely one side of that ancestor. Coupled event identity fields
+ * must not be changed independently on both sides; media/deletion conflicts
+ * always require their own established proof. */
+export async function safeReconcileRecord(local:EventRecord,remote:EventRecord,includeMedia:boolean,base?:string):
+  Promise<{kind:"equivalent"}|{kind:"merge";record:EventRecord}|undefined>{
+  if(local.id!==remote.id||local.deletedAt!==remote.deletedAt)return;
+  const a=semanticSyncFields(local,includeMedia),b=semanticSyncFields(remote,includeMedia);
+  if(stableSerialize(a)===stableSerialize(b)){
+    if(!includeMedia||await safePrivateReferences(local)&&await safePrivateReferences(remote))return {kind:"equivalent"};
+    return;
+  }
+  if(!base||local.deletedAt||remote.deletedAt)return;
+  // Keep original canonical digest compatible with already stored baselines.
+  const aa=canonicalRecord(local,includeMedia) as Record<string,unknown>;
+  const bb=canonicalRecord(remote,includeMedia) as Record<string,unknown>;
+  const fields=[...new Set([...Object.keys(aa),...Object.keys(bb)])].filter(k=>stableSerialize(aa[k])!==stableSerialize(bb[k]));
+  if(fields.length<2||fields.length>8||fields.some(k=>["id","media","mediaTombstones","deletedAt"].includes(k)))return;
+  if(includeMedia&&(!await safePrivateReferences(local)||!await safePrivateReferences(remote)))return;
+  const eventIdentity=new Set(["title","date","time","city","venue","address","coordinates","status","recordState","category"]);
+  for(let mask=1;mask<(1<<fields.length)-1;mask++){
+    const ancestor={...aa};
+    for(let i=0;i<fields.length;i++){
+      const key=fields[i],v=(mask&(1<<i))?bb[key]:aa[key];
+      if(v===undefined)delete ancestor[key];else ancestor[key]=v;
+    }
+    const bytes=new TextEncoder().encode(stableSerialize(ancestor));
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),v=>v.toString(16).padStart(2,"0")).join("");
+    if(hash!==base)continue;
+    const hereChanged=fields.filter((_,i)=>Boolean(mask&(1<<i)));
+    const thereChanged=fields.filter((_,i)=>!(mask&(1<<i)));
+    if(hereChanged.some(k=>eventIdentity.has(k))&&thereChanged.some(k=>eventIdentity.has(k)))return;
+    // Local media bytes retained for the existing uploader; remote data
+    // fields only replace those proven untouched in this device.
+    const merged={...local} as unknown as Record<string,unknown>;
+    const rhs=remote as unknown as Record<string,unknown>;
+    for(const key of thereChanged){if(rhs[key]===undefined)delete merged[key];else merged[key]=rhs[key];}
+    merged.updatedAt=new Date().toISOString();
+    return {kind:"merge",record:merged as unknown as EventRecord};
+  }
+}

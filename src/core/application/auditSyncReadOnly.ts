@@ -1,7 +1,7 @@
 import type { RecordRepository } from "../ports/RecordRepository";
 import type { CloudRecordAdapter } from "../ports/CloudRecordAdapter";
 import type { RevisionBaselineStore } from "../sync/baselines";
-import { recordRevision, canUseWebEditClock, isCloudMediaEnrichment } from "../sync/revision";
+import { recordRevision, canUseWebEditClock, isCloudMediaEnrichment, safeReconcileRecord } from "../sync/revision";
 import { decideRecordSync, webEditClock, newCloudOriginalWindow, type RecordSyncAction } from "../sync/policy";
 
 /** No record content or private IDs leave this report. */
@@ -46,13 +46,16 @@ export async function auditSyncReadOnly(
   for (const id of ids) {
     const onDevice = locals.get(id);
     const inCloud = remotes.get(id);
+    const lr=onDevice?await recordRevision(onDevice,cloud.includeMedia):undefined;
+    const rr=inCloud?await recordRevision(inCloud,cloud.includeMedia):undefined;
+    const safe=onDevice&&inCloud&&lr!==rr&&cloud.provider==="secure-account"
+      ?await safeReconcileRecord(onDevice,inCloud,cloud.includeMedia,baselines.read(id)):undefined;
+    if(safe){actions[safe.kind==="merge"?"push":"pull"]++;continue;}
     const decision = decideRecordSync({
-      localRevision: onDevice ? await recordRevision(onDevice, cloud.includeMedia) : undefined,
-      remoteRevision: inCloud ? await recordRevision(inCloud, cloud.includeMedia) : undefined,
+      localRevision:lr,
+      remoteRevision:rr,
       acknowledgedRevision: baselines.read(id),
       cloudMediaEnrichment:cloud.provider==="secure-account"&&cloud.includeMedia&&!!onDevice&&!!inCloud&&isCloudMediaEnrichment(onDevice,inCloud),
-      editClock:webClock!==undefined&&onDevice&&inCloud&&canUseWebEditClock(onDevice,inCloud,newCloudOriginalWindow(onDevice.updatedAt,inCloud.updatedAt,webClock))
-        ? webEditClock(cloud.provider,onDevice,inCloud,webClock):undefined,
     });
     actions[decision.action] += 1;
   }

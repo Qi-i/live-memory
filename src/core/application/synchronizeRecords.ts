@@ -2,7 +2,7 @@ import type { EventRecord } from "../../domain";
 import { RemoteRevisionChanged, type CloudRecordAdapter, type CloudRecordEnvelope } from "../ports/CloudRecordAdapter";
 import type { RecordRepository } from "../ports/RecordRepository";
 import type { RevisionBaselineStore, RevisionEntry } from "../sync/baselines";
-import { recordRevision, recordContentEqual, canUseWebEditClock, isCloudMediaEnrichment } from "../sync/revision";
+import { recordRevision, recordContentEqual, canUseWebEditClock, isCloudMediaEnrichment, safeReconcileRecord } from "../sync/revision";
 import { decideRecordSync, webEditClock, newCloudOriginalWindow } from "../sync/policy";
 import type { RecordSyncAction, SyncActivity } from "../sync/policy";
 
@@ -79,7 +79,7 @@ export async function synchronizeRecords(
   const reviews: SyncReviewItem[] = [];
   const downloadCandidates: EventRecord[] = [];
   const clockPullIds = new Set<string>();
-  const toUpload: Array<{ record: EventRecord; expected: string | null }> = [];
+  const toUpload: Array<{ record: EventRecord; expected: string | null; original?:EventRecord }> = [];
   const toAcknowledge: RevisionEntry[] = [];
 
   options.onPhase?.("compare");
@@ -91,13 +91,21 @@ export async function synchronizeRecords(
     const envelope = remoteById.get(id);
     const inCloud = envelope?.record;
     const remoteRevision=inCloud?await recordRevision(inCloud,cloud.includeMedia):undefined;
+    const localRevision=onDevice?await recordRevision(onDevice,cloud.includeMedia):undefined;
+    const base=baselines.read(id);
+    const safe=onDevice&&inCloud&&localRevision!==remoteRevision&&cloud.provider==="secure-account"
+      ?await safeReconcileRecord(onDevice,inCloud,cloud.includeMedia,base):undefined;
+    if(safe?.kind==="merge"&&onDevice&&envelope){
+      toUpload.push({record:safe.record,expected:envelope.serverRevision,original:onDevice});continue;
+    }
+    if(safe?.kind==="equivalent"&&inCloud){
+      downloadCandidates.push(inCloud);clockPullIds.add(id);continue;
+    }
     const decision = decideRecordSync({
-      localRevision: onDevice ? await recordRevision(onDevice, cloud.includeMedia) : undefined,
+      localRevision,
       remoteRevision,
       acknowledgedRevision: baselines.read(id),
       cloudMediaEnrichment:cloud.provider==="secure-account"&&cloud.includeMedia&&!!onDevice&&!!inCloud&&isCloudMediaEnrichment(onDevice,inCloud),
-      editClock:options.webClock!==undefined&&onDevice&&inCloud&&canUseWebEditClock(onDevice,inCloud,newCloudOriginalWindow(onDevice.updatedAt,inCloud.updatedAt,options.webClock))
-        ? webEditClock(cloud.provider,onDevice,inCloud,options.webClock):undefined,
     });
 
     switch (decision.action) {
@@ -134,7 +142,7 @@ export async function synchronizeRecords(
     const current = local.readCurrentForUpload
       ? await local.readCurrentForUpload(candidate.record.id)
       : (await local.list()).find((record) => record.id === candidate.record.id);
-    if (!current || !recordContentEqual(current, candidate.record, cloud.includeMedia)) {
+    if (!current || !recordContentEqual(current, candidate.original??candidate.record, cloud.includeMedia)) {
       deferred.add(candidate.record.id);
       continue;
     }
@@ -165,7 +173,7 @@ export async function synchronizeRecords(
     // The server may have normalized media references. Apply its response only
     // if there has been no new local edit in the meantime.
     if(local.applyUploadReceipt){
-      if(!await local.applyUploadReceipt(candidate.record,acknowledged.record,cloud.includeMedia))deferred.add(candidate.record.id);
+      if(!await local.applyUploadReceipt(candidate.original??candidate.record,acknowledged.record,cloud.includeMedia))deferred.add(candidate.record.id);
     }else{
       const confirmed=await local.applyRemoteIfUnchanged(snapshot,[acknowledged.record],{includeMedia:cloud.includeMedia});
       confirmed.deferredIds.forEach(id=>deferred.add(id));

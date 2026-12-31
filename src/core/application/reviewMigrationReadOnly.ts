@@ -2,7 +2,7 @@ import type { EventRecord } from "../../domain";
 import type { RecordRepository } from "../ports/RecordRepository";
 import type { CloudRecordAdapter } from "../ports/CloudRecordAdapter";
 import type { RevisionBaselineStore } from "../sync/baselines";
-import { canonicalRecord, recordRevision, canUseWebEditClock, isCloudMediaEnrichment, stableSerialize } from "../sync/revision";
+import { canonicalRecord, recordRevision, canUseWebEditClock, isCloudMediaEnrichment, stableSerialize, safeReconcileRecord, semanticSyncFields } from "../sync/revision";
 import { decideRecordSync, trustedEditGap, webEditClock, newCloudOriginalWindow, type RecordSyncAction } from "../sync/policy";
 
 /** Private in-browser inspection, never a public analytics or server log. */
@@ -42,8 +42,8 @@ function indexRecords<T>(records: T[], identify: (row: T) => string): Map<string
 }
 
 function differenceNames(local: EventRecord, remote: EventRecord, media: boolean): string[] {
-  const a = canonicalRecord(local, media) as Record<string, unknown>;
-  const b = canonicalRecord(remote, media) as Record<string, unknown>;
+  const a = semanticSyncFields(local, media) as Record<string, unknown>;
+  const b = semanticSyncFields(remote, media) as Record<string, unknown>;
   const fields = [...new Set([...Object.keys(a), ...Object.keys(b)])].sort();
   return fields
     .filter((field) => stableSerialize(a[field]) !== stableSerialize(b[field]))
@@ -90,12 +90,14 @@ export async function reviewMigrationReadOnly(
     const clockEligible=webClock!==undefined&&here&&there&&canUseWebEditClock(here,there,newCloudOriginalWindow(here.updatedAt,there.updatedAt,webClock));
     const editClock=clockEligible?webEditClock(cloud.provider,here,there,webClock):undefined;
     const gap=trustedEditGap(editClock);
-    const decision = decideRecordSync({
+    const safe=here&&there&&localRevision!==remoteRevision&&cloud.provider==="secure-account"
+      ?await safeReconcileRecord(here,there,cloud.includeMedia,baseline.read(id)):undefined;
+    const decision = safe?{action:safe.kind==="merge"?"push" as const:"pull" as const,needsUserReview:false,
+      reason:safe.kind==="merge"?"proved-common-ancestor-merge":"equivalent-representation"}:decideRecordSync({
       localRevision,
       remoteRevision,
       acknowledgedRevision: baseline.read(id),
       cloudMediaEnrichment:cloud.provider==="secure-account"&&cloud.includeMedia&&!!here&&!!there&&isCloudMediaEnrichment(here,there),
-      editClock,
     });
     if (decision.action === "unchanged") continue;
     total += 1;
