@@ -404,6 +404,19 @@ export class V3SyncRuntime {
     const guard=()=>{this.verifyImportCleanupScope();if(currentStorageScope()!==scope||currentStorageEpoch()!==epoch)throw Error("V3_ACCOUNT_SESSION_CHANGED");};
     guard();if(await this.remote.writerMode()!=="v3")return null;guard();
     const account=getAccountClient();
+    let sessionFence:string|undefined;
+    try {
+      // Verify the current Auth claims via the official client. Keep only a
+      // digest of the owner/session ID; never read or persist the token itself.
+      const {data,error}=await account.auth.getClaims();
+      guard();
+      const sid=data?.claims?.session_id;
+      if(!error&&data?.claims?.sub===scope&&typeof sid==="string"&&/^[0-9a-f-]{36}$/i.test(sid)){
+        const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(scope+":"+sid));
+        sessionFence=[...new Uint8Array(bytes)].map(x=>x.toString(16).padStart(2,"0")).join("");
+      }
+    }catch{/* No verified session fence: do not persist resume metadata. */}
+    guard();
     return runQueuedConcertRepair(scope,async args=>{
       guard();
       const {data,error}=await account.rpc("live_memory_concert_repair_queue_v1",args);
@@ -411,7 +424,7 @@ export class V3SyncRuntime {
       // A frontend staged before its additive migration remains compatible.
       if(error){if(args.p_action==="claim"&&error.code==="PGRST202")return null;throw Error("REPAIR_QUEUE_UNAVAILABLE");}
       return data;
-    },guard,raw=>this.previewConcertMediaRepair(raw),(plan,lease)=>this.applyConcertMediaRepair(plan,lease));
+    },guard,raw=>this.previewConcertMediaRepair(raw),(plan,lease)=>this.applyConcertMediaRepair(plan,lease),sessionFence);
   }
 
   async acceptRecordCloudVersion(item:MigrationReviewItem){
