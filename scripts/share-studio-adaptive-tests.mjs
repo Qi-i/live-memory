@@ -64,7 +64,7 @@ assert.match(shareCss, /share-poster-foreground[^}]*transform:\s*scale\(1\.025\)
 assert.match(shareCss, /share-poster-frame\.is-preserved[\s\S]*object-fit:\s*contain/s);
 assert.match(shareCss, /share-poster-backdrop/);
 assert.match(settings, /离线城市摘要（无需 API）/);
-assert.match(settings, /全国城市分享图会直接复用个人账号中已保存的高德 Web JS API Key/);
+assert.match(settings, /draft\.map\.provider==="amap"&&<span>城市分享图复用账号中的高德 Key。<\/span>/, "Explain inherited map keys only when the relevant provider is selected");
 assert.match(settings, /lbs\.amap\.com/);
 assert.match(settings, /地图 API 获取说明|获取高德 Key/);
 

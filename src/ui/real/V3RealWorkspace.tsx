@@ -45,6 +45,7 @@ import { AccountSettingsCard, ArchiveViewSettings } from "./AccountSettingsCard"
 import { ActionToolbar, WorkspaceShell } from "../system/WorkspaceShell";
 import { useDialogBehavior } from "../useDialogBehavior";
 import { AdaptivePoster } from "./AdaptivePoster";
+import { EventStatusLabel, SemanticLabel } from "../SemanticLabel";
 import { dominantPosterRatio } from "./posterFraming";
 import {V3ArchiveCollections,collectionModes,type CollectionMode} from "./V3ArchiveCollections";
 import "../system/preview.css";
@@ -106,11 +107,11 @@ function backToV2() {
 function ArchiveCardCopy({record,fields,theme,compact=false}:{record:EventRecord;fields:ArchiveFields;theme?:string;compact?:boolean}){
   const date=compact?"":[fields.date&&record.date,fields.time&&record.time].filter(Boolean).join(" ");
   const place=[!compact&&fields.city&&record.city,fields.venue&&record.venue].filter(Boolean).join(" · ");
-  const context=[fields.status&&statusLabels[effectiveStatus(record)],fields.countdown&&concertCountdown(record)].filter(Boolean).join(" · ");
+  const countdown=fields.countdown?concertCountdown(record):"";
   const seat=fields.seat&&record.seat;
   const price=fields.price&&record.price!=null?`¥${record.price}`:"";
   return <>
-    {context&&<small className="v3-copy-context">{context}</small>}
+    {(fields.status||countdown)&&<small className="v3-copy-context">{fields.status&&<EventStatusLabel status={effectiveStatus(record)}/>} {countdown}</small>}
     {fields.title&&<strong title={record.title}>{record.title}</strong>}
     {fields.artists&&record.artists.length>0&&<small className="v3-copy-artist">{record.artists.join(" · ")}</small>}
     {fields.theme&&theme&&<small className="v3-copy-theme">{theme}</small>}
@@ -178,7 +179,7 @@ function RecordDetail({record,onClose,onEdit,onDuplicate,onTrash,onShare,onZoom,
       aria-modal="true" aria-label={record.title+"（档案详情）"}
       style={{"--ticket-a":record.colors[0],"--ticket-b":record.colors[1]} as React.CSSProperties}>
       <header>
-        <div><small className="v3-detail-event-status">{categoryLabels[record.category]} · {statusLabels[effectiveStatus(record)]}</small><h2>{record.title}</h2>
+        <div><small className="v3-detail-event-status">{categoryLabels[record.category]} <EventStatusLabel status={effectiveStatus(record)}/></small><h2>{record.title}</h2>
           <span>{[record.date,record.city,record.venue].filter(Boolean).join(" · ")}</span></div>
         <div className="v3-real-detail-header-actions">
           {onEdit&&<button type="button" aria-label="编辑本机演出"
@@ -250,9 +251,9 @@ function RecordIndexCard({record,onOpen,onOpenMenu,frameRatio,fields,theme}:{
       {fields.title&&<strong>{record.title}</strong>}
       <span className="v3-index-description">{[
         fields.artists&&record.artists.join(" · "),fields.theme&&theme,
-        fields.status&&statusLabels[effectiveStatus(record)],fields.countdown&&concertCountdown(record),
+        fields.countdown&&concertCountdown(record),
         fields.seat&&record.seat,fields.price&&record.price!=null&&`¥${record.price}`,
-      ].filter(Boolean).join(" · ")}</span>
+      ].filter(Boolean).join(" · ")}{fields.status&&<> <EventStatusLabel status={effectiveStatus(record)}/></>}</span>
     </button>
     <span className="v3-index-logistics"><time>{[fields.date&&record.date,fields.time&&record.time].filter(Boolean).join(" ")}</time><span>{[fields.city&&record.city,fields.venue&&record.venue].filter(Boolean).join(" · ")}</span></span>
     <div className="v3-real-index-actions">
@@ -1174,7 +1175,7 @@ export function V3RealWorkspace() {
       ? <div className="v3-real-modal-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setMapEditor(null);}}>
           <section className="v3-real-modal v3-map-settings" role="dialog" aria-label="地图设置" aria-modal="true">
             <header>
-              <div><h2>高德地图</h2><span>用于城市足迹和分享图中的路线。</span></div>
+              <div><h2>地图设置</h2></div>
               <button type="button" aria-label="关闭地图设置" onClick={()=>setMapEditor(null)}>×</button>
             </header>
             <div className="v3-map-settings-fields">
@@ -1192,9 +1193,7 @@ export function V3RealWorkspace() {
                   <input type="password" autoComplete="off" placeholder="高德 JS API 2.0 对应的安全密钥" value={mapEditor.map.amapSecurityCode} onChange={e=>setMapEditor({...mapEditor,map:{...mapEditor.map,amapSecurityCode:e.target.value}})}/>
                 </label>
               </>}
-              <p className="v3-map-settings-hint">
-                密钥仅保存在当前设备与你的个人配置中。可在 <a href="https://lbs.amap.com/api/javascript-api-v2/prerequisites" target="_blank" rel="noreferrer">高德开放平台</a> 创建 Web 端（JS API）应用获取 Key。
-              </p>
+              {mapEditor.map.provider==="amap"&&<p className="v3-map-settings-hint">仅用于个人配置。 <a href="https://lbs.amap.com/api/javascript-api-v2/prerequisites" target="_blank" rel="noreferrer">获取高德 Key</a></p>}
             </div>
             <footer>
               <button type="button" onClick={()=>setMapEditor(null)}>取消</button>
@@ -1362,7 +1361,7 @@ export function V3RealWorkspace() {
           </div></details>}
         </div>
         {!active.length?<div className="v3-real-panel v3-archive-empty"><h2>{filterApplied?"没有符合条件的记录":"尚无演出档案"}</h2>
-          <p>{filterApplied?"当前筛选下没有演出。":canEdit?"用顶部的新增演出或批量导入，开始整理观演记录。":"已保存的演出会显示在这里。"}</p>
+          {(filterApplied||canEdit)&&<p>{filterApplied?"试试调整筛选条件。":"新增演出或批量导入。"}</p>}
           {filterApplied&&<button type="button" onClick={clearArchiveFilters}>显示全部档案</button>}</div>:
         collectionModes.includes(mode as CollectionMode)?
           <V3ArchiveCollections key={actualScope} toolbarHost={collectionToolbar} mode={mode as CollectionMode} records={active} themeEvidence={records} walletLayout={sharedSettings.workspacePreferences?.wallet} onWalletLayout={layout=>savePreferences({wallet:layout})}
@@ -1411,16 +1410,17 @@ export function V3RealWorkspace() {
           <h2 id="settings-data-title">档案管理</h2>
           <div className="settings-ledger">
             {canEdit && <section className="settings-entry" aria-label="完整备份恢复">
-              <h3>完整档案备份</h3><p>备份包含原图。导入时补齐缺少的演出，保留已有记录。</p>
+              <h3>档案备份</h3>
               <div className="settings-actions">
                 <label className="settings-file-action"><Upload size={15} aria-hidden="true"/><span>{restoreBusy?"正在校验…":"导入完整备份"}</span>
                   <input type="file" accept=".json,application/json" aria-label="选择原图完整备份" disabled={restoreBusy} onChange={event=>void inspectRestore(event.currentTarget.files?.[0])}/>
                 </label>
                 <button type="button" onClick={()=>void exportVerifiedLocalBackup()} disabled={exportBusy||restoreBusy||snapshot.busy||syncBusy}>
-                  {exportBusy?"正在导出…":"导出完整备份"}</button>
+                  {exportBusy?"正在导出…":"导出备份（含原图）"}</button>
               </div>
               {restorePreview&&restorePreview.scope===actualScope&&<div className="settings-form settings-restore-review" aria-live="polite">
                 <strong>{restorePreview.name}</strong><span>{restorePreview.records} 条演出 · {restorePreview.assets} 份原图</span>
+                <p>只补齐缺失档案，不覆盖已有记录。</p>
                 <div className="settings-actions"><button type="button" disabled={restoreBusy} onClick={()=>void confirmRestore()}>{restoreBusy?"校验与恢复中…":"确认安全恢复到本机"}</button><button type="button" disabled={restoreBusy} onClick={()=>setRestorePreview(null)}>取消</button></div>
               </div>}
             </section>}
@@ -1428,7 +1428,7 @@ export function V3RealWorkspace() {
               {records.some(row=>row.deletedAt)?<ul className="settings-recycle">{records.filter(row=>row.deletedAt).map(row=><li key={row.id}>
                 <div><strong>{row.title}</strong><small>{row.date}{row.city?" · "+row.city:""}</small></div>
                 <button type="button" disabled={!canEdit||syncBusy} onClick={()=>void restoreTrashedRecord(row)}>恢复档案</button>
-              </li>)}</ul>:<p>回收站为空。</p>}
+              </li>)}</ul>:null}
             </section>
             {access.mode==="account"&&validScope&&<section className="settings-entry settings-wide">
               <button type="button" className="settings-expand" aria-expanded={showLegacyDiagnostics} onClick={()=>setShowLegacyDiagnostics(open=>!open)}>
@@ -1455,14 +1455,14 @@ export function V3RealWorkspace() {
         <section className="settings-chapter" aria-labelledby="settings-account-title">
           <h2 id="settings-account-title">{access.mode==="device"?"本机资料":"账号与连接"}</h2>
           <div className="settings-ledger">
-            {profileUnsynced&&<section className="settings-entry settings-wide settings-row"><p>账号设置已保存在本机，尚未上传。</p><button type="button" disabled={profilePending} onClick={()=>void saveSharedSettings(readSettings()).catch(error=>setNotice(error.message))}>重试设置同步</button></section>}
+            {profileUnsynced&&<section className="settings-entry settings-wide settings-row"><SemanticLabel tone="attention">设置尚未上传</SemanticLabel><button type="button" disabled={profilePending} onClick={()=>void saveSharedSettings(readSettings()).catch(error=>setNotice(error.message))}>重试设置同步</button></section>}
             {profilePending?<p role="status">正在同步账号设置…</p>:<AccountSettingsCard key={actualScope} settings={sharedSettings} deviceOnly={access.mode==="device"} onSave={saveSharedSettings} onExit={access.signOutAndReturn}/>}
             {canEditAccount&&<section className="settings-entry"><div className="settings-row"><div><h3>联网自动同步</h3><p>{autoSyncEnabled?"已开启":"已关闭"}</p></div><button type="button" disabled={profilePending} onClick={toggleAutoSync}>{autoSyncEnabled?"关闭联网自动同步":"开启联网自动同步"}</button></div></section>}
           </div>
         </section>
 
         <section className="settings-chapter" aria-labelledby="settings-tools-title"><h2 id="settings-tools-title">跨端工具</h2><div className="settings-ledger">
-          <section className="settings-entry"><h3>安卓演出提醒</h3><p>导出场次与座位提醒，供安卓端导入。</p><div className="settings-actions"><button type="button" disabled={!canEdit||snapshot.busy||syncBusy} onClick={()=>void exportAndroidConcertReminders()}>导出安卓提醒</button></div></section>
+          <section className="settings-entry"><h3>安卓演出提醒</h3><div className="settings-actions"><button type="button" disabled={!canEdit||snapshot.busy||syncBusy} onClick={()=>void exportAndroidConcertReminders()}>导出安卓提醒</button></div></section>
           <section className="settings-entry"><h3>关联应用</h3><div className="settings-links"><a href="https://qiledger.pages.dev/" target="_blank" rel="noopener noreferrer">Qi-Ledger <ExternalLink size={13}/></a><a href="https://qihub.pages.dev/" target="_blank" rel="noopener noreferrer">QiHub 工作台 <ExternalLink size={13}/></a></div></section>
 
           {canEditAccount&&<details className="settings-entry settings-disclosure" open={noteRepairSession.getSnapshot().open}

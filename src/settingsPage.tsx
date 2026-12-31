@@ -169,13 +169,13 @@ export function SettingsPage({
 
   return (
     <section className="settings-page-v2">
-      {deviceOnly && <aside className="device-local-notice" role="note"><strong>本机独立档案 · 无需公共云</strong><p>所有记录存储在当前浏览器的 IndexedDB。本机数据没有独立登录密码，能访问此浏览器的人可能看到档案；清理网站数据或卸载浏览器可能导致数据丢失，请定期导出“完整 JSON”并单独妥善保管。</p></aside>}
+      {deviceOnly && <aside className="device-local-notice" role="note"><strong>本机独立档案 · 无需公共云</strong><p>共享此浏览器的人可查看档案；清理网站数据会丢失本机档案。请定期导出完整 JSON。</p></aside>}
       <ThemeSettingsPanel />
 
       <div className="settings-layout-v2">
         <div className="settings-main-v2">
           <section className="settings-module account-module-v2">
-            <ModuleHeader eyebrow={deviceOnly ? "本机档案" : "账号"} title={deviceOnly ? "个人档案信息" : "现场记账号"} description={deviceOnly ? "昵称和头像仅保存在当前设备，不需要注册账号。" : "查看个人资料、登录方式和密码设置。"} />
+            <ModuleHeader eyebrow={deviceOnly ? "本机档案" : "账号"} title={deviceOnly ? "个人档案信息" : "现场记账号"} />
             <div className="account-profile-v2">
               <div className="account-avatar-preview-v2">
                 <span>{draft.account.avatarUrl ? <img src={draft.account.avatarUrl} alt={draft.account.nickname} /> : draft.account.nickname.slice(0, 1).toUpperCase()}</span>
@@ -199,7 +199,7 @@ export function SettingsPage({
           </section>
 
           {!deviceOnly && <section className="settings-module cloud-module-v2">
-            <ModuleHeader eyebrow="同步" title="个人 Supabase" description="连接自己的 Supabase 后，新增与修改会自动同步；无需手动上传整份档案。" />
+            <ModuleHeader eyebrow="同步" title="个人 Supabase" />
             <div className="cloud-status-v2">
               <span className={cloudConnected ? "is-connected" : ""}><i />{cloudConnected ? "个人云端已连接" : cloudReady ? "配置已保存，等待连接" : "尚未填写连接信息"}</span>
               <strong>{health.remoteMedia} 个云端图片</strong>
@@ -210,7 +210,7 @@ export function SettingsPage({
               <label title="用于存放海报、票根和照片；默认名称为 echo-media">图片空间<input value={draft.supabase.mediaBucket} onChange={(event) => setDraft({ ...draft, supabase: { ...draft.supabase, mediaBucket: event.target.value } })} placeholder="echo-media" /></label>
               <label className="toggle-field-v2"><input type="checkbox" checked={draft.supabase.syncMedia} onChange={(event) => setDraft({ ...draft, supabase: { ...draft.supabase, syncMedia: event.target.checked } })} /><span><strong>同步图片</strong><small>海报、票根、座位图和现场照片</small></span></label>
             </div>
-            <p className="settings-help-v2">项目 URL 和公开密钥可在 Supabase 的 Project Settings → API 中找到。这里只能填写 anon 或 publishable key。</p>
+            <p className="settings-help-v2">只接受 Supabase 的 anon 或 publishable key。</p>
             <div className="settings-actions-v2">
               <button className="button primary" type="button" disabled={busy || !cloudReady} onClick={() => void run(connectPersonalCloud)}>{busy ? <Loader2 className="spin" /> : <ShieldCheck />}{cloudConnected ? "重新连接" : "连接个人云端"}</button>
               <button className="button ghost" type="button" disabled={busy || !cloudConnected} onClick={() => void run(restoreCloud)}><Download />从云端恢复</button>
@@ -222,7 +222,7 @@ export function SettingsPage({
           {!deviceOnly && <V3MigrationPanel settings={settings} records={records} personalConnected={cloudConnected} />}
 
           <section className="settings-module data-module-v2">
-            <ModuleHeader eyebrow="数据" title="导出、导入与回收站" description="可导出备份、恢复记录或处理已删除内容。" />
+            <ModuleHeader eyebrow="数据" title="导出、导入与回收站" />
             <div className="data-action-grid-v2">
               <button type="button" onClick={() => exportJson(records)}><Download /><span><strong>完整 JSON</strong><small>包含当前图片数据</small></span></button>
               <button type="button" onClick={() => exportText(records)}><Download /><span><strong>文字备份</strong><small>不包含本地图片</small></span></button>
@@ -240,7 +240,7 @@ export function SettingsPage({
                   <div><strong>{importPreview.duplicateCount}</strong><span>已有 ID，跳过</span></div>
                   <div><strong>{importPreview.existingCount}</strong><span>当前档案，保留</span></div>
                 </div>
-                <p className="backup-import-explain">导入只添加尚不存在的记录；同 ID 的现有记录、照片、编辑内容和回收站均不会被覆盖或删除。{importPreview.deletedCount ? `备份中另有 ${importPreview.deletedCount} 条已删除记录，将保留其回收站状态。` : ""}使用云端同步的账号，新增记录后可能自动同步到已连接的个人云端。</p>
+                <p className="backup-import-explain">只添加新记录，不覆盖已有内容。{importPreview.deletedCount ? `备份中另有 ${importPreview.deletedCount} 条已删除记录，将保留其回收站状态。` : ""}启用云同步时，新记录可能上传。</p>
                 <div className="backup-import-actions"><button type="button" className="button ghost" onClick={() => setImportPreview(null)}>取消</button><button type="button" className="button primary" disabled={!importPreview.additions.length || busy} onClick={() => void confirmImport()}><Check />{importPreview.additions.length ? `确认新增 ${importPreview.additions.length} 条` : "没有可新增的档案"}</button></div>
               </section>
             )}
@@ -253,30 +253,30 @@ export function SettingsPage({
 
         <aside className="settings-side-v2">
           <section className="settings-module compact-settings-v2">
-            <ModuleHeader eyebrow="显示" title="默认档案视图" description="进入档案页时采用的默认阅读方式。" />
+            <ModuleHeader eyebrow="显示" title="默认档案视图" />
             <label>默认视图<select value={draft.defaultView} onChange={(event) => setDraft({ ...draft, defaultView: event.target.value as ArchiveView })}>{(Object.keys(viewLabels) as ArchiveView[]).map((view) => <option key={view} value={view}>{viewLabels[view]}</option>)}</select></label>
             <label>海报密度<select value={draft.posterColumns} onChange={(event) => setDraft({ ...draft, posterColumns: Number(event.target.value) })}>{Array.from({length:11},(_,i)=>i+2).map((count) => <option key={count} value={count}>{count} 列</option>)}</select></label>
             <button className="button primary" type="button" onClick={() => void onSave(draft)}><Check />保存显示设置</button>
           </section>
 
           <section className="settings-module compact-settings-v2">
-            <ModuleHeader eyebrow="地图" title="城市与场馆足迹" description="离线摘要无需密钥；全国城市分享图会直接复用个人账号中已保存的高德 Web JS API Key，并固定为不可交互的全国视野。" />
+            <ModuleHeader eyebrow="地图" title="城市与场馆足迹" />
             <label title="离线城市摘要无需 API；高德地图会真实加载 JS API，百度暂未接入足迹视图。">地图来源<select value={draft.map.provider} onChange={(event) => setDraft({ ...draft, map: { ...draft.map, provider: event.target.value as AppSettings["map"]["provider"] } })}><option value="none">离线城市摘要（无需 API）</option><option value="amap">高德地图</option><option value="baidu">百度地图</option></select></label>
             {draft.map.provider === "amap" && <><label title="在高德开放平台创建 Web端（JS API）Key。">高德 Key<input type="password" value={draft.map.amapKey} onChange={(event) => setDraft({ ...draft, map: { ...draft.map, amapKey: event.target.value } })} /></label><label title="高德 JS API 2.0 新 Key 通常需要同时配置安全密钥。">安全密钥<input type="password" value={draft.map.amapSecurityCode} onChange={(event) => setDraft({ ...draft, map: { ...draft.map, amapSecurityCode: event.target.value } })} /></label></>}
             {draft.map.provider === "baidu" && <label title="在百度地图开放平台创建浏览器端应用并获取 AK。">百度 AK<input type="password" value={draft.map.baiduAk} onChange={(event) => setDraft({ ...draft, map: { ...draft.map, baiduAk: event.target.value } })} /></label>}
-            <div className="map-api-help-v2" title="鼠标悬停在地图来源、Key、AK 输入项上也能看到对应说明。">
+            {draft.map.provider!=="none"&&<div className="map-api-help-v2">
               <strong>地图 API 获取说明</strong>
-              <span>默认使用内置中国固定底图，无需密钥；需要可拖动缩放的在线底图时再申请相应浏览器端密钥。</span>
+              {draft.map.provider==="amap"&&<span>城市分享图复用账号中的高德 Key。</span>}
               <div>
                 <a href="https://lbs.amap.com/api/javascript-api-v2/prerequisites" target="_blank" rel="noreferrer">获取高德 Key <ExternalLink /></a>
                 <a href="https://lbsyun.baidu.com/index.php?title=jspopularGL1.0/guide/getkey" target="_blank" rel="noreferrer">获取百度 AK <ExternalLink /></a>
               </div>
-            </div>
+            </div>}
             <button className="button primary" type="button" onClick={() => void onSave(draft)}><MapIcon />保存地图设置</button>
           </section>
 
           <section className="settings-module storage-health-v2">
-            <ModuleHeader eyebrow="状态" title="数据概况" description="查看当前设备和云端各保存了多少记录与图片。" />
+            <ModuleHeader eyebrow="状态" title="数据概况" />
             <Info label="有效记录" value={`${health.localRecords} 条`} />
             <Info label="图片附件" value={`${health.mediaAssets} 个`} />
             <Info label="仅本地图片" value={`${health.localOnlyMedia} 个`} />
@@ -292,10 +292,10 @@ export function SettingsPage({
 }
 
 export function GuestSettingsPage({ onLogin }: { onLogin: () => void }) {
-  return <section className="guest-settings-v2"><span>示例模式</span><h2>这里显示的是 5 条演出示例。</h2><p>你可以切换视图、编辑或新增记录；关闭页面后这些修改会清空，也不会影响个人账号。</p><button className="button primary" type="button" onClick={onLogin}><ShieldCheck />返回账号登录</button></section>;
+  return <section className="guest-settings-v2"><span>示例模式</span><h2>这里显示的是 5 条演出示例。</h2><p>示例修改不会保存，也不会影响个人账号。</p><button className="button primary" type="button" onClick={onLogin}><ShieldCheck />返回账号登录</button></section>;
 }
 
-function ModuleHeader({ eyebrow, title, description }: { eyebrow: string; title: string; description: string }) {
+function ModuleHeader({ eyebrow, title, description }: { eyebrow: string; title: string; description?: string }) {
   return <SectionHeading className="settings-module-header-v2" eyebrow={eyebrow} title={title} description={description} />;
 }
 

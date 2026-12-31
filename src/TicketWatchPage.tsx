@@ -8,6 +8,7 @@ import {
 } from "./ticketWatch";
 import "./ticketWatch.css";
 import { PlatformLogo } from "./TicketPlatform";
+import { SemanticLabel } from "./ui/SemanticLabel";
 import { createDraftsFromText, detectTicketingPlatform, getDamaiItemId } from "./importers";
 import { sourceLabels, type EventRecord, type ImportDraft } from "./domain";
 import { linkedRecord } from "./storage";
@@ -20,7 +21,7 @@ export function TicketWatchPage() {
   if (!scope) return <main className="ticket-watch">
     <a href={watchLink(location.href, false)}>返回现场记</a>
     <h1>演出待抢票</h1>
-    <p>登录账号或打开本机档案后使用。访客无法查看私人清单。</p>
+    <p>登录或打开本机档案后查看清单。</p>
     {mode === "guest" && <button type="button" onClick={leaveGuest}>退出访客模式</button>}
   </main>;
   const url = new URL(location.href);
@@ -338,13 +339,14 @@ function TicketWatchWorkspace({ scope, cloud, switchUrl }: { scope: string; clou
       <span className="ticket-watch-count">{visible.length} 条</span>
       <div className="ticket-watch-account-status" aria-live="polite">
         <span>{account ? refreshing?"正在刷新":lastRefreshFailed?(cached?.verified?"刷新失败，显示本机缓存":"清单读取失败"):cached?.verified?"已读取账号清单，可离线编辑。":"尚未读取账号清单。" : "本机清单"}</span>
-        {queue.length>0&&<span className="ticket-watch-pending">{queue.length} 条待云端确认</span>}
+        {queue.length>0&&<SemanticLabel tone="attention">{queue.length} 条待云端确认</SemanticLabel>}
       </div>
       {queue.some(op=>!op.conflict)&&<button type="button" disabled={busy} onClick={()=>void syncAccount(true)}>重试待发改动</button>}
       <details className="ticket-watch-tools">
         <summary>清单设置</summary>
         <div className="ticket-watch-tools-panel">
-          <p>{account?"账号清单与 App 同步。代抢备注和导入海报保存在此浏览器。":"清单、海报与代抢备注仅存于此浏览器。"}网页不会自动检查公告、推送提醒或下单。</p>
+          <p>{account?"清单同步至 App；海报和代抢备注仅本机。":"清单、海报和代抢备注仅本机。"}</p>
+          <p>不自动查公告、推送或下单。</p>
           {account&&<button type="button" disabled={busy || !cached?.verified} onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");setLegacy(readWatch(localStorage,scope));}}>预览本机旧清单</button>}
           {switchUrl && <a href={switchUrl}>{account?"打开本机旧清单":"返回账号待抢清单"}</a>}
         </div>
@@ -359,7 +361,7 @@ function TicketWatchWorkspace({ scope, cloud, switchUrl }: { scope: string; clou
         <button type="button" disabled={busy} onClick={()=>void keepRemote(op.id)}>放弃此改动，保留云端</button>
       </article>)}
       {legacy && <section aria-label="本机旧清单预览">
-        <h2>本机旧清单预览</h2><p>逐条选入账号清单；原件保留，同一编号不会重复导入。</p>
+        <h2>本机旧清单预览</h2><p>逐条导入；保留原件，不重复添加。</p>
         {legacy.filter(item=>!item.archivedId && !item.closed).map(item=><p key={item.id}>{item.name}{" "}
           <button type="button" disabled={busy || !!cached?.rows.some(row=>row.id===item.id) ||
             !!cached?.queue.some(row=>row.id===item.id)} onClick={()=>void importOne(item)}>导入这条</button></p>)}
@@ -400,7 +402,7 @@ function TicketWatchWorkspace({ scope, cloud, switchUrl }: { scope: string; clou
         <button type="button" onClick={()=>applyListing(preview)}>应用到本条</button>
         </div>
       </section>}
-      {!preview && !!draft.sessions?.length && <p>已读取 {draft.sessions.length} 个场次，可在“已抢到”时选场次和票档。</p>}
+      {!preview && !!draft.sessions?.length && <SemanticLabel tone="positive">已读取 {draft.sessions.length} 个场次</SemanticLabel>}
       <label>代抢备注（仅本地） <textarea rows={3} maxLength={1000} value={draft.assistance} onChange={e => change("assistance", e.target.value)} /></label>
       <fieldset>
         <legend>开票提醒（导出到日历）</legend>
@@ -408,7 +410,7 @@ function TicketWatchWorkspace({ scope, cloud, switchUrl }: { scope: string; clou
           {suggestedOffsets.map(o => <label key={o}><input type="checkbox" checked={draft.offsets.includes(o)} onChange={e => change("offsets", e.target.checked ? [...draft.offsets, o] : draft.offsets.filter(n => n !== o))} />{offsetLabel(o)}</label>)}
         </div>
         <label>自定义提前分钟数 <input value={customOffsets} placeholder="例如 60, 5" onChange={e => setCustomOffsets(e.target.value)} /></label>
-        <small>可填多个 1–{maxOffset} 分钟，用逗号分隔。</small>
+        <small>1–{maxOffset} 分钟，逗号分隔</small>
       </fieldset>
       <div className="ticket-watch-options"><button className="ticket-watch-primary" type="submit" disabled={!storageAvailable || busy || reading}>保存</button><button type="button" disabled={busy} onClick={() => { request.current++; setDraft(null); setEditing(null); setError(""); }}>取消</button></div>
     </form>}
@@ -421,12 +423,12 @@ function TicketWatchWorkspace({ scope, cloud, switchUrl }: { scope: string; clou
         return <article className="ticket-watch-card ticket-watch-event" key={item.id}>
           <WatchPoster src={item.posterUrl} title={item.name}/>
           <div className="ticket-watch-event-copy">
-          <div className="ticket-watch-item-head"><h2>{item.name}</h2><span data-state={pending?"pending":item.archivedId?"archived":item.closed?"closed":item.status}>{pending ? "待云端确认" : item.archivedId ? "已抢到" : item.closed ? "已关闭" : statusText[item.status]}</span></div>
+          <div className="ticket-watch-item-head"><h2>{item.name}</h2><SemanticLabel state={pending?"pending":item.archivedId?"archived":item.closed?"closed":item.status} tone={pending?"attention":item.archivedId?"positive":item.closed?"neutral":item.status==="scheduled"?"accent":item.status==="announced"?"attention":"neutral"}>{pending ? "待云端确认" : item.archivedId ? "已抢到" : item.closed ? "已关闭" : statusText[item.status]}</SemanticLabel></div>
           {item.archivedId && !pending ? <PurchaseSummary id={item.archivedId} scope={scope} cloud={cloud}/> : (
             <p><PlatformLogo channel={item.platform}/>{[item.artist!==item.name&&item.artist, item.city, item.customPlatform || item.platform, item.venue].filter(Boolean).join(" · ") || "演出信息待补"}</p>
           )}
           {!item.closed && !item.archivedId && item.saleTime && <p>开票：{item.saleTime.replace("T", " ")}（北京时间）</p>}
-          {item.assistance && <details className="ticket-watch-assistance"><summary>代抢备注</summary><p>代抢备注：{item.assistance}</p></details>}
+          {item.assistance && <details className="ticket-watch-assistance"><summary>代抢备注</summary><p>{item.assistance}</p></details>}
           <div className="ticket-watch-options">
             {item.closed || pending ? null : item.archivedId ? <a href={watchLink(location.href,false)}>查看演出档案</a> : <>
               <button type="button" className="ticket-watch-primary" disabled={busy} onClick={()=>promote(item)}>已抢到</button>

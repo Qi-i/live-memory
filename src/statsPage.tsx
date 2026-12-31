@@ -57,7 +57,7 @@ export function StatsPage({ records, onShare }: { records: EventRecord[]; onShar
   return (
     <section className="statistics-page">
       <header className="statistics-share-heading">
-        <div><span>YOUR LIVE STORY</span><h2>我的现场履历</h2><p>按年份回看演出，生成与当前筛选一致的个人回顾图。</p></div>
+        <div><span>YOUR LIVE STORY</span><h2>我的现场履历</h2></div>
         <button type="button" onClick={() => onShare(scopedRecords)}><Share2 />生成回顾分享图</button>
       </header>
       <div className="statistics-period-toolbar">
@@ -86,7 +86,7 @@ export function StatsPage({ records, onShare }: { records: EventRecord[]; onShar
       <section className="statistics-story">
         <span>MEMORY PROFILE · {periodLabel}</span>
         <h2>{profileSentence(scopedRecords, watched, cities, artists)}</h2>
-        <p>统计数据来自当前档案。取消和退款的演出不计入已看记录；分享图默认不包含票价、座位或个人备注。</p>
+        <p>已看不含取消或退款；分享图默认隐藏票价、座位与备注。</p>
       </section>
     </section>
   );
@@ -228,7 +228,6 @@ export function AdminPage({ settings }: { settings: AppSettings }) {
         <div>
           <span><ShieldCheck />账号管理</span>
           <h2>用户与账号状态</h2>
-          <p>查看注册信息、登录方式、最近登录、文字备份与个人云端连接状态；敏感密钥不会在这里显示。</p>
         </div>
         <button type="button" onClick={() => void loadUsers()}><RefreshCw />刷新数据</button>
       </header>

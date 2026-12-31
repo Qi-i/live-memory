@@ -5,6 +5,7 @@ import type { MigrationReview,MigrationReviewItem } from "../../core/application
 import type { SyncStatusMessage } from "../../core/application/auditSyncReadOnly";
 import type { MediaProofReceipt } from "../../core/application/verifyUnbasedMedia";
 import "./syncInbox.css";
+import { SemanticLabel } from "../SemanticLabel";
 
 const fieldNames:Record<string,string>={title:"演出名称",date:"日期",time:"时间",city:"城市",venue:"场馆",address:"地址",coordinates:"坐标",artists:"艺人",lineup:"阵容",price:"票价",publicPriceRange:"票价范围",seat:"座位",companions:"同行人",tags:"标签",note:"备注",setlist:"歌单",sourceChannel:"购买平台",sourceUrl:"来源链接",media:"图片",mediaTombstones:"图片删除记录",status:"观看状态",recordState:"场次状态",deletedAt:"回收站状态",favorite:"收藏",category:"演出类型",colors:"配色",importConfidence:"导入信息",ticketPlatform:"票务平台",tourName:"巡演主题"};
 const captions:Record<MigrationReviewItem["action"],string>={"push-new":"待上传 · 本机新增","pull-new":"待下载 · 云端新增",push:"待上传 · 本机已更新",pull:"待下载 · 云端已更新",conflict:"两端均有修改","unbased-divergence":"需选择版本","defer-absence":"一端缺少记录"};
@@ -156,9 +157,9 @@ export function SyncInbox({issue,revision,busy,ready,connecting=!ready,reconnect
         {!ready?(connecting?<p role="status">正在连接当前账号的云端。</p>:!issue&&<p role="status">尚未连接账号云端。</p>):reading&&!report?<p role="status">正在读取本机和云端档案…</p>:report&&<>
           <h3>{report.total?`有差异的档案 · ${report.total}`:"当前没有档案内容差异"}</h3>
           {bulkCandidates.length>1&&<div className="v3-inbox-actions"><button type="button" disabled={isBusy||reading} onClick={()=>setChoices(Object.fromEntries(bulkCandidates.map(item=>[item.id,{item,side:"cloud" as const}])))}>{bulkCandidates.length===candidates.length?(report.truncated||page?"本页":"全部")+"采用云端":"采用可批量选择的云端版本"}（{bulkCandidates.length}）</button></div>}
-          {report.items.map(item=><details key={item.id}><summary><span>{item.title}</span><small>{blockedMedia.includes(item.id)?"图片待核验":captions[item.action]}</small></summary>
+          {report.items.map(item=><details key={item.id}><summary><span>{item.title}</span><SemanticLabel tone={blockedMedia.includes(item.id)||item.action==="unbased-divergence"||item.action==="defer-absence"?"attention":item.action==="conflict"?"danger":"accent"}>{blockedMedia.includes(item.id)?"图片待核验":captions[item.action]}</SemanticLabel></summary>
             <p>{explainSyncItem(item)}</p>
-            {blockedMedia.includes(item.id)&&<p>上次同步未能读取或保存这场演出的原图。原档案保留，可重新同步。</p>}
+            {blockedMedia.includes(item.id)&&<p>原图未同步。档案已保留，可重试。</p>}
             <p className="v3-inbox-times">本机 {item.localPresent?formatTime(item.localModifiedAt):"无记录"}<br/>云端 {item.remotePresent?formatTime(item.remoteModifiedAt):"无记录"}（北京时间）</p>
             {!!item.differences?.length&&<dl>{item.differences.map(d=><div key={d.field}><dt>{fieldNames[d.field]??d.field}</dt><dd><small>本机</small>{d.local}</dd><dd><small>云端</small>{d.cloud}</dd></div>)}</dl>}
             {proveMedia&&item.action==="unbased-divergence"&&item.evidence==="media"&&<>
@@ -180,7 +181,7 @@ export function SyncInbox({issue,revision,busy,ready,connecting=!ready,reconnect
       </section>
       <footer>{progress?<p role="status">{progress}</p>:!ready&&reconnect?<div className="v3-inbox-actions"><button className="is-primary" disabled={connecting} onClick={reconnect}>{connecting?"正在连接…":"重新连接"}</button></div>:selectedCount?<><p>已选 {selectedCount} 条：采用云端 {Object.values(choices).filter(s=>s.side==="cloud").length} 条，保留本机 {Object.values(choices).filter(s=>s.side==="local").length} 条。</p><div className="v3-inbox-actions"><button disabled={isBusy} onClick={()=>setChoices({})}>取消选择</button><button className="is-primary" disabled={isBusy||reading} onClick={()=>void apply()}>确认采用</button></div></>:<div className="v3-inbox-actions">
         <button disabled={isBusy||reading||!ready} onClick={()=>{setNotice("");setRefresh(n=>n+1);}}>重新检查</button>
-        <button className="is-primary" disabled={isBusy||!ready} onClick={()=>void apply()}>{isBusy?"正在同步…":"同步可自动处理的改动"}</button>
+        <button className="is-primary" disabled={isBusy||!ready} onClick={()=>void apply()}>{isBusy?"正在同步…":"同步无需确认的改动"}</button>
       </div>}</footer>
     </dialog>,trigger.current?.closest(".v3-workspace-shell")??document.body)}
   </>;
