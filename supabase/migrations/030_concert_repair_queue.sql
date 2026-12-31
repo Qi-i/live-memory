@@ -104,6 +104,8 @@ begin
      where owner_id=u and expires_at<=now() and state in ('draft','ready','leased');
    update live_memory_private.concert_repair_tasks set state='attention',lease_id=null,lease_until=null,finished_at=now()
      where owner_id=u and attempts>=3 and state='leased' and lease_until<=now();
+   delete from live_memory_private.concert_repair_chunks c using live_memory_private.concert_repair_tasks q
+     where c.task_id=q.id and q.owner_id=u and q.state in ('attention','expired','complete');
    select * into t from live_memory_private.concert_repair_tasks where owner_id=u and expires_at>now()
       and attempts<3 and (state='ready' and (retry_after is null or retry_after<=now()) or state='leased' and lease_until<=now())
       order by created_at,id limit 1 for update skip locked;
@@ -145,7 +147,7 @@ begin
   lease_id=null,lease_until=null,retry_after=now()+interval '2 minutes',
   finished_at=case when next_state in ('complete','attention') then now() else null end where id=t.id;
  -- Completion is auditable; private image payload no longer needs retention.
- if next_state='complete' then delete from live_memory_private.concert_repair_chunks where task_id=t.id; end if;
+ if next_state in ('complete','attention') then delete from live_memory_private.concert_repair_chunks where task_id=t.id; end if;
  return jsonb_build_object('state',next_state,'done',done,'conflicts',conflicts,'pending',pending);
 end $$;
 revoke all on function live_memory_private.concert_repair_request(text,uuid,uuid,uuid,integer) from public,anon,authenticated,service_role;
@@ -157,3 +159,18 @@ returns jsonb language sql security invoker set search_path=pg_catalog as $$
 $$;
 revoke all on function public.live_memory_concert_repair_queue_v1(text,uuid,uuid,uuid,integer) from public,anon,authenticated,service_role;
 grant execute on function public.live_memory_concert_repair_queue_v1(text,uuid,uuid,uuid,integer) to authenticated;
+
+-- Management housekeeping for a task whose owner never reopens the app.
+-- No business-table access. Run at the known manifest expiry.
+create function live_memory_private.purge_expired_concert_repairs()
+returns integer language plpgsql security invoker set search_path=pg_catalog as $$
+declare removed integer;
+begin
+ update live_memory_private.concert_repair_tasks set state='expired',lease_id=null,lease_until=null,finished_at=now()
+   where expires_at<=now() and state in ('draft','ready','leased');
+ delete from live_memory_private.concert_repair_chunks c using live_memory_private.concert_repair_tasks q
+   where c.task_id=q.id and q.state in ('attention','expired','complete');
+ get diagnostics removed=row_count;
+ return removed;
+end $$;
+revoke all on function live_memory_private.purge_expired_concert_repairs() from public,anon,authenticated,service_role;

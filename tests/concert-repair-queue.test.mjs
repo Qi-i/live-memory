@@ -54,6 +54,7 @@ test("one-shot repair queue: exact staging, strict owner grants, leases, partial
  await db.exec("reset role");const rows=(await db.query("select id,payload,v3_revision from public.live_memory_v3_secure_records order by id")).rows;
  assert.equal(rows.length,2);assert.equal(rows[0].payload.price,123);assert.equal(rows[0].payload.remark,"unchanged");assert.deepEqual(rows[1].payload,row2);
  const status=(await db.query("select state,done_count,conflict_count,pending_count from live_memory_private.concert_repair_tasks where id=$1",[id])).rows[0];assert.deepEqual(status,{state:"attention",done_count:1,conflict_count:1,pending_count:0});
+ assert.equal((await db.query("select count(*)::int n from live_memory_private.concert_repair_chunks where task_id=$1",[id])).rows[0].n,0);
  // Stage another bounded attempt to verify server readback, retry and final purge.
  const retry="20000000-0000-4000-8000-000000000003";await stage(retry,hash(data));await db.query("select live_memory_private.seal_concert_repair($1)",[retry]);
  await as(owner);const retryLease=await q("claim");const pending=await q("finish",owner,retry,retryLease.lease);
@@ -67,6 +68,12 @@ test("one-shot repair queue: exact staging, strict owner grants, leases, partial
  await db.query("update live_memory_private.concert_repair_tasks set created_at=now()-interval '2 hours',expires_at=now()-interval '1 second' where id=$1",[expired]);
  await as(owner);assert.equal(await q("claim"),null);await db.exec("reset role");
  assert.equal((await db.query("select state from live_memory_private.concert_repair_tasks where id=$1",[expired])).rows[0].state,"expired");
+ assert.equal((await db.query("select count(*)::int n from live_memory_private.concert_repair_chunks where task_id=$1",[expired])).rows[0].n,0);
+ const neverOpen="20000000-0000-4000-8000-000000000005";await stage(neverOpen,hash(data));
+ await db.query("update live_memory_private.concert_repair_tasks set created_at=now()-interval '2 hours',expires_at=now()-interval '1 second' where id=$1",[neverOpen]);
+ await as(owner);await assert.rejects(db.query("select live_memory_private.purge_expired_concert_repairs()"),/permission denied/);
+ await db.exec("reset role");assert.equal((await db.query("select live_memory_private.purge_expired_concert_repairs() n")).rows[0].n,1);
+ assert.equal((await db.query("select state from live_memory_private.concert_repair_tasks where id=$1",[neverOpen])).rows[0].state,"expired");
 
  }finally{await db.close();}
 });
