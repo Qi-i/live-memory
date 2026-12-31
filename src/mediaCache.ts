@@ -253,10 +253,16 @@ export async function resolveMediaSource(asset?: MediaAsset, allowNetwork = true
     if (epoch !== mediaCacheEpoch) return "";
     if (cached) return cached;
     if (!allowNetwork || !asset.src) return "";
+    const privateOriginal=asset.storagePath?.includes("/v3/");
+    if(privateOriginal){
+      // Old hashed site assets must never substitute for trusted originals.
+      // Only the exact signed transport for this path may be fetched.
+      try{const url=new URL(asset.src);const path=decodeURIComponent(url.pathname);if(url.protocol!=="https:"||!path.includes("/storage/v1/object/sign/")||!path.endsWith("/"+asset.storagePath))return "";}catch{return "";}
+    }
     try {
       return await fetchAndCache(asset, identity, epoch);
     } catch {
-      return epoch === mediaCacheEpoch ? asset.src || "" : "";
+      return epoch === mediaCacheEpoch&&!privateOriginal ? asset.src || "" : "";
     }
   })();
 

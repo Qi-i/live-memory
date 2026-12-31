@@ -19,6 +19,7 @@ import { synchronizeWithLedger } from "../core/application/synchronizeWithLedger
 import { bootstrapEquivalentBaselines, type BaselineBootstrapReport } from "../core/application/bootstrapEquivalentBaselines";
 import type { SyncPhase, SyncRunResult } from "../core/application/synchronizeRecords";
 import type { CloudRecordEnvelope } from "../core/ports/CloudRecordAdapter";
+import {parseConcertMediaRepair,previewConcertMediaRepair,applyConcertMediaRepair} from "../core/application/concertMediaRepair";
 import {displayConcertTitle} from "../core/application/eventTitle";
 import {cleanImportInstructions,previewImportInstructions,type ImportInstructionApproval} from "../core/application/cleanImportInstructions";
 import {readInlineOriginal,verifyUnbasedMedia,type MediaProofReceipt} from "../core/application/verifyUnbasedMedia";
@@ -321,6 +322,29 @@ export class V3SyncRuntime {
         eligible:row=>displayConcertTitle(row.title,row.city)!==row.title,
         rewrite:row=>({...row,title:displayConcertTitle(row.title,row.city),updatedAt:new Date().toISOString()}),
       });
+  }
+
+  async previewConcertMediaRepair(raw:string){
+    const scope=currentStorageScope(),epoch=currentStorageEpoch();
+    const guard=()=>{this.verifyImportCleanupScope();if(currentStorageScope()!==scope||currentStorageEpoch()!==epoch)throw Error("V3_ACCOUNT_SESSION_CHANGED");};
+    guard();
+    if(await this.remote.writerMode()!=="v3")throw Error("V3_ACCOUNT_SESSION_CHANGED");
+    const patches=await parseConcertMediaRepair(raw);
+    const plan=await previewConcertMediaRepair(this.local,()=>this.remote.listMetadataOnly(),patches,guard);
+    return {scope,epoch,...plan};
+  }
+
+  async applyConcertMediaRepair(plan:Awaited<ReturnType<V3SyncRuntime["previewConcertMediaRepair"]>>){
+    const guard=()=>{this.verifyImportCleanupScope();if(currentStorageScope()!==plan.scope||currentStorageEpoch()!==plan.epoch)throw Error("V3_ACCOUNT_SESSION_CHANGED");};
+    guard();
+    if(await this.remote.writerMode()!=="v3")throw Error("V3_ACCOUNT_SESSION_CHANGED");
+    // Revalidate the selected private input before the first call.
+    await parseConcertMediaRepair(JSON.stringify({schema:"live-memory-media-repair-v1",patches:plan.approvals.map(a=>a.patch)}));
+    const baseline=await this.ledger.snapshot();
+    return applyConcertMediaRepair(this.local,()=>this.remote.listMetadataOnly(),
+      (next,expected)=>this.remote.compareAndSwap(next,expected),
+      async record=>!(await this.ledger.commitIfUnchanged(baseline,[{id:record.id,revision:await recordRevision(record)}])).deferredIds.length,
+      plan,guard);
   }
 
   async acceptRecordCloudVersion(item:MigrationReviewItem){

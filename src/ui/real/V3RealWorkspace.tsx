@@ -45,6 +45,7 @@ import { AccountSettingsCard, ArchiveViewSettings } from "./AccountSettingsCard"
 import { ActionToolbar, WorkspaceShell } from "../system/WorkspaceShell";
 import { useDialogBehavior } from "../useDialogBehavior";
 import { AdaptivePoster } from "./AdaptivePoster";
+import {ConcertMediaRepairCard} from "./ConcertMediaRepairCard";
 import {TitleCleanupCard} from "./TitleCleanupCard";
 import {displayConcertTitle} from "../../core/application/eventTitle";
 import { dominantPosterRatio } from "./posterFraming";
@@ -1467,6 +1468,20 @@ export function V3RealWorkspace() {
           <section className="settings-entry"><h3>安卓演出提醒</h3><p>导出场次与座位提醒，供安卓端导入。</p><div className="settings-actions"><button type="button" disabled={!canEdit||snapshot.busy||syncBusy} onClick={()=>void exportAndroidConcertReminders()}>导出安卓提醒</button></div></section>
           <section className="settings-entry"><h3>关联应用</h3><div className="settings-links"><a href="https://qiledger.pages.dev/" target="_blank" rel="noopener noreferrer">Qi-Ledger <ExternalLink size={13}/></a><a href="https://qihub.pages.dev/" target="_blank" rel="noopener noreferrer">QiHub 工作台 <ExternalLink size={13}/></a></div></section>
 
+          {canEditAccount&&<ConcertMediaRepairCard key={actualScope+":"+noteRepairSession.epoch}
+            disabled={syncBusy||snapshot.busy}
+            preview={async raw=>{
+              const scoped=accountRuntime.current;
+              if(!canEditAccount||!scoped||scoped.scope!==currentStorageScope()||syncInFlight.current)throw Error("V3_ACCOUNT_SESSION_CHANGED");
+              return scoped.runtime.previewConcertMediaRepair(raw);
+            }}
+            apply={async plan=>{
+              const scoped=accountRuntime.current;
+              if(!canEditAccount||!scoped||scoped.scope!==currentStorageScope()||syncInFlight.current)throw Error("V3_ACCOUNT_SESSION_CHANGED");
+              syncInFlight.current=true;
+              try{return await scoped.runtime.applyConcertMediaRepair(plan);}
+              finally{syncInFlight.current=false;if(scoped===accountRuntime.current&&scoped.scope===currentStorageScope())setReload(n=>n+1);}
+            }}/>}
           {canEditAccount&&<TitleCleanupCard key={actualScope+":"+noteRepairSession.epoch}
             disabled={syncBusy||snapshot.busy}
             preview={async()=>{

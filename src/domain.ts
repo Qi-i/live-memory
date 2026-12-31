@@ -382,7 +382,11 @@ export function normalizeRecordState(value: unknown): RecordState {
 }
 
 export function primaryMedia(record: EventRecord, kinds: MediaKind[] = ["poster", "ticket", "seatMap", "livePhoto"]) {
-  return kinds.map((kind) => record.media.find((item) => item.kind === kind)).find(Boolean);
+  return kinds.map(kind=>{
+    const candidates=record.media.filter(item=>item.kind===kind&&item.recordId===record.id);
+    // An exact private original takes priority over imported legacy URLs.
+    return candidates.find(item=>item.storagePath?.includes("/v3/"))??candidates.find(item=>!!item.storagePath)??candidates[0];
+  }).find(Boolean);
 }
 
 export function mediaByKind(record: EventRecord, kind: MediaKind) {
