@@ -116,3 +116,10 @@ rc.provider="secure-account";rb.data.set(first.id,await revisions.recordRevision
 rc.onCompareAndSwap=async()=>rc.updateFromOtherDevice({...first,price:90});
 run=await sync.synchronizeRecords(rl,rc,rb);assert.deepEqual(run.deferredIds,["one"]);assert.equal(rl.rows[0].note,"unsent");assert.equal(rc.byId.get("one").record.price,90);
 console.log("Safe actual sync entry: optional/title representations, proven disjoint edits, genuine conflicts and deletion, immutable media retry, distinct dates, CAS race.");
+
+// A touring title can contain its own dash; only the known city suffix is display-only.
+const tour={...first,title:"Synthetic—Tour – Beijing市站",city:"Beijing"};
+const stripped={...tour,title:"Synthetic—Tour"};
+assert.equal((await revisions.safeReconcileRecord(tour,stripped,true))?.kind,"equivalent");
+assert.equal(await revisions.safeReconcileRecord({...tour,date:"2026-12-27"},stripped,true),undefined);
+assert.equal(await revisions.safeReconcileRecord({...tour,title:"Synthetic—Tour – Other站"},stripped,true),undefined);

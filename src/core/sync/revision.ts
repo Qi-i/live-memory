@@ -155,8 +155,13 @@ function comparableMetadata(record:EventRecord){
   }
   if(typeof value.city==="string"&&typeof value.title==="string"){
     const city=value.city.trim().replace(/市$/,"");
-    const tail=value.title.match(/[-‐‑–—－]\s*([^\n]+)站\s*$/);
-    if(city&&tail&&tail[1].trim().replace(/市$/,"")===city)value.title=value.title.slice(0,tail.index).trimEnd();
+    // Same anchored known-city rule as displayConcertTitle; an internal dash
+    // belongs to the event title, not the trailing city suffix.
+    if(city){
+      const escaped=city.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+      const tail=new RegExp("\\s*[-‐‑–—－]\\s*"+escaped+"市?站\\s*$").exec(value.title);
+      if(tail)value.title=value.title.slice(0,tail.index).trimEnd()||value.title;
+    }
   }
   return value;
 }
