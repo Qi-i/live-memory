@@ -7,7 +7,7 @@ import path from 'node:path';
 const dir=await mkdtemp(path.join(tmpdir(),'concert-media-fixture-'));
 try{
   const out=path.join(dir,'test.mjs');
-  await build({entryPoints:['src/core/application/concertMediaRepair.ts'],outfile:out,platform:'node',format:'esm',bundle:true});
+  await build({entryPoints:['src/core/application/concertMediaRepair.ts'],outfile:out,platform:'node',format:'esm',bundle:true,define:{'import.meta.env':'{}'}});
   const {repairMediaDraft,previewConcertMediaRepair,applyConcertMediaRepair}=await import(pathToFileURL(out));
   const poster={id:'old',recordId:'r',kind:'poster',src:'',storagePath:'owner/v3/r/old/abc.jpg',createdAt:'2024-01-01',updatedAt:'2024-01-01'};
   const seat={id:'seat',recordId:'r',kind:'ticket',src:'',storagePath:'owner/v3/r/seat/def.jpg',createdAt:'2024-01-01',updatedAt:'2024-01-01'};
