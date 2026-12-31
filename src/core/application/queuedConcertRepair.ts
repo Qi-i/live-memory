@@ -33,7 +33,7 @@ function readResume(storage:Storage,key:string):Resume|null{
  }catch{try{storage.removeItem(key);}catch{}return null;}
 }
 async function fetchPayload(d:Descriptor,command:(action:string,part?:number)=>Promise<unknown>,
- check:()=>void):Promise<Uint8Array>{
+ check:()=>void):Promise<Uint8Array<ArrayBuffer>>{
  const bytes=new Uint8Array(d.bytes);let next=0,failed=false,reason:unknown;
  const work=async()=>{
    while(!failed){
