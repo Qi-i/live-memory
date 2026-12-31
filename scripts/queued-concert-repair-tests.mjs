@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import ts from "typescript";
+import {createHash} from "node:crypto";
+const source=await readFile(new URL("../src/core/application/queuedConcertRepair.ts",import.meta.url),"utf8");
+const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const exports={};new Function("exports",js)(exports);
+const run=exports.runQueuedConcertRepair;
+const owner="10000000-0000-4000-8000-000000000001",id="20000000-0000-4000-8000-000000000001",lease="30000000-0000-4000-8000-000000000001";
+const raw=JSON.stringify({schema:"live-memory-media-repair-v1",patches:[{recordId:"r1"},{recordId:"r2"}]});
+const bytes=Buffer.from(raw,"utf8"),sha=createHash("sha256").update(bytes).digest("hex");
+const desc={id,lease,sha256:sha,bytes:bytes.length,chunks:1,revisions:{r1:"5",r2:"6"},leaseMs:900000};
+const plan={scope:owner,epoch:1,approvals:[{patch:{recordId:"r1"},serverRevision:"5"},{patch:{recordId:"r2"},serverRevision:"7"}],skipped:0};
+const receipt={state:"attention",done:1,conflicts:1,pending:0};
+function mock(overrides={}){
+ const calls=[];
+ const rpc=async args=>{
+   assert.equal(args.p_expected_user,owner);calls.push(args.p_action);
+   if(args.p_action==="claim")return "claim" in overrides?overrides.claim:desc;
+   assert.equal(args.p_id,id);assert.equal(args.p_lease,lease);
+   if(args.p_action==="chunk")return {part:0,body:overrides.chunk??bytes.toString("base64")};
+   if(args.p_action==="finish")return overrides.finish??receipt;
+   throw Error("unexpected");
+ };
+ return {rpc,calls};
+}
+let x=mock(),applied=0;
+let result=await run(owner,x.rpc,()=>{},async text=>{assert.equal(text,raw);return plan;},async p=>{applied++;assert.deepEqual(p.approvals.map(a=>a.patch.recordId),["r1"]);});
+assert.deepEqual(result,receipt);assert.equal(applied,1);assert.deepEqual(x.calls,["claim","chunk","finish"]);
+x=mock({claim:null});assert.equal(await run(owner,x.rpc,()=>{},async()=>{throw Error("preview unexpected")},async()=>{}),null);
+x=mock({chunk:Buffer.alloc(bytes.length,89).toString("base64"),finish:{state:"ready",done:0,conflicts:0,pending:2}});
+await run(owner,x.rpc,()=>{},async()=>{throw Error("invalid data reached preview")},async()=>{assert.fail("invalid bytes reached apply")});
+assert.deepEqual(x.calls,["claim","chunk","finish"]);
+x=mock({finish:{state:"ready",done:1,conflicts:0,pending:1}});applied=0;
+result=await run(owner,x.rpc,()=>{},async()=>plan,async()=>{applied++;throw Error("lost CAS reply")});
+assert.equal(applied,1);assert.equal(result.done,1);assert.deepEqual(x.calls,["claim","chunk","finish"]);
+let switched=false;x=mock();await assert.rejects(run(owner,async a=>{const v=await x.rpc(a);if(a.p_action==="chunk")switched=true;return v},()=>{if(switched)throw Error("owner switched")},async()=>plan,async()=>assert.fail()),/owner switched/);
+assert.deepEqual(x.calls,["claim","chunk"]);
+x=mock({claim:{...desc,leaseMs:100}});await assert.rejects(run(owner,x.rpc,()=>{},async()=>plan,async()=>assert.fail()),/REPAIR_DESCRIPTOR/);
+assert.deepEqual(x.calls,["claim"]);
+x=mock({finish:{state:"complete",done:1,conflicts:1,pending:0}});await assert.rejects(run(owner,x.rpc,()=>{},async()=>plan,async()=>{}),/REPAIR_RECEIPT/);
+console.log("Queued authenticated repair: exact hashes, pinned revision, no-op, lost reply reconciliation, scope/expiry guard and authoritative receipt.");

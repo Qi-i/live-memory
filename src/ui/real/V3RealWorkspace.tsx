@@ -991,11 +991,13 @@ export function V3RealWorkspace() {
         v2AutoSyncDisabled:true, initialTransferApproved:true, onPhase:value=>{phase=value;},
       });
       if(accountRuntime.current!==scoped||currentStorageScope()!==scoped.scope)throw Error("V3_ACCOUNT_SESSION_CHANGED");
+      const repair=await scoped.runtime.runQueuedConcertRepair().catch(()=>null);
+      if(accountRuntime.current!==scoped||currentStorageScope()!==scoped.scope)throw Error("V3_ACCOUNT_SESSION_CHANGED");
       setTransferApproval(null);
       const pending=describeSyncRun(result);
       setSyncIssue(pending);
       setBlockedMedia(result.mediaDeferredIds??[]);
-      setNotice(`上传 ${result.uploadedIds.length} 条，下载 ${result.downloadedIds.length} 条。${pending?.detail??""}`);
+      setNotice(`上传 ${result.uploadedIds.length} 条，下载 ${result.downloadedIds.length} 条。${pending?.detail??""}${repair?`演出资料已核验 ${repair.done} 条${repair.conflicts?`，${repair.conflicts} 条有实际版本差异`:""}${repair.pending?`，${repair.pending} 条待同步`:""}。`:""}`);
       setSyncRevision(n=>n+1);
       setReload(n=>n+1);
       return true;
@@ -1027,19 +1029,21 @@ export function V3RealWorkspace() {
         const result=await scoped.runtime.synchronize({
           v2AutoSyncDisabled:true,initialTransferApproved:false,ongoingAutoSync:true,
         });
+        const repair=active&&accountRuntime.current===scoped&&currentStorageScope()===scoped.scope
+          ?await scoped.runtime.runQueuedConcertRepair().catch(()=>null):null;
         // Cancelling the next scheduled check does not cancel an already accepted write.
         if(accountRuntime.current===scoped&&currentStorageScope()===scoped.scope){
           setSyncIssue(describeSyncRun(result));
           setBlockedMedia(result.mediaDeferredIds??[]);
-          if(result.uploadedIds.length||result.downloadedIds.length)setSyncRevision(n=>n+1);
+          if(result.uploadedIds.length||result.downloadedIds.length||repair?.done)setSyncRevision(n=>n+1);
         }
         if(accountRuntime.current===scoped&&currentStorageScope()===scoped.scope&&
-          (result.uploadedIds.length||result.downloadedIds.length)){
+          (result.uploadedIds.length||result.downloadedIds.length||repair)){
           const fresh=await listRecords();
           if(accountRuntime.current!==scoped||currentStorageScope()!==scoped.scope)return;
           // Publish the committed records without resetting an editor opened meanwhile.
           setSnapshot({scope:scoped.scope,records:fresh,error:"",busy:false});
-          setNotice(`已自动同步：上传 ${result.uploadedIds.length} 条，下载 ${result.downloadedIds.length} 条。`);
+          setNotice(`已自动同步：上传 ${result.uploadedIds.length} 条，下载 ${result.downloadedIds.length} 条。${repair?`演出资料已核验 ${repair.done} 条${repair.conflicts?`，${repair.conflicts} 条有实际版本差异`:""}${repair.pending?`，${repair.pending} 条待同步`:""}。`:""}`);
         }
       }catch(error){
         if(accountRuntime.current===scoped&&currentStorageScope()===scoped.scope)setSyncIssue(syncStatusUnavailable(error));
