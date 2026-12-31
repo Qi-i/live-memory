@@ -16,9 +16,11 @@ try{
   const patch={recordId:row.id,expected:{title:row.title,date:row.date,city:row.city,venue:row.venue},title:'演出',assets:[asset]};
   const next=repairMediaDraft(row,patch);assert.equal(next.title,'演出');assert.equal(next.price,row.price);assert.equal(next.media[0],seat);assert.equal(next.mediaTombstones[0].id,'old');assert.equal(next.media[1].kind,'poster');assert.equal(row.media.length,2);
   assert.throws(()=>repairMediaDraft(row,{...patch,expected:{...patch.expected,city:'广州'}}));
-  const cloud=[{record:row,serverRevision:'1'}];let received=await previewConcertMediaRepair({list:async()=>[row]},async()=>cloud,[patch],()=>{});
+  const cloud=[{record:row,serverRevision:'1'}];const localSynced={...row,media:row.media.map(m=>({...m,src:'data:image/jpeg;base64,/9j/',source:'local'}))};let received=await previewConcertMediaRepair({list:async()=>[localSynced]},async()=>cloud,[patch],()=>{});
   assert.equal(received.approvals.length,1);
-  let calls=0;const res=await applyConcertMediaRepair({list:async()=>[row],applyRemoteIfUnchanged:async()=>({acceptedIds:[]})},async()=>[{record:row,serverRevision:'2'}],async()=>{calls++;throw Error('must not call');},async()=>true,received,()=>{});
+  const unbased={...localSynced,media:localSynced.media.map(m=>({...m,storagePath:undefined}))};
+  assert.equal((await previewConcertMediaRepair({list:async()=>[unbased]},async()=>cloud,[patch],()=>{})).approvals.length,0);
+  let calls=0;const res=await applyConcertMediaRepair({list:async()=>[localSynced],applyRemoteIfUnchanged:async()=>({acceptedIds:[]})},async()=>[{record:row,serverRevision:'2'}],async()=>{calls++;throw Error('must not call');},async()=>true,received,()=>{});
   assert.equal(calls,0);assert.equal(res.skipped,1);
   const done={...row,title:'演出',media:[{...poster,storagePath:'owner/v3/r/old/'+asset.sha256+'.jpg'},seat]};
   received=await previewConcertMediaRepair({list:async()=>[done]},async()=>[{record:done,serverRevision:'2'}],[patch],()=>{});
