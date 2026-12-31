@@ -210,26 +210,9 @@ export async function signUpOnly(settings: AppSettings, password: string): Promi
   return { message: "账号已创建", isNewAccount: true };
 }
 
-export async function recoverAccountPasswordWithEmail(settings: AppSettings, username: string, recoveryEmail: string, newPassword: string) {
-  const client = makeAccountClient(settings);
-  const normalizedUsername = validateUsername(username);
-  const normalizedRecoveryEmail = validateRecoveryEmail(recoveryEmail);
-  validatePassword(newPassword);
-  if (!normalizedRecoveryEmail) throw new Error("请输入注册时保存的备用邮箱");
-  const { data, error } = await client.rpc("echo_recover_account_password", {
-    input_username: normalizedUsername,
-    input_recovery_email: normalizedRecoveryEmail,
-    input_new_password: newPassword,
-  });
-  if (error) {
-    if (error.code === "42883" || /function.*does not exist|schema cache/i.test(error.message || "")) {
-      throw new Error("账号服务需要更新：请在账号 Supabase 项目运行 007_account_recovery_rpc.sql");
-    }
-    throw error;
-  }
-  if (data !== true) throw new Error("用户名与备用邮箱不匹配，请检查后重试");
-  await client.auth.signOut();
-  return "密码已重置，请用新密码登录";
+/** Legacy callers fail closed until a verified account recovery channel exists. */
+export async function recoverAccountPasswordWithEmail(_settings: AppSettings, _username: string, _recoveryEmail: string, _newPassword: string): Promise<never> {
+  throw new Error("暂不支持自助找回密码，请联系维护者。");
 }
 
 export async function signInStorageWithPassword(settings: AppSettings, password: string) {
