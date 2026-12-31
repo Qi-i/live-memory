@@ -44,7 +44,7 @@ async function fetchPayload(d:Descriptor,command:(action:string,part?:number)=>P
          check();if(failed)return;
          try{raw=await command("chunk",i);break;}
          catch(error){
-           check();if(failed)return;if(attempt>=2)throw error;
+           check();if(failed)return;if(attempt>=2)throw Error("REPAIR_DOWNLOAD_UNAVAILABLE");
            await new Promise(resolve=>setTimeout(resolve,150*(attempt+1)));
          }
        }
@@ -77,13 +77,13 @@ export async function runQueuedConcertRepair(owner:string,rpc:QueueRpc,guard:()=
      if(!storage||!key)return false;
      try{storage.setItem(key,JSON.stringify(value));return true;}catch{clear();return false;}
    };
-   const old=saved!==null;
+   let haveResume=saved!==null;
    if(!saved){
      const claimed=await rpc({p_action:"claim",p_expected_user:owner});guard();
      if(claimed===null)return null;
      const descriptor=checkedDescriptor(claimed);
      saved={descriptor,expiresAt:now+descriptor.leaseMs-1500,phase:"payload"};
-     save(saved);
+     haveResume=save(saved);
    }
    const d=saved.descriptor,deadline=started+Math.min(d.leaseMs,saved.expiresAt-now);
    const check=()=>{guard();if(performance.now()>=deadline)throw Error("REPAIR_LEASE_EXPIRED");};
@@ -101,7 +101,7 @@ export async function runQueuedConcertRepair(owner:string,rpc:QueueRpc,guard:()=
        phase="apply";
        // Persist readback phase before invoking any possibly committed CAS.
        // If metadata cannot be saved, remove stale payload state before apply.
-       save({...saved,phase:"readback"});
+       if(haveResume&&!save({...saved,phase:"readback"}))throw Error("REPAIR_RESUME_METADATA_UNAVAILABLE");
        if(eligible.length)await apply({...plan,approvals:eligible},check);
        else diagnostic="local-mismatch";
      }
@@ -109,7 +109,9 @@ export async function runQueuedConcertRepair(owner:string,rpc:QueueRpc,guard:()=
      // A resumed lease might have become stale on the server; never acquire a
      // fresh lease in the same invocation. Finish remains authoritative only.
      check();diagnostic=phase;
-     if(old&&phase==="payload"){clear();}
+     // A sustained network failure is not a business conflict: keep the same
+     // lease for the next auto-sync tick instead of spending another claim.
+     if(phase==="payload"&&haveResume&&error instanceof Error&&error.message==="REPAIR_DOWNLOAD_UNAVAILABLE")throw error;
    }
    check();
    try{
@@ -122,7 +124,7 @@ export async function runQueuedConcertRepair(owner:string,rpc:QueueRpc,guard:()=
    }catch(error){
      // The reply may be lost after server finish. Retain only readback metadata
      // until a next call/expiry; no writes are repeated.
-     if(saved.phase==="readback"||phase==="apply")save({...saved,phase:"readback"});
+     if(haveResume&&(saved.phase==="readback"||phase==="apply"))save({...saved,phase:"readback"});
      else clear();
      throw error;
    }
