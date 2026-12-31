@@ -400,6 +400,8 @@ function LoginGate({
           </button>
         </form>
 
+        {!registering && <p className="access-footnote">暂不支持自助找回密码，请联系维护者。</p>}
+
         <div className="access-divider"><span>或</span></div>
         <button className="access-github" disabled={busy} type="button" onClick={() => void run(onGithub)}><Github />使用 GitHub 登录</button>
 
