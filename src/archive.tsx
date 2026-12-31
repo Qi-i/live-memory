@@ -221,7 +221,7 @@ export function ArchivePage({
         <div className="archive-masthead-copy">
           <div className="archive-brand-kicker"><BrandMark size={28} /><span>LIVE MEMORY · 我的演出档案</span></div>
           <h2>把现场，留在时间里</h2>
-          <p>海报、票根与到访城市，记录每一场演出。</p>
+          
           <div className="archive-masthead-stats" aria-label="演出记录摘要">
             <strong>{records.length}<span>全部记录</span></strong>
             <strong>{records.filter((record) => effectiveStatus(record) === "watched").length}<span>已经看过</span></strong>
@@ -310,7 +310,7 @@ export function ArchivePage({
         <section className="archive-empty archive-filter-empty" role="status">
           <Ticket />
           <h2>{records.length ? "没有符合条件的演出" : "还没有演出档案"}</h2>
-          <p>{records.length ? "试试取消收藏筛选、换一个标签，或者清空搜索内容。" : "点击页面顶部的“新增”按钮，开始记录第一场现场。"}</p>
+          <p>{records.length ? "试试调整筛选。" : "新增第一场演出。"}</p>
           {hasActiveCriteria && <button type="button" className="button primary" onClick={resetFilters}>清空所有筛选条件</button>}
         </section>
       ) : <ArchiveRenderer
@@ -789,9 +789,9 @@ export function VenueView({ records, mapSettings, onOpenMapSettings, onOpen, wor
       workspaceLayout={workspaceLayout}
     />;
   } else if (mapSettings.provider === "baidu") {
-    mapPanel = <div className="venue-map-state" data-map-mode="baidu-not-ready"><MapIcon /><strong>百度地图尚未接入当前足迹视图</strong><p>为避免“切换了但底图没变化”的假状态，这里不再回退到其他地图。</p><button type="button" onClick={onOpenMapSettings}>切换地图来源</button></div>;
+    mapPanel = <div className="venue-map-state" data-map-mode="baidu-not-ready"><MapIcon /><strong>百度地图尚未接入当前足迹视图</strong><p>请选择其他地图来源。</p><button type="button" onClick={onOpenMapSettings}>切换地图来源</button></div>;
   } else {
-    mapPanel = <div className="venue-map-art venue-offline-summary" data-map-mode="offline-summary"><div className="venue-map-heading"><strong>{mode==="city"?"城市":"场馆"}摘要</strong><small>未启用地图，可直接从地点查看演出</small></div><div className="venue-offline-grid">{groups.slice(0, 18).map((group) => <button key={group.key} type="button" style={{ "--weight": group.heat, "--heat-color": placeHeatColor(group.heat) } as CSSProperties} onClick={() => selectPlace(group.key)}><b>{group.label}</b><span>{group.count} 场</span></button>)}</div><button className="venue-enable-map" type="button" aria-label="高德地图设置" onClick={onOpenMapSettings}>启用地图</button></div>;
+    mapPanel = <div className="venue-map-art venue-offline-summary" data-map-mode="offline-summary"><div className="venue-map-heading"><strong>{mode==="city"?"城市":"场馆"}摘要</strong></div><div className="venue-offline-grid">{groups.slice(0, 18).map((group) => <button key={group.key} type="button" style={{ "--weight": group.heat, "--heat-color": placeHeatColor(group.heat) } as CSSProperties} onClick={() => selectPlace(group.key)}><b>{group.label}</b><span>{group.count} 场</span></button>)}</div><button className="venue-enable-map" type="button" aria-label="高德地图设置" onClick={onOpenMapSettings}>启用地图</button></div>;
   }
 
   const recordsAtPlace = selectedGroup && <section className="venue-selected-records" aria-label="地点演出">

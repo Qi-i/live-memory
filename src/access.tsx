@@ -362,7 +362,6 @@ function LoginGate({
         <div className="access-copy">
           <span>把每次现场留在这里</span>
           <h1>整理演出、海报、票根和照片。</h1>
-          <p>按时间、城市和艺人查看自己的观演记录，也可以生成适合分享的图片。</p>
         </div>
 
         <div className="access-poster-wall">
@@ -385,7 +384,6 @@ function LoginGate({
         <header>
           <span>{registering ? "创建账号" : "欢迎回来"}</span>
           <h2>{registering ? "创建现场记账号" : "登录现场记"}</h2>
-          <p>{registering ? "创建后可保存个人资料，并按需连接自己的 Supabase。" : "使用之前创建的用户名或已绑定邮箱和密码，或直接使用 GitHub。"}</p>
         </header>
 
         <form onSubmit={submit}>
@@ -410,16 +408,16 @@ function LoginGate({
         </button>
 
         <div className="access-device">
-          <div><ShieldCheck /><span><strong>不注册，直接创建本机档案</strong><small>记录长期保存在这台设备的浏览器中。离线可用，日后可导出 JSON 备份。</small></span></div>
+          <div><ShieldCheck /><span><strong>不注册，直接创建本机档案</strong><small>离线可用，可导出备份。</small></span></div>
           <button type="button" onClick={onDevice}>使用本机档案<ArrowRight /></button>
         </div>
 
         <div className="access-guest">
-          <div><UserRound /><span><strong>先看看示例</strong><small>内置 5 条公开演出示例；你的修改不会保存，也不会读取个人记录。</small></span></div>
+          <div><UserRound /><span><strong>先看看示例</strong><small>5 条公开示例；不保存修改，不读取私人档案。</small></span></div>
           <button type="button" onClick={onGuest}>进入示例<ArrowRight /></button>
         </div>
 
-        <p className="access-footnote">本机档案不需要账号或公共云服务，但不提供设备丢失、清除浏览器数据后的自动恢复。请定期导出完整 JSON 备份。</p>
+        <p className="access-footnote">清除浏览器数据后无法自动恢复，请定期备份本机档案。</p>
       </section>
     </main>
   );

@@ -470,7 +470,6 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
         <div className="share-intro-copy">
           <span>{experience === "v3" ? "LIVE MEMORY · V3 STORY STUDIO" : "现场分享图"}</span>
           <h2>{experience === "v3" ? "把每一场现场，编成故事" : "选择真正想分享的现场"}</h2>
-          <p>从类型、时间和具体场次中筛选，再选择适合内容的版式。</p>
         </div></>}
 
         {experience === "v3" && <div className="share-v3-presets" aria-label="V3 快速分享方案">
@@ -599,7 +598,7 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
         <summary>配色与显示</summary>
         {experience !== "v3" && (
         <section className="share-control-group">
-          <strong>分享布局 <small>五种布局会真实改变内容组织方式</small></strong>
+          <strong>分享布局</strong>
           <div className="share-layout-control">
             {layoutOptions.map((item) => (
               <button className={layout === item.value ? "is-active" : ""} key={item.value} type="button" onClick={() => setLayout(item.value)}>
@@ -622,11 +621,11 @@ export function ShareStudio({ records, experience, initialHeadline, format, setF
         <section className="share-switches">
           {experience==="v3" && <label className="share-v3-allow-missing"><input type="checkbox"
             checked={allowMissingPosters} onChange={event=>setAllowMissingPosters(event.target.checked)}/>
-            <span><b>允许海报占位色块</b><small>仅在你接受缺失海报时启用；默认拒绝不完整的 PNG。</small></span></label>}
-          <label><input type="checkbox" checked={showDetails} onChange={(event) => setShowDetails(event.target.checked)} /><span><b>海报信息</b><small>在海报底部叠加日期和标题。</small></span></label>
-          {initialHeadline&&<label><input type="checkbox" checked={showPrivateTicketInfo} onChange={event=>setShowPrivateTicketInfo(event.target.checked)}/><span><b>允许显示票务信息</b><small>专题分享默认隐藏座位和金额；开启后按所选版式显示。</small></span></label>}
-          <label><input type="checkbox" checked={showBrand} onChange={(event) => setShowBrand(event.target.checked)} /><span><b>品牌标识</b><small>显示 Live Memory Logo 与 GitHub 项目。</small></span></label>
-          <label><input type="checkbox" checked={showStats} onChange={(event) => setShowStats(event.target.checked)} /><span><b>档案统计</b><small>显示城市数和已看场次。</small></span></label>
+            <span><b>允许海报占位色块</b></span></label>}
+          <label><input type="checkbox" checked={showDetails} onChange={(event) => setShowDetails(event.target.checked)} /><span><b>海报日期与标题</b></span></label>
+          {initialHeadline&&<label><input type="checkbox" checked={showPrivateTicketInfo} onChange={event=>setShowPrivateTicketInfo(event.target.checked)}/><span><b>在分享图中显示座位和票价</b></span></label>}
+          <label><input type="checkbox" checked={showBrand} onChange={(event) => setShowBrand(event.target.checked)} /><span><b>品牌标识</b></span></label>
+          <label><input type="checkbox" checked={showStats} onChange={(event) => setShowStats(event.target.checked)} /><span><b>城市数与已看场次</b></span></label>
         </section>
         </details>
 

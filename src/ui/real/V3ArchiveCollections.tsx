@@ -6,6 +6,7 @@ import {categoryLabels,primaryMedia,statusLabels,effectiveStatus} from "../../do
 import {useCachedMediaSrc} from "../../mediaCache";
 import {displayConcertTitle} from "../../core/application/eventTitle";
 import {AdaptivePoster} from "./AdaptivePoster";
+import {EventStatusLabel} from "../SemanticLabel";
 import {groupByCity,groupByArtist,summarizeRecordedPrices,formatTicketPriceTitle,groupCalendarDays} from "./collectionMetrics";
 import {groupConcertThemes} from "../../core/application/concertThemes";
 
@@ -162,7 +163,7 @@ function Wallet({records,onOpen,onOpenMenu,onEdit,onShare,presentation=false,wal
         <Actions record={record} onOpen={onOpen} onOpenMenu={onOpenMenu} onEdit={onEdit} onShare={onShare} records={records} mode="票夹"/>
         <div className="v3-collection-wallet-cover v3-wallet-pass-art">
           <Artwork record={record} frameRatio={Number(layout.ratio.split("/")[0])/Number(layout.ratio.split("/")[1])}/>
-          <span className="v3-wallet-pass-pill">{categoryLabels[record.category]} · {statusLabels[effectiveStatus(record)]}</span>
+          <span className="v3-wallet-pass-pill">{categoryLabels[record.category]} <EventStatusLabel status={effectiveStatus(record)}/></span>
         </div>
         <div className="v3-collection-wallet-info v3-wallet-pass-body">
           <h3>{displayConcertTitle(record.title,record.city)}</h3>
@@ -194,7 +195,7 @@ function Stubs({records,onOpen,onOpenMenu,onEdit,onShare}:Omit<Props,"mode">){
         <Actions record={record} onOpen={onOpen} onOpenMenu={onOpenMenu} onEdit={onEdit} onShare={onShare} records={records} mode="票根"/>
         <div className="v3-collection-stub-cover"><FullBleedCover record={record}/></div>
         <div className="v3-collection-stub-main">
-          <span className="v3-card-badge">{categoryLabels[record.category]} · {statusLabels[effectiveStatus(record)]}</span>
+          <span className="v3-card-badge">{categoryLabels[record.category]} <EventStatusLabel status={effectiveStatus(record)}/></span>
           <h3><button type="button" className="v3-stub-open" onClick={event=>{event.stopPropagation();onOpen(record.id);}}>{displayConcertTitle(record.title,record.city)}</button></h3>
           {record.artists.length>0&&<p className="v3-card-artist">{record.artists.join(" · ")}</p>}
           <dl>
@@ -383,7 +384,7 @@ function Costs({records,onOpen}:Pick<Props,"records"|"onOpen">){
   const max=Math.max(1,...records.map(r=>r.price??0));
   const format=(n:number)=>"¥"+n.toLocaleString("zh-CN",{maximumFractionDigits:2});
   return <section className="v3-collection" aria-label="票价视图">
-    <header><h2>票价记录</h2><p>票面金额 · 不含未记录票价</p></header>
+    <header><h2>票价记录</h2><p>已填写的票面金额</p></header>
     <div className="v3-collection-cost-totals">
       <article><small>已记录票价合计</small><strong>{format(priceSummary.total)}</strong></article>
       <article><small>有票价的场次</small><strong>{priceSummary.count}</strong></article>
@@ -435,7 +436,7 @@ function Itinerary({records,onOpen}:Pick<Props,"records"|"onOpen">){
   const wishes=records.filter(r=>effectiveStatus(r)==="wish");
   const list=tab==="planned"?planned:wishes;
   return <section className="v3-collection v3-itinerary" aria-label="行程视图">
-    <header><h2>下一场现场</h2><p>待看行程与想看清单</p></header>
+    <header><h2>下一场现场</h2></header>
     <div className="v3-summary-dimensions" role="group" aria-label="行程分类"><button type="button" aria-pressed={tab==="planned"} onClick={()=>setTab("planned")}>待看 · {planned.length}</button><button type="button" aria-pressed={tab==="wish"} onClick={()=>setTab("wish")}>想看 · {wishes.length}</button></div>
     {!list.length&&<p className="v3-collection-empty">暂无{tab==="planned"?"待看行程":"想看记录"}</p>}
     <div className="v3-itinerary-list">{list.map(record=>{

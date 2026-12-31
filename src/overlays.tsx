@@ -1,4 +1,5 @@
 import { observeOverlayMedia } from "./ui/observeOverlayMedia";
+import { SemanticLabel } from "./ui/SemanticLabel";
 import { mediaScopeVersion, peekResolvedMediaSource, resolveMediaSource, useCachedMediaSrc } from "./mediaCache";
 import {
   Check,
@@ -299,7 +300,7 @@ export function RecordEditor({
     <>
     <div ref={editorRef} className="overlay-backdrop editor-backdrop-v2">
       <form className="record-editor-v2" role="dialog" aria-label={record.title ? "编辑演出" : "新增演出"} aria-modal="true" onSubmit={submit}>
-        <header className="editor-header-v2"><div><span>LIVE MEMORY / RECORD STUDIO</span><h2>{record.title ? "编辑演出档案" : "记录一场新现场"}</h2><small>{isDirty ? "● 修改尚未保存" : "所有内容保存在你的私人档案中"}</small></div><button type="button" aria-label="关闭" onClick={requestClose}><X /></button></header>
+        <header className="editor-header-v2"><div><span>LIVE MEMORY / RECORD STUDIO</span><h2>{record.title ? "编辑演出档案" : "记录一场新现场"}</h2>{isDirty&&<small role="status"><SemanticLabel tone="attention">修改未保存</SemanticLabel></small>}</div><button type="button" aria-label="关闭" onClick={requestClose}><X /></button></header>
         <nav className="editor-chapters-v3" aria-label="编辑表单分区">
           <button type="button" onClick={() => jumpTo("editor-about")}>01 <span>演出信息</span></button>
           <button type="button" onClick={() => jumpTo("editor-ticket")}>02 <span>票务与同行</span></button>
@@ -307,7 +308,7 @@ export function RecordEditor({
           <button type="button" onClick={() => jumpTo("editor-memory")}>04 <span>现场回忆</span></button>
         </nav>
         <div className="editor-grid-v2">
-          <EditorSection id="editor-about" number="01" title="演出信息" description="先记录这场演出的基本信息；后续都可以修改。">
+          <EditorSection id="editor-about" number="01" title="演出信息">
           <EditorField className="is-wide" label="演出名称"><input required value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></EditorField>
           <EditorField className="is-wide" label="艺人 / 阵容"><input value={draft.artists.join(" / ")} onChange={(event) => setDraft({ ...draft, artists: splitTextList(event.target.value) })} placeholder="多个用 / 或 、 分隔" /></EditorField>
           <EditorField label="类型"><select value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value as EventCategory })}>{Object.entries(categoryLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></EditorField>
@@ -320,7 +321,7 @@ export function RecordEditor({
           <EditorField label="城市"><input value={draft.city} onChange={(event) => setDraft({ ...draft, city: event.target.value })} /></EditorField>
           <EditorField label="场馆"><input value={draft.venue} onChange={(event) => setDraft({ ...draft, venue: event.target.value })} /></EditorField>
           </EditorSection>
-          <EditorSection id="editor-ticket" number="02" title="票务与同行" description="票价、座位与同行人仅存在于你的私人档案，分享图默认隐藏。">
+          <EditorSection id="editor-ticket" number="02" title="票务与同行">
           <PurchaseSelect value={draft.sourceChannel} onChange={sourceChannel => setDraft({ ...draft, sourceChannel })} />
           <EditorField label="票价"><input type="number" min="0" step="0.01" value={draft.price ?? ""} onChange={(event) => setDraft({ ...draft, price: event.target.value ? Number(event.target.value) : null })} /></EditorField>
           <EditorField label="公开票价"><input value={draft.publicPriceRange || ""} onChange={(event) => setDraft({ ...draft, publicPriceRange: event.target.value })} /></EditorField>
@@ -336,7 +337,7 @@ export function RecordEditor({
           </EditorField>
 
           </EditorSection>
-{!metadataOnly && <EditorSection id="editor-media" number="03" title="影像档案" description="上传海报、票根、座位图与现场照片；支持本地保存。">
+{!metadataOnly && <EditorSection id="editor-media" number="03" title="影像档案">
           <div className="media-upload-grid-v2 is-wide">
             <MediaEditorCard label="主海报" kind="poster" items={mediaFor("poster")} state={mediaStates.poster} error={mediaErrors.poster} cloudMediaSyncEnabled={cloudMediaSyncEnabled} onFiles={addFiles} onRemove={removeMedia} />
             <MediaEditorCard label="电子票根" kind="ticket" items={mediaFor("ticket")} state={mediaStates.ticket} error={mediaErrors.ticket} cloudMediaSyncEnabled={cloudMediaSyncEnabled} onFiles={addFiles} onRemove={removeMedia} />
@@ -344,7 +345,7 @@ export function RecordEditor({
             <MediaEditorCard label="现场精选" kind="livePhoto" items={mediaFor("livePhoto")} state={mediaStates.livePhoto} error={mediaErrors.livePhoto} cloudMediaSyncEnabled={cloudMediaSyncEnabled} multiple onFiles={addFiles} onRemove={removeMedia} />
           </div>
           </EditorSection>}
-          <EditorSection id="editor-memory" number="04" title="现场回忆" description="标签、曲目和感受属于你，日后回顾更容易找到。">
+          <EditorSection id="editor-memory" number="04" title="现场回忆">
           {draft.category==="concert"&&<EditorField className="is-wide" label="巡演主题（人工确认）"><input value={draft.tags.filter(tag=>/^主题\s*[:：]/.test(tag)).map(tag=>tag.replace(/^主题\s*[:：]\s*/,"")).join(" / ")} placeholder="留空自动识别；填写后优先使用此主题" maxLength={48} onChange={event=>setDraft({...draft,tags:[...draft.tags.filter(tag=>!/^主题\s*[:：]/.test(tag)),...(event.target.value?["主题："+event.target.value]:[])]})}/></EditorField>}
           <EditorField className="is-wide" label="标签"><input value={draft.tags.filter(tag=>draft.category!=="concert"||!/^主题\s*[:：]/.test(tag)).join(" / ")} onChange={(event) => setDraft({ ...draft, tags: [...(draft.category==="concert"?draft.tags.filter(tag=>/^主题\s*[:：]/.test(tag)):[]),...splitTextList(event.target.value)] })} /></EditorField>
           <EditorField className="is-wide" label="曲目"><textarea value={draft.setlist.join("\n")} onChange={(event) => setDraft({ ...draft, setlist: splitTextList(event.target.value) })} /></EditorField>
@@ -359,8 +360,8 @@ export function RecordEditor({
   );
 }
 
-function EditorSection({ id, number, title, description, children }: { id: string; number: string; title: string; description: string; children: ReactNode }) {
-  return <section id={id} className="editor-section-v3"><header><span>{number} / SECTION</span><h3>{title}</h3><p>{description}</p></header><div className="editor-section-fields-v3">{children}</div></section>;
+function EditorSection({ id, number, title, children }: { id: string; number: string; title: string; children: ReactNode }) {
+  return <section id={id} className="editor-section-v3"><header><span>{number} / SECTION</span><h3>{title}</h3></header><div className="editor-section-fields-v3">{children}</div></section>;
 }
 
 function EditorField({ label, className = "", children, asGroup = false }: { label: string; className?: string; children: ReactNode; asGroup?: boolean }) {
@@ -465,7 +466,6 @@ export function ImportDrawer({ onClose, onSave, flash }: { onClose: () => void; 
   const [importError, setImportError] = useState("");
   const requestClose = () => { if (!loading) onClose(); };
   const importTitle = useId();
-  const instructionId = useId();
   const importRef = useDialogBehavior({ onClose: requestClose, allowEscape: !loading, focusSelector: '.editor-header-v2 button' });
 
   function updateDraft(id: string, patch: Partial<ImportDraft>) {
@@ -547,9 +547,9 @@ export function ImportDrawer({ onClose, onSave, flash }: { onClose: () => void; 
   return (
     <div ref={importRef} className="overlay-backdrop" onClick={loading ? undefined : requestClose}>
       <aside className="import-drawer-v2" role="dialog" aria-labelledby={importTitle} aria-modal="true" onClick={(event) => event.stopPropagation()}>
-        <header className="editor-header-v2"><div><h2 id={importTitle}>批量添加</h2><small id={instructionId}>粘贴票务链接或文字以生成草稿。截图可识别；仅存海报会直接加入档案。</small></div><button type="button" aria-label="关闭批量导入" disabled={loading} onClick={requestClose}><X /></button></header>
-        <textarea aria-label="票务链接或文字" aria-describedby={instructionId} disabled={loading} value={text} onChange={(event) => setText(event.target.value)} placeholder="粘贴大麦、纷玩岛、票星球演出链接，或票务页文字。也可直接使用下方截图识别。" />
-        <div className="import-actions-v2"><button className="button primary" disabled={loading || !text.trim()} type="button" onClick={() => void parse()}>{loading ? <Loader2 className="spin" /> : <Sparkles />}识别链接/文字</button><label className="button ghost"><ImagePlus />海报 / 截图识别<input type="file" accept="image/*" multiple disabled={loading} onChange={(event) => void importScreenshots(event.target.files)} /></label><label className="button ghost"><Upload />仅海报导入<input type="file" accept="image/*" multiple disabled={loading} onChange={(event) => void importImages(event.target.files)} /></label>{ocrProgress && <span className="import-ocr-progress-v2" role="status">{ocrProgress}</span>}</div>
+        <header className="editor-header-v2"><div><h2 id={importTitle}>批量添加</h2></div><button type="button" aria-label="关闭批量导入" disabled={loading} onClick={requestClose}><X /></button></header>
+        <textarea aria-label="票务链接或文字" disabled={loading} value={text} onChange={(event) => setText(event.target.value)} placeholder="粘贴票务链接或文字" />
+        <div className="import-actions-v2"><button className="button primary" disabled={loading || !text.trim()} type="button" onClick={() => void parse()}>{loading ? <Loader2 className="spin" /> : <Sparkles />}识别链接/文字</button><label className="button ghost"><ImagePlus />海报 / 截图识别<input type="file" accept="image/*" multiple disabled={loading} onChange={(event) => void importScreenshots(event.target.files)} /></label><label className="button ghost"><Upload />海报直接入档<input type="file" accept="image/*" multiple disabled={loading} onChange={(event) => void importImages(event.target.files)} /></label>{ocrProgress && <span className="import-ocr-progress-v2" role="status">{ocrProgress}</span>}</div>
         {importError && <p className="import-error-v3" role="alert">{importError}</p>}
         {drafts.length > 0 && <h3 className="import-drafts-title">待核对草稿 <span>{drafts.length}</span></h3>}
         <div className="import-drafts-v2">

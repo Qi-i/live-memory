@@ -96,7 +96,7 @@ export function KeepsakeStudio({ subject, onClose }: { subject: KeepsakeSubject;
       <section className="keepsake-dialog" role="dialog" aria-modal="true" aria-label={kind === "record" ? "单场演出纪念卡" : "个人观演回顾卡"}>
         <div className="keepsake-editor">
           <header className="keepsake-heading">
-            <div><span>LIVE MEMORY · SHARE</span><h2>{kind === "record" ? "把这一场，做成纪念卡" : "把你的观演经历，做成回顾"}</h2><p>专为朋友圈设计的独立成图，不是缩小网页截图。</p></div>
+            <div><span>LIVE MEMORY · SHARE</span><h2>{kind === "record" ? "把这一场，做成纪念卡" : "把你的观演经历，做成回顾"}</h2></div>
             <button type="button" aria-label="关闭分享编辑器" onClick={onClose}><X /></button>
           </header>
           <label className="keepsake-label">分享标题
@@ -124,7 +124,7 @@ export function KeepsakeStudio({ subject, onClose }: { subject: KeepsakeSubject;
             <label><input type="checkbox" checked={showVenue} onChange={(event) => setShowVenue(event.target.checked)} /><span>显示城市与场馆</span></label>
             <label><input type="checkbox" checked={showBrand} onChange={(event) => setShowBrand(event.target.checked)} /><span>显示 Live Memory 标识</span></label>
           </div>
-          <p className="keepsake-privacy">隐私保护：不输出座位、票价、同行人、备注、订单信息或票根二维码。图片仅在当前设备生成。</p>
+          <p className="keepsake-privacy">隐私保护：仅本机成图，不含座位、票价、同行、备注、订单或票根码。</p>
           {error && <p className="keepsake-error" role="alert">{error}</p>}
           <div className="keepsake-actions">
             <button className="keepsake-primary" type="button" disabled={!imageBlob || busy} onClick={() => void share()}><Share2 />系统分享</button>

@@ -1,0 +1,28 @@
+/* Shared meaning across ticketing, archive and sync; independent of poster accents. */
+:root {
+  --lm-label-neutral-ink: #445250; --lm-label-neutral-surface: #f1f3ef;
+  --lm-label-positive-ink: #16553d; --lm-label-positive-surface: #e8f3eb;
+  --lm-label-attention-ink: #764512; --lm-label-attention-surface: #faedda;
+  --lm-label-accent-ink: #59326d; --lm-label-accent-surface: #f3eaf8;
+  --lm-label-danger-ink: #802d33; --lm-label-danger-surface: #fae8e8;
+}
+:root[data-appearance="dark"] {
+  --lm-label-neutral-ink: #c4d1cc; --lm-label-neutral-surface: #2c3732;
+  --lm-label-positive-ink: #9edcba; --lm-label-positive-surface: #20372d;
+  --lm-label-attention-ink: #f0c781; --lm-label-attention-surface: #3a2e20;
+  --lm-label-accent-ink: #e4b9f3; --lm-label-accent-surface: #38283f;
+  --lm-label-danger-ink: #f6b2b5; --lm-label-danger-surface: #3e272a;
+}
+:root span.lm-semantic-label[data-lm-tone] {
+  display: inline-flex; align-items: center; vertical-align: baseline; max-inline-size: 100%;
+  border-radius: 5px; padding: .13em .42em; white-space: nowrap; line-height: 1.25; font-weight: 650;
+  color: var(--lm-label-ink); background: var(--lm-label-surface);
+}
+.lm-semantic-label[data-lm-tone="neutral"] { --lm-label-ink: var(--lm-label-neutral-ink); --lm-label-surface: var(--lm-label-neutral-surface); }
+.lm-semantic-label[data-lm-tone="positive"] { --lm-label-ink: var(--lm-label-positive-ink); --lm-label-surface: var(--lm-label-positive-surface); }
+.lm-semantic-label[data-lm-tone="attention"] { --lm-label-ink: var(--lm-label-attention-ink); --lm-label-surface: var(--lm-label-attention-surface); }
+.lm-semantic-label[data-lm-tone="accent"] { --lm-label-ink: var(--lm-label-accent-ink); --lm-label-surface: var(--lm-label-accent-surface); }
+.lm-semantic-label[data-lm-tone="danger"] { --lm-label-ink: var(--lm-label-danger-ink); --lm-label-surface: var(--lm-label-danger-surface); }
+@media (forced-colors: active) {
+  :root span.lm-semantic-label[data-lm-tone] { border: 1px solid ButtonText; color: ButtonText; background: ButtonFace; }
+}
