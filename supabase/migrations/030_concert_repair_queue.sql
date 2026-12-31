@@ -132,7 +132,7 @@ begin
    for a in select value from jsonb_array_elements(p->'assets') loop
      if not exists(select 1 from jsonb_array_elements(coalesce(payload->'media','[]'::jsonb)) m
               where m->>'kind'=a->>'kind' and m->>'recordId'=p->>'recordId'
-              and m->>'storagePath' ~ ('/'||a->>'sha256'||'[.](jpg|jpeg|png|webp)$')
+              and m->>'storagePath' ~ ('/'||(a->>'sha256')||'[.](jpg|jpeg|png|webp)$')
               and left(m->>'storagePath',37)=u::text||'/'
               and exists(select 1 from storage.objects o where o.bucket_id='echo-v3-media-staging' and o.name=m->>'storagePath')) then ok:=false; end if;
    end loop;
