@@ -13,7 +13,8 @@ test("one-shot repair queue: exact staging, strict owner grants, leases, partial
  try{
  // Isolated synthetic database only; no real auth or production records.
  await db.exec(`create role anon; create role authenticated; create role service_role;
- create schema auth; create schema live_memory_private;
+ create schema auth; create schema live_memory_private; create schema storage;
+ create table storage.objects(bucket_id text,name text,primary key(bucket_id,name));
  create table auth.users(id uuid primary key);
  create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('fixture.uid',true),'')::uuid $$;
  grant usage on schema auth to authenticated;
@@ -59,7 +60,7 @@ test("one-shot repair queue: exact staging, strict owner grants, leases, partial
  assert.deepEqual(pending,{state:"ready",done:1,conflicts:0,pending:1});assert.equal(await q("claim"),null);
  await db.exec("reset role");await db.query("update live_memory_private.concert_repair_tasks set retry_after=now()-interval '1 second' where id=$1",[retry]);
  await as(owner);const finalLease=await q("claim");
- await db.exec("reset role");await db.query("update public.live_memory_v3_secure_records set payload=$1,v3_revision=9 where user_id=$2 and id='r2'",[{...row2,media:[{kind:"seatMap",recordId:"r2",storagePath:owner+"/v3/synthetic/"+h+".png"}]},owner]);
+ await db.exec("reset role");await db.query("insert into storage.objects values (\'echo-v3-media-staging\',$1)",[owner+"/v3/synthetic/"+h+".png"]);await db.query("update public.live_memory_v3_secure_records set payload=$1,v3_revision=9 where user_id=$2 and id='r2'",[{...row2,media:[{kind:"seatMap",recordId:"r2",storagePath:owner+"/v3/synthetic/"+h+".png"}]},owner]);
  await as(owner);const done=await q("finish",owner,retry,finalLease.lease);assert.deepEqual(done,{state:"complete",done:2,conflicts:0,pending:0});assert.equal(await q("claim"),null);
  await db.exec("reset role");assert.equal((await db.query("select count(*)::int n from live_memory_private.concert_repair_chunks where task_id=$1",[retry])).rows[0].n,0);
  const expired="20000000-0000-4000-8000-000000000004";await stage(expired,hash(data));

@@ -125,14 +125,39 @@ begin
  if p_action is distinct from 'finish' then raise exception 'REPAIR_ACTION'; end if;
  -- Readback only: no archive write, no client-supplied completion count.
  for p in select value from jsonb_array_elements(t.metadata) loop
-   select v3_revision,payload,deleted_at into r from public.live_memory_v3_secure_records where user_id=u and id=p->>'recordId';
+   select ar.v3_revision,ar.payload,ar.deleted_at into r from public.live_memory_v3_secure_records ar where ar.user_id=u and ar.id=p->>'recordId';
    if not found or r.deleted_at is not null then conflicts:=conflicts+1;continue; end if;
    payload:=r.payload;
    ok:=(not p ? 'title' or payload->>'title'=p->>'title') and (not p ? 'date' or payload->>'date'=p->>'date');
    for a in select value from jsonb_array_elements(p->'assets') loop
      if not exists(select 1 from jsonb_array_elements(coalesce(payload->'media','[]'::jsonb)) m
               where m->>'kind'=a->>'kind' and m->>'recordId'=p->>'recordId'
-              and m->>'storagePath' ~ ('/'||a->>'sha256'||'[.](jpg|jpeg|png|webp)$')) then ok:=false; end if;
+              and m->>'storagePath' ~ ('/'||a->>'sha256'||'[.](jpg|jpeg|png|webp)
+   end loop;
+   if ok is true then done:=done+1;
+   elsif r.v3_revision::text is distinct from t.revisions->>(p->>'recordId') then conflicts:=conflicts+1;
+   else pending:=pending+1; end if;
+ end loop;
+ next_state:=case when pending=0 and conflicts=0 then 'complete' when pending=0 or t.attempts>=3 then 'attention' else 'ready' end;
+ update live_memory_private.concert_repair_tasks set state=next_state,done_count=done,conflict_count=conflicts,pending_count=pending,
+  lease_id=null,lease_until=null,retry_after=now()+interval '2 minutes',
+  finished_at=case when next_state in ('complete','attention') then now() else null end where id=t.id;
+ -- Completion is auditable; private image payload no longer needs retention.
+ if next_state='complete' then delete from live_memory_private.concert_repair_chunks where task_id=t.id; end if;
+ return jsonb_build_object('state',next_state,'done',done,'conflicts',conflicts,'pending',pending);
+end $$;
+revoke all on function live_memory_private.concert_repair_request(text,uuid,uuid,uuid,integer) from public,anon,authenticated,service_role;
+grant usage on schema live_memory_private to authenticated;
+grant execute on function live_memory_private.concert_repair_request(text,uuid,uuid,uuid,integer) to authenticated;
+create function public.live_memory_concert_repair_queue_v1(p_action text,p_expected_user uuid,p_id uuid default null,p_lease uuid default null,p_part integer default null)
+returns jsonb language sql security invoker set search_path=pg_catalog as $$
+ select live_memory_private.concert_repair_request(p_action,p_expected_user,p_id,p_lease,p_part)
+$$;
+revoke all on function public.live_memory_concert_repair_queue_v1(text,uuid,uuid,uuid,integer) from public,anon,authenticated,service_role;
+grant execute on function public.live_memory_concert_repair_queue_v1(text,uuid,uuid,uuid,integer) to authenticated;
+)
+              and left(m->>'storagePath',37)=u::text||'/'
+              and exists(select 1 from storage.objects o where o.bucket_id='echo-v3-media-staging' and o.name=m->>'storagePath')) then ok:=false; end if;
    end loop;
    if ok is true then done:=done+1;
    elsif r.v3_revision::text is distinct from t.revisions->>(p->>'recordId') then conflicts:=conflicts+1;
