@@ -114,3 +114,24 @@ f=fixture({badPart:15});let malformedWrites=0;const p=await run(owner,async a=>a
 assert.equal(p.diagnostic,"payload");assert.equal(malformedWrites,0);assert.equal(storage.length,0);
 locked=true;f=fixture();assert.equal(await run(owner,f.rpc,()=>{},verify,async()=>assert.fail(),fence),null);assert.equal(f.calls.length,0);locked=false;
 console.log("Resume fixture: same session reload retained lease; changed session/expired metadata claimed fresh, readback-only after CAS, bounded retry, malformed chunk, lock exclusion; no payload persistence.");
+
+f=fixture();const failedCounts=new Map();const failingRpc=async a=>{
+ if(a.p_action==="chunk"){failedCounts.set(a.p_part,(failedCounts.get(a.p_part)??0)+1);throw Error("network offline");}
+ return f.rpc(a);
+};
+await assert.rejects(run(owner,failingRpc,()=>{},verify,async()=>assert.fail(),fence),/REPAIR_DOWNLOAD_UNAVAILABLE/);
+assert.ok([...failedCounts.values()].every(n=>n<=3));assert.equal(f.calls.filter(x=>x==="finish").length,0);assert.equal(storage.length,1);
+f=fixture();await run(owner,f.rpc,()=>{},verify,async()=>{},fence);assert.equal(f.calls.filter(x=>x==="claim").length,0);
+f=fixture({finishFail:true});await assert.rejects(run(owner,f.rpc,()=>{},verify,async()=>{},fence),/lost finish reply/);
+let reconciliationCalls=0;
+const partial=await run(owner,async a=>{assert.equal(a.p_action,"finish");reconciliationCalls++;return {state:"ready",done:0,conflicts:0,pending:2};},()=>{},async()=>assert.fail(),async()=>assert.fail(),fence);
+assert.deepEqual(partial,{state:"ready",done:0,conflicts:0,pending:2});assert.equal(reconciliationCalls,1);
+class NoStorage extends FixtureStorage{setItem(){throw Error("privacy mode");}}
+Object.defineProperty(globalThis,"sessionStorage",{configurable:true,value:new NoStorage()});
+f=fixture();writes=0;await run(owner,f.rpc,()=>{},verify,async()=>{writes++;},fence);assert.equal(writes,1);
+class ReadbackWriteFailure extends FixtureStorage{setItem(k,v){if(JSON.parse(v).phase==="readback")throw Error("quota");super.setItem(k,v);}}
+const failingStorage=new ReadbackWriteFailure();Object.defineProperty(globalThis,"sessionStorage",{configurable:true,value:failingStorage});
+f=fixture();writes=0;
+const noApply=await run(owner,async a=>a.p_action==="finish"?{state:"ready",done:0,conflicts:0,pending:2}:f.rpc(a),()=>{},verify,async()=>{writes++;},fence);
+assert.equal(writes,0);assert.equal(noApply.pending,2);assert.equal(noApply.diagnostic,"apply");assert.equal(failingStorage.length,0);
+console.log("Offline bounded retries preserved claim; partial readback never reports complete; unavailable storage fallback and failed phase persistence never repeat writes.");
