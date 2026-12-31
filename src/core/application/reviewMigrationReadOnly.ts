@@ -87,9 +87,6 @@ export async function reviewMigrationReadOnly(
     const there = remote.get(id)?.record;
     const localRevision=here?await recordRevision(here,cloud.includeMedia):undefined;
     const remoteRevision=there?await recordRevision(there,cloud.includeMedia):undefined;
-    const clockEligible=webClock!==undefined&&here&&there&&canUseWebEditClock(here,there,newCloudOriginalWindow(here.updatedAt,there.updatedAt,webClock));
-    const editClock=clockEligible?webEditClock(cloud.provider,here,there,webClock):undefined;
-    const gap=trustedEditGap(editClock);
     const safe=here&&there&&localRevision!==remoteRevision&&cloud.provider==="secure-account"
       ?await safeReconcileRecord(here,there,cloud.includeMedia,baseline.read(id)):undefined;
     const decision = safe?{action:safe.kind==="merge"?"push" as const:"pull" as const,needsUserReview:false,
@@ -110,9 +107,8 @@ export async function reviewMigrationReadOnly(
       action: decision.action,
       reason: decision.reason,
       ...(here&&there&&webClock!==undefined&&decision.needsUserReview?{
-        evidence:here.deletedAt!==there.deletedAt?"deletion" as const:!clockEligible?"media" as const:
-          gap===undefined?"clock-unknown" as const:
-          Math.abs(gap)<=300000000?"near" as const:gap<0?"local-newer" as const:"clock-unknown" as const,
+        evidence:here.deletedAt!==there.deletedAt?"deletion" as const:
+          differingFields.some(field=>field==="media"||field==="mediaTombstones")?"media" as const:"clock-unknown" as const,
       }:{}),
       localPresent: Boolean(here),
       remotePresent: Boolean(there),

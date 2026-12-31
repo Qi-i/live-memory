@@ -8,23 +8,19 @@ import "./syncInbox.css";
 import { SemanticLabel } from "../SemanticLabel";
 
 const fieldNames:Record<string,string>={title:"演出名称",date:"日期",time:"时间",city:"城市",venue:"场馆",address:"地址",coordinates:"坐标",artists:"艺人",lineup:"阵容",price:"票价",publicPriceRange:"票价范围",seat:"座位",companions:"同行人",tags:"标签",note:"备注",setlist:"歌单",sourceChannel:"购买平台",sourceUrl:"来源链接",media:"图片",mediaTombstones:"图片删除记录",status:"观看状态",recordState:"场次状态",deletedAt:"回收站状态",favorite:"收藏",category:"演出类型",colors:"配色",importConfidence:"导入信息",ticketPlatform:"票务平台",tourName:"巡演主题"};
-const captions:Record<MigrationReviewItem["action"],string>={"push-new":"待上传 · 本机新增","pull-new":"待下载 · 云端新增",push:"待上传 · 本机已更新",pull:"待下载 · 云端已更新",conflict:"两端均有修改","unbased-divergence":"需选择版本","defer-absence":"一端缺少记录"};
+const captions:Record<MigrationReviewItem["action"],string>={"push-new":"待上传 · 本机新增","pull-new":"待下载 · 云端新增",push:"待上传 · 本机已更新",pull:"待下载 · 云端已更新",conflict:"两端均有修改","unbased-divergence":"内容待核对","defer-absence":"一端缺少记录"};
 export function explainSyncItem(item:MigrationReviewItem){
   if(item.reason==="cloud-media-enrichment")return "云端新增了图片或补全了原图信息，同步时自动下载。";
   if(item.evidence==="deletion")return "两端的移除状态不同，需确认这场演出是否保留。";
-  if(item.evidence==="media")return "两端的图片原件或删除记录不同，自动覆盖可能丢失图片。";
-  if(item.evidence==="near")return "两端编辑相隔不超过 5 分钟；请对照下列字段选择版本。";
-  if(item.evidence==="local-newer")return "本机时间较新，但没有共同同步记录；请选择是否上传本机内容。";
-  if(item.evidence==="clock-unknown")return "缺少可靠的编辑时间，无法用时间判断先后。";
-  if(item.reason?.startsWith("cloud-edit-clearly-newer"))return "云端编辑时间比本机晚超过 5 分钟，采用云端更新。";
-  if(item.reason==="local-edit-clearly-newer")return "本机编辑时间比云端晚超过 5 分钟，采用本机更新。";
+  if(item.evidence==="media")return item.differingFields.some(field=>field!=="media"&&field!=="mediaTombstones")?"图片与其他字段均有差异，两端均已保留。":"原件尚未通过无损核验，两端均已保留。";
+  if(item.evidence==="near"||item.evidence==="local-newer"||item.evidence==="clock-unknown")return "现有内容尚不能证明无损合并，两端均已保留。";
   switch(item.action){
     case "push-new":return "仅本机有这场演出。";
     case "pull-new":return "仅云端有这场演出。";
     case "pull":return "从上次同步以来，只有云端内容改变。";
     case "push":return "从上次同步以来，只有本机内容改变。";
     case "conflict":return "两端都修改了上次同步的内容，无法自动选择版本。";
-    case "unbased-divergence":return "尚无共同同步记录；现有内容与时间不能确认应保留哪一端。";
+    case "unbased-divergence":return "尚无共同同步记录；已保留两端内容，等待无损核验。";
     case "defer-absence":return item.localPresent?"上次已同步的档案这次未在云端返回；暂留本机，不推断删除。":"本机缺少上次同步过的档案；暂留云端，不推断删除。";
   }
 }
@@ -140,7 +136,7 @@ export function SyncInbox({issue,revision,busy,ready,connecting=!ready,reconnect
   const candidates=report?.items.filter(selectable)??[];
   // An unverified original conflict is not eligible for a bulk side-choice.
   // Explicit manual choices still exist and use the normal revision guard.
-  const bulkCandidates=candidates.filter(item=>item.evidence!=="media");
+  const bulkCandidates=candidates.filter(item=>item.action==="conflict"&&item.evidence!=="media");
   const pick=(item:MigrationReviewItem,side:"cloud"|"local")=>setChoices(prev=>({...prev,[item.id]:{item,side}}));
   function start(){setPage(0);setReport(null);setChoices({});setFailures({});setNotice("");setOpen(true);}
   return <>
@@ -157,7 +153,7 @@ export function SyncInbox({issue,revision,busy,ready,connecting=!ready,reconnect
         {!ready?(connecting?<p role="status">正在连接当前账号的云端。</p>:!issue&&<p role="status">尚未连接账号云端。</p>):reading&&!report?<p role="status">正在读取本机和云端档案…</p>:report&&<>
           <h3>{report.total?`有差异的档案 · ${report.total}`:"当前没有档案内容差异"}</h3>
           {bulkCandidates.length>1&&<div className="v3-inbox-actions"><button type="button" disabled={isBusy||reading} onClick={()=>setChoices(Object.fromEntries(bulkCandidates.map(item=>[item.id,{item,side:"cloud" as const}])))}>{bulkCandidates.length===candidates.length?(report.truncated||page?"本页":"全部")+"采用云端":"采用可批量选择的云端版本"}（{bulkCandidates.length}）</button></div>}
-          {report.items.map(item=><details key={item.id}><summary><span>{item.title}</span><SemanticLabel tone={blockedMedia.includes(item.id)||item.action==="unbased-divergence"||item.action==="defer-absence"?"attention":item.action==="conflict"?"danger":"accent"}>{blockedMedia.includes(item.id)?"图片待核验":captions[item.action]}</SemanticLabel></summary>
+          {report.items.map(item=><details key={item.id}><summary><span>{item.title}{!!item.differingFields.length&&<small className="v3-inbox-difference-fields" style={{display:"block",fontWeight:400,overflowWrap:"anywhere"}}>差异：{item.differingFields.map(field=>fieldNames[field]??"其他记录字段").join("、")}</small>}</span><SemanticLabel tone={blockedMedia.includes(item.id)||item.action==="unbased-divergence"||item.action==="defer-absence"?"attention":item.action==="conflict"?"danger":"accent"}>{blockedMedia.includes(item.id)?"图片待核验":captions[item.action]}</SemanticLabel></summary>
             <p>{explainSyncItem(item)}</p>
             {blockedMedia.includes(item.id)&&<p>原图未同步。档案已保留，可重试。</p>}
             <p className="v3-inbox-times">本机 {item.localPresent?formatTime(item.localModifiedAt):"无记录"}<br/>云端 {item.remotePresent?formatTime(item.remoteModifiedAt):"无记录"}（北京时间）</p>

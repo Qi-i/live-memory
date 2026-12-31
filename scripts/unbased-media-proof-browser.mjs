@@ -113,9 +113,25 @@ try {
     ensure((await ledger.snapshotFor(id)).get(id)===await rev.recordRevision(saved),"baseline not acknowledged");
     ensure(backup?.records[0]?.media.map(a=>a.id).join(",")==="poster,local-only","exact original local variant not backed up");
     ensure(getAll===0,"merge scanned unrelated archive");
+    // Exercise the real normal synchronize entry, not the UI proof buttons.
+    const autoLedger=await IndexedDbRevisionLedger.create(owner,"secure-account","auto-fixture");
+    const autoAdapter=new SupabaseV3RecordAdapter(client,"secure-account","auto-fixture",owner,transport,async()=>guard());
+    autoAdapter.listForSync=async()=>[{record:structuredClone(row.payload),serverRevision:String(row.v3_revision)}];
+    const autoRuntime=new V3SyncRuntime(local,autoAdapter,autoLedger);
+    await local.upsert({...lo,media:[a("poster","different"),lo.media[1]]});
+    row={...row,payload:rem};const priorWrites=writes;
+    let regular=await autoRuntime.synchronize({v2AutoSyncDisabled:true});
+    ensure(regular.reviews.length===1&&writes===priorWrites&&!(await autoLedger.snapshotFor(id)).has(id),"normal sync overwrote a different original");
+    await local.upsert(halfA);row={...row,payload:halfB};
+    regular=await autoRuntime.synchronize({v2AutoSyncDisabled:true});
+    ensure(!regular.reviews.length&&regular.uploadedIds.includes(id)&&regular.downloadedIds.includes(id),"normal sync failed lossless reconciliation");
+    ensure(writes===priorWrites+1&&row.payload.media.length===3&&
+      (await autoLedger.snapshotFor(id)).get(id)===await rev.recordRevision(await local.byId(id)),"normal sync lacks verified union/baseline");
+    const after=await autoRuntime.synchronize({v2AutoSyncDisabled:true});
+    ensure(!after.reviews.length&&!after.uploadedIds.length&&writes===priorWrites+1,"normal sync retried a successful union");
     return {syntheticRows:2001,equal:equalStats,preview:complement.state,complementaryOriginals:[complement.localOnly,complement.cloudOnly],
       planBothOriginalsPreserved:true,differentOrUnavailable:"refused",staleLocalCloudOwner:"refused",exactInlineCAS:"refused",
-      previewRpcWrites:0,confirmedUnion:{rpcWrites:writes,uploads,retainedMedia:row.payload.media.length,backup:true,readback:true},unrelatedGetAll:getAll};
+      previewRpcWrites:0,confirmedUnion:{rpcWrites:writes,uploads,retainedMedia:row.payload.media.length,backup:true,readback:true},unrelatedGetAll:getAll,normalSyncVerified:true};
   });
   if(external)throw Error("External network attempted");
   console.log(JSON.stringify({...result,externalRequests:external},null,2));

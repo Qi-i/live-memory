@@ -1,5 +1,5 @@
 import type { EventRecord, MediaAsset } from "../../domain";
-import { recordContentEqual, stableSerialize } from "../sync/revision";
+import { semanticSyncFields, stableSerialize } from "../sync/revision";
 
 const MAX_BYTES = 32 * 1024 * 1024;
 const MAX_ASSETS = 64;
@@ -70,7 +70,11 @@ async function originalDigest(asset:MediaAsset,read:ReadOriginal,guard:()=>void)
      (asset.mimeType!=null&&asset.mimeType.toLowerCase()!==mime))throw Error("MEDIA_PROOF_UNAVAILABLE");
   const bytes=await blob.arrayBuffer();guard();
   const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));guard();
-  return Array.from(digest,b=>b.toString(16).padStart(2,"0")).join("");
+  const hash=Array.from(digest,b=>b.toString(16).padStart(2,"0")).join("");
+  // A stale inline edit must not be uploaded under an older immutable path.
+  if(asset.storagePath&&asset.storagePath.match(/\/([a-f0-9]{64})\.(?:jpg|png|webp|gif|avif)$/)?.[1]!==hash)
+    throw Error("MEDIA_PROOF_UNAVAILABLE");
+  return hash;
 }
 
 /** Read-only no-common-baseline proof. A caller must validate owner, absence
@@ -81,7 +85,7 @@ export async function verifyUnbasedMedia(local:EventRecord,cloud:EventRecord,
     readLocal:ReadOriginal,readCloud:ReadOriginal,guard:()=>void):Promise<MediaProof>{
   guard();
   if(local.id!==cloud.id||local.deletedAt||cloud.deletedAt||
-     !recordContentEqual(local,cloud,false)||
+     stableSerialize(semanticSyncFields(local,false))!==stableSerialize(semanticSyncFields(cloud,false))||
      stableSerialize(exactTombs(local))!==stableSerialize(exactTombs(cloud))||
      !validInventory(local)||!validInventory(cloud))return refused("metadata");
   if(local.media.length+cloud.media.length>MAX_ASSETS||!local.media.length&&!cloud.media.length)

@@ -1,6 +1,6 @@
 import type { AppSettings, EventRecord } from "../domain";
 import { inspectLegacyV3Adoption } from "../core/application/inspectLegacyV3Adoption";
-import { recordRevision, recordContentEqual, stableSerialize } from "../core/sync/revision";
+import { recordRevision, recordContentEqual, stableSerialize, semanticSyncFields } from "../core/sync/revision";
 import { matchesNoteFix, planFestivalNotes, type NotePlan, type NoteResult } from "../core/application/repairTemplateNotes";
 import { blankRecord } from "../seeds";
 import { composeQiHubMemoryRecord, type QiHubMemoryCommand } from "./qihubNativeMemoryFields";
@@ -228,9 +228,14 @@ export class V3SyncRuntime {
    * only write path. A lost receipt is never retried blindly. */
   async mergeVerifiedUnbasedMedia(item:MigrationReviewItem,proofToken:string):Promise<void>{
     const checked=await this.inspectUnbasedMedia(item);
-    const {result,receipt,local,cloud,baseline,guard,requireCurrent,scope}=checked;
-    if(!("proposed" in result)||!proofToken||receipt.proofToken!==proofToken)
+    if(!proofToken||checked.receipt.proofToken!==proofToken)
       throw Error("V3_RECORD_REVIEW_STALE");
+    await this.applyVerifiedUnbasedMedia(checked);
+  }
+
+  private async applyVerifiedUnbasedMedia(checked:Awaited<ReturnType<V3SyncRuntime["inspectUnbasedMedia"]>>){
+    const {result,local,cloud,baseline,guard,requireCurrent,scope}=checked;
+    if(!("proposed" in result))throw Error("V3_RECORD_REVIEW_STALE");
     const {saveHistoryRecoveryBackup}=await import("./indexedDb/historyRecoveryBackup");
     await saveHistoryRecoveryBackup(scope,[local]);
     await requireCurrent();
@@ -240,7 +245,7 @@ export class V3SyncRuntime {
       // verified cloud record only needs a local reconciliation.
       const accepted=await this.remote.compareAndSwap(result.proposed,cloud.serverRevision);
       guard();
-      const row=await this.remote.readSecureRecord(item.id);guard();
+      const row=await this.remote.readSecureRecord(local.id);guard();
       if(!row||row.serverRevision!==accepted.serverRevision||
          await recordRevision(row.record,true)!==await recordRevision(accepted.record,true)||
          !recordContentEqual(row.record,result.proposed,false)||
@@ -252,20 +257,66 @@ export class V3SyncRuntime {
       verified=row;
     }
     const next=await this.remote.prepareIncoming(verified.record);guard();
-    const newest=await this.remote.readSecureRecord(item.id);guard();
-    const now=await this.local.byId(item.id);
+    const newest=await this.remote.readSecureRecord(local.id);guard();
+    const now=await this.local.byId(local.id);
     if(!now||stableSerialize(now)!==stableSerialize(local)||
        !newest||newest.serverRevision!==verified.serverRevision||
        stableSerialize(newest.record)!==stableSerialize(verified.record)||
-       (await this.ledger.snapshotFor(item.id)).has(item.id))
+       (await this.ledger.snapshotFor(local.id)).has(local.id))
       throw Error("V3_RECORD_REVIEW_STALE");
     // If a local writer changed anything during the cloud operation, leave
     // that newer local record alone; cloud already contains the full union.
     await this.local.saveExactIfUnchanged(next,local);guard();
-    const expected=await recordRevision(next,true),saved=await this.local.byId(item.id);
+    const expected=await recordRevision(next,true),saved=await this.local.byId(local.id);
     if(!saved||await recordRevision(saved,true)!==expected)throw Error("V3_RECORD_READBACK_MISMATCH");
-    const acknowledged=await this.ledger.commitIfUnchanged(baseline,[{id:item.id,revision:expected}]);guard();
+    const acknowledged=await this.ledger.commitIfUnchanged(baseline,[{id:local.id,revision:expected}]);guard();
     if(acknowledged.deferredIds.length)throw Error("V3_RECORD_REVIEW_STALE");
+    return {uploaded:!result.summary.cloudPreservesAll};
+  }
+
+  // In-memory cooldown only; never persist a private revision/fingerprint in logs.
+  private readonly proofAttempts=new Map<string,number>();
+  private async reconcileUnbasedOriginals(run:SyncRunResult){
+    const scope=this.local.scope,epoch=currentStorageEpoch();
+    const check=()=>{
+      if(currentStorageScope()!==scope||currentStorageEpoch()!==epoch||this.remote.accountScope!==scope)
+        throw Error("V3_ACCOUNT_SESSION_CHANGED");
+    };
+    let attempts=0;
+    const completed=new Set<string>();
+    const now=Date.now();
+    for(const [key,when] of this.proofAttempts)if(now-when>=15*60_000)this.proofAttempts.delete(key);
+    for(const item of run.reviews){
+      if(attempts>=3)break;
+      check();
+      if(item.action!=="unbased-divergence"||item.local.deletedAt||item.remote.deletedAt||
+         !item.local.media.length&&!item.remote.media.length||
+         stableSerialize(semanticSyncFields(item.local,false))!==stableSerialize(semanticSyncFields(item.remote,false)))continue;
+      const [localRevision,remoteRevision]=await Promise.all([recordRevision(item.local,true),recordRevision(item.remote,true)]);
+      const key=stableSerialize([item.recordId,localRevision,remoteRevision]);
+      if(this.proofAttempts.has(key))continue;
+      this.proofAttempts.set(key,now);attempts++;
+      try{
+        const checked=await this.inspectUnbasedMedia({id:item.recordId,title:item.local.title,
+          action:"unbased-divergence",evidence:"media",localPresent:true,remotePresent:true,
+          differingFields:["media"],localRevision,remoteRevision});
+        if(checked.receipt.state!=="verified")continue;
+        check();
+        const repaired=await this.applyVerifiedUnbasedMedia(checked);
+        check();completed.add(item.recordId);
+        if(repaired.uploaded)run.uploadedIds.push(item.recordId);
+        run.downloadedIds.push(item.recordId);
+        this.proofAttempts.delete(key);
+      }catch{
+        // A stale receipt, unavailable original or local quota cannot justify
+        // selecting either side; preserve both. A changed owner aborts.
+        check();
+      }
+    }
+    run.reviews=run.reviews.filter(item=>!completed.has(item.recordId));
+    if(completed.size)run.activity=run.reviews.length?{type:"conflict",count:run.reviews.length}:
+      {type:"transferred",direction:"pull",changedRecords:run.downloadedIds.length};
+    return run;
   }
 
   async recoverCloudHistory(selected:readonly import("../core/application/recoverUnbasedHistory").HistoryApproval[]){
@@ -620,12 +671,17 @@ export class V3SyncRuntime {
         throw new Error("V3_INITIAL_TRANSFER_APPROVAL_REQUIRED: Confirm records before first transfer");
       }
     }
-    return synchronizeWithLedger(this.local, this.remote, this.ledger, {
+    const run=await synchronizeWithLedger(this.local, this.remote, this.ledger, {
       onPhase:options.onPhase,
       webClock:Date.now(),
       restoreMissingOnly: options.restoreMissingOnly,
       newRecordPolicy: options.restoreMissingOnly ? "pull-only" : options.initialTransferApproved || automatic ? "both" : "none",
     });
+    // The normal authenticated V3 writer can establish a missing media-only
+    // baseline by original-byte proof. Recovery-only mode remains pull-new.
+    if(secureAccount&&this.remote.includeMedia&&!options.restoreMissingOnly)
+      return this.reconcileUnbasedOriginals(run);
+    return run;
   }
 }
 

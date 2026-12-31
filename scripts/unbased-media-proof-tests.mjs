@@ -42,3 +42,9 @@ let live=true;
 await assert.rejects(verifyUnbasedMedia(local,cloud,read,async a=>{live=false;return read(a);},()=>{if(!live)throw Error("owner changed");}),/owner changed/);
 assert.equal((await verifyUnbasedMedia(row(Array.from({length:65},(_,i)=>asset("id"+i,"x"))),row([]),read,read,guard)).summary.reason,"limits");
 console.log("unbased original proof: byte equality, known metadata, complementary media, missing evidence, deletion, duplicates, stale owner and bounded reads passed");
+
+const alias={...local,title:"Synthetic—Tour – Beijing站",city:"Beijing",note:"",price:null};
+const cleaned={...cloud,title:"Synthetic—Tour",city:"Beijing"};
+assert.equal((await verifyUnbasedMedia(alias,cleaned,read,read,guard)).summary.state,"verified");
+assert.equal((await verifyUnbasedMedia(alias,{...cleaned,date:"2026-01-02"},read,read,guard)).summary.reason,"metadata");
+assert.equal((await verifyUnbasedMedia(row([asset("p","same",{storagePath:"owner/id/"+ "f".repeat(64)+".png"})]),row([asset("p","same")]),read,read,guard)).summary.reason,"bytes");
