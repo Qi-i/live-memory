@@ -245,7 +245,7 @@ export class V3SyncRuntime {
       // verified cloud record only needs a local reconciliation.
       const accepted=await this.remote.compareAndSwap(result.proposed,cloud.serverRevision);
       guard();
-      const row=await this.remote.readSecureRecord(item.id);guard();
+      const row=await this.remote.readSecureRecord(local.id);guard();
       if(!row||row.serverRevision!==accepted.serverRevision||
          await recordRevision(row.record,true)!==await recordRevision(accepted.record,true)||
          !recordContentEqual(row.record,result.proposed,false)||
@@ -257,19 +257,19 @@ export class V3SyncRuntime {
       verified=row;
     }
     const next=await this.remote.prepareIncoming(verified.record);guard();
-    const newest=await this.remote.readSecureRecord(item.id);guard();
-    const now=await this.local.byId(item.id);
+    const newest=await this.remote.readSecureRecord(local.id);guard();
+    const now=await this.local.byId(local.id);
     if(!now||stableSerialize(now)!==stableSerialize(local)||
        !newest||newest.serverRevision!==verified.serverRevision||
        stableSerialize(newest.record)!==stableSerialize(verified.record)||
-       (await this.ledger.snapshotFor(item.id)).has(item.id))
+       (await this.ledger.snapshotFor(local.id)).has(local.id))
       throw Error("V3_RECORD_REVIEW_STALE");
     // If a local writer changed anything during the cloud operation, leave
     // that newer local record alone; cloud already contains the full union.
     await this.local.saveExactIfUnchanged(next,local);guard();
-    const expected=await recordRevision(next,true),saved=await this.local.byId(item.id);
+    const expected=await recordRevision(next,true),saved=await this.local.byId(local.id);
     if(!saved||await recordRevision(saved,true)!==expected)throw Error("V3_RECORD_READBACK_MISMATCH");
-    const acknowledged=await this.ledger.commitIfUnchanged(baseline,[{id:item.id,revision:expected}]);guard();
+    const acknowledged=await this.ledger.commitIfUnchanged(baseline,[{id:local.id,revision:expected}]);guard();
     if(acknowledged.deferredIds.length)throw Error("V3_RECORD_REVIEW_STALE");
     return {uploaded:!result.summary.cloudPreservesAll};
   }
