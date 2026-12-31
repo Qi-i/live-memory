@@ -40,7 +40,7 @@ export async function runQueuedConcertRepair(owner:string,rpc:QueueRpc,guard:()=
    const plan=await preview(raw);check();
    // A staged repair cannot overwrite a newer revision, even if its visible
    // title/date happen to match. Readback distinguishes already-correct items.
-   const eligible=plan.approvals.filter(x=>Object.hasOwn(d.revisions,x.patch.recordId)&&d.revisions[x.patch.recordId]===x.serverRevision);
+   const eligible=plan.approvals.filter(x=>Object.prototype.hasOwnProperty.call(d.revisions,x.patch.recordId)&&d.revisions[x.patch.recordId]===x.serverRevision);
    if(eligible.length)await apply({...plan,approvals:eligible},check);
  }catch(error){
    // A lost CAS reply is never repeated within this lease. The authoritative
