@@ -24,7 +24,7 @@ function Root(){
 }
 createRoot(document.getElementById("root")).render(<Root/>);
 `;
-const code=(await build({stdin:{contents:fixture,resolveDir:process.cwd(),loader:"tsx"},bundle:true,write:false,loader:{".css":"empty"},format:"iife"})).outputFiles[0].text;
+const code=(await build({stdin:{contents:fixture,resolveDir:process.cwd(),loader:"tsx"},bundle:true,write:false,loader:{".css":"empty"},define:{"import.meta.env":"{}"},format:"iife"})).outputFiles[0].text;
 const server=createServer((req,res)=>{res.setHeader("content-type",req.url==="/app.js"?"application/javascript":"text/html");res.end(req.url==="/app.js"?code:"<html><div id='root'></div><script src='/app.js'></script></html>");});
 await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
 const origin="http://127.0.0.1:"+server.address().port;
@@ -37,6 +37,7 @@ try{
   await dialog.getByRole("heading",{name:"有差异的档案 · 3"}).waitFor();
   assert.equal(await dialog.getByRole("button",{name:/全部采用云端/}).count(),0);
   const one=dialog.locator("details").filter({hasText:"Synthetic one"});
+  assert.equal(await one.locator("summary").getByText("差异：图片").isVisible(),true);
   await one.locator("summary").click();await one.getByRole("button",{name:"核对图片原件（只读）"}).click();
   await one.getByRole("button",{name:"确认无损合并"}).waitFor();
   assert.deepEqual(await page.evaluate(()=>window.state()),{merge:0,proofs:1,manual:0,remaining:3});
