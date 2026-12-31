@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import {displayConcertTitle} from '../src/core/application/eventTitle.ts';
+import {eventRelativeTime} from '../src/ui/real/eventPresentation.ts';
+import {symmetricWhiteBars} from '../src/ui/real/posterFraming.ts';
+assert.equal(displayConcertTitle('巡演-乌鲁木齐站','乌鲁木齐市'),'巡演');
+assert.equal(displayConcertTitle('巡演-乌鲁木齐站Day2','乌鲁木齐'),'巡演-乌鲁木齐站Day2');
+assert.equal(displayConcertTitle('巡演-武汉站','乌鲁木齐'),'巡演-武汉站');
+assert.equal(displayConcertTitle('巡演—北京站','北京'),'巡演');
+const t=new Date('2026-12-31T04:30:00Z');
+const r=(time,status='planned',date='2026-12-31')=>eventRelativeTime({date,time,status,recordState:'normal'},t);
+assert.equal(r('14:00'),'还有 2 小时');
+assert.equal(r('13:00'),'1 小时内');
+assert.equal(r('10:00','watched'),'2 小时前');
+assert.equal(r('12:00','watched'),'刚刚');
+assert.equal(r('14:00','watched'),'');
+assert.equal(r('','watched'),'今天');
+assert.equal(r('23:00','planned','2026-12-30'),'1 天前');
+assert.equal(r('23:00','planned','2027-01-01'),'还有 1 天');
+assert.equal(r('23:00','planned','2026-02-31'),'');
+assert.equal(eventRelativeTime({date:'2027-01-01',time:'02:00',status:'planned'},new Date('2026-12-31T16:30:00Z')),'还有 2 小时');
+const size=64,p=new Uint8Array(size*size*4);
+for(let y=0;y<size;y++)for(let x=0;x<size;x++){const i=(y*size+x)*4;p.fill(y<8||y>=56?255:50,i,i+3);p[i+3]=255;}
+assert(symmetricWhiteBars(p,size)>0);
+p.fill(255);assert.equal(symmetricWhiteBars(p,size),0);
+console.log('15 event presentation assertions passed');

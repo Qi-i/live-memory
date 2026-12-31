@@ -19,6 +19,7 @@ import { synchronizeWithLedger } from "../core/application/synchronizeWithLedger
 import { bootstrapEquivalentBaselines, type BaselineBootstrapReport } from "../core/application/bootstrapEquivalentBaselines";
 import type { SyncPhase, SyncRunResult } from "../core/application/synchronizeRecords";
 import type { CloudRecordEnvelope } from "../core/ports/CloudRecordAdapter";
+import {displayConcertTitle} from "../core/application/eventTitle";
 import {cleanImportInstructions,previewImportInstructions,type ImportInstructionApproval} from "../core/application/cleanImportInstructions";
 import {readInlineOriginal,verifyUnbasedMedia,type MediaProofReceipt} from "../core/application/verifyUnbasedMedia";
 
@@ -294,6 +295,32 @@ export class V3SyncRuntime {
       (next,before)=>this.remote.compareAndSwapQiHubMetadata(next,before),
       async record=>!(await this.ledger.commitIfUnchanged(baseline,[{id:record.id,revision:await recordRevision(record)}])).deferredIds.length,
       approved,()=>this.verifyImportCleanupScope());
+  }
+
+  async previewTitleCleanup(){
+    const scope=currentStorageScope(),epoch=currentStorageEpoch();
+    const guard=()=>{this.verifyImportCleanupScope();if(currentStorageScope()!==scope||currentStorageEpoch()!==epoch)throw Error("V3_ACCOUNT_SESSION_CHANGED");};
+    guard();
+    if(await this.remote.writerMode()!=="v3")throw Error("V3_ACCOUNT_SESSION_CHANGED");
+    const result=await previewImportInstructions(this.local,()=>this.remote.listMetadataOnly(),guard,{
+      eligible:row=>displayConcertTitle(row.title,row.city)!==row.title,
+      rewrite:row=>({...row,title:displayConcertTitle(row.title,row.city),updatedAt:new Date().toISOString()}),
+      preview:row=>({beforeTitle:row.title,afterTitle:displayConcertTitle(row.title,row.city)}),
+    });
+    return {scope,epoch,...result};
+  }
+  async applyTitleCleanup(plan:Awaited<ReturnType<V3SyncRuntime["previewTitleCleanup"]>>){
+    const guard=()=>{this.verifyImportCleanupScope();if(currentStorageScope()!==plan.scope||currentStorageEpoch()!==plan.epoch)throw Error("V3_ACCOUNT_SESSION_CHANGED");};
+    guard();
+    if(await this.remote.writerMode()!=="v3")throw Error("V3_ACCOUNT_SESSION_CHANGED");
+    const baseline=await this.ledger.snapshot();
+    return cleanImportInstructions(this.local,()=>this.remote.listMetadataOnly(),
+      (next,before)=>this.remote.compareAndSwapQiHubMetadata(next,before),
+      async record=>!(await this.ledger.commitIfUnchanged(baseline,[{id:record.id,revision:await recordRevision(record)}])).deferredIds.length,
+      plan.approvals,guard,{
+        eligible:row=>displayConcertTitle(row.title,row.city)!==row.title,
+        rewrite:row=>({...row,title:displayConcertTitle(row.title,row.city),updatedAt:new Date().toISOString()}),
+      });
   }
 
   async acceptRecordCloudVersion(item:MigrationReviewItem){

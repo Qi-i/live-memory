@@ -45,6 +45,8 @@ import { AccountSettingsCard, ArchiveViewSettings } from "./AccountSettingsCard"
 import { ActionToolbar, WorkspaceShell } from "../system/WorkspaceShell";
 import { useDialogBehavior } from "../useDialogBehavior";
 import { AdaptivePoster } from "./AdaptivePoster";
+import {TitleCleanupCard} from "./TitleCleanupCard";
+import {displayConcertTitle} from "../../core/application/eventTitle";
 import { dominantPosterRatio } from "./posterFraming";
 import {V3ArchiveCollections,collectionModes,type CollectionMode} from "./V3ArchiveCollections";
 import "../system/preview.css";
@@ -111,7 +113,7 @@ function ArchiveCardCopy({record,fields,theme,compact=false}:{record:EventRecord
   const price=fields.price&&record.price!=null?`¥${record.price}`:"";
   return <>
     {context&&<small className="v3-copy-context">{context}</small>}
-    {fields.title&&<strong title={record.title}>{record.title}</strong>}
+    {fields.title&&<strong title={record.title}>{displayConcertTitle(record.title,record.city)}</strong>}
     {fields.artists&&record.artists.length>0&&<small className="v3-copy-artist">{record.artists.join(" · ")}</small>}
     {fields.theme&&theme&&<small className="v3-copy-theme">{theme}</small>}
     {date&&<small className="v3-copy-date">{date}</small>}
@@ -178,7 +180,7 @@ function RecordDetail({record,onClose,onEdit,onDuplicate,onTrash,onShare,onZoom,
       aria-modal="true" aria-label={record.title+"（档案详情）"}
       style={{"--ticket-a":record.colors[0],"--ticket-b":record.colors[1]} as React.CSSProperties}>
       <header>
-        <div><small className="v3-detail-event-status">{categoryLabels[record.category]} · {statusLabels[effectiveStatus(record)]}</small><h2>{record.title}</h2>
+        <div><small className="v3-detail-event-status">{categoryLabels[record.category]} · {statusLabels[effectiveStatus(record)]}</small><h2>{displayConcertTitle(record.title,record.city)}</h2>
           <span>{[record.date,record.city,record.venue].filter(Boolean).join(" · ")}</span></div>
         <div className="v3-real-detail-header-actions">
           {onEdit&&<button type="button" aria-label="编辑本机演出"
@@ -247,7 +249,7 @@ function RecordIndexCard({record,onOpen,onOpenMenu,frameRatio,fields,theme}:{
   return <article className="v3-real-index-row" data-record-id={record.id} data-v3-record-id={record.id} style={{"--poster-a":record.colors[0],"--poster-b":record.colors[1]} as CSSProperties}>
     <AdaptivePoster className="v3-real-index-thumb" src={src} alt="" frameRatio={frameRatio}/>
     <button type="button" className="v3-real-index-heading" aria-label={"查看 "+record.title} onClick={()=>onOpen(record.id)}>
-      {fields.title&&<strong>{record.title}</strong>}
+      {fields.title&&<strong>{displayConcertTitle(record.title,record.city)}</strong>}
       <span className="v3-index-description">{[
         fields.artists&&record.artists.join(" · "),fields.theme&&theme,
         fields.status&&statusLabels[effectiveStatus(record)],fields.countdown&&concertCountdown(record),
@@ -1465,6 +1467,20 @@ export function V3RealWorkspace() {
           <section className="settings-entry"><h3>安卓演出提醒</h3><p>导出场次与座位提醒，供安卓端导入。</p><div className="settings-actions"><button type="button" disabled={!canEdit||snapshot.busy||syncBusy} onClick={()=>void exportAndroidConcertReminders()}>导出安卓提醒</button></div></section>
           <section className="settings-entry"><h3>关联应用</h3><div className="settings-links"><a href="https://qiledger.pages.dev/" target="_blank" rel="noopener noreferrer">Qi-Ledger <ExternalLink size={13}/></a><a href="https://qihub.pages.dev/" target="_blank" rel="noopener noreferrer">QiHub 工作台 <ExternalLink size={13}/></a></div></section>
 
+          {canEditAccount&&<TitleCleanupCard key={actualScope+":"+noteRepairSession.epoch}
+            disabled={syncBusy||snapshot.busy}
+            preview={async()=>{
+              const scoped=accountRuntime.current;
+              if(!canEditAccount||!scoped||scoped.scope!==currentStorageScope()||syncInFlight.current)throw Error("V3_ACCOUNT_SESSION_CHANGED");
+              return scoped.runtime.previewTitleCleanup();
+            }}
+            apply={async plan=>{
+              const scoped=accountRuntime.current;
+              if(!canEditAccount||!scoped||scoped.scope!==currentStorageScope()||syncInFlight.current)throw Error("V3_ACCOUNT_SESSION_CHANGED");
+              syncInFlight.current=true;
+              try{return await scoped.runtime.applyTitleCleanup(plan);}
+              finally{syncInFlight.current=false;if(scoped===accountRuntime.current&&scoped.scope===currentStorageScope())setReload(n=>n+1);}
+            }}/>}
           {canEditAccount&&<details className="settings-entry settings-disclosure" open={noteRepairSession.getSnapshot().open}
             onToggle={event=>{if(event.currentTarget.isConnected)noteRepairSession.update({open:event.currentTarget.open});}}><summary><strong>历史导入备注</strong><span>管理</span></summary>
             <FestivalNoteRepairCard key={actualScope+":"+noteRepairSession.epoch} session={noteRepairSession}

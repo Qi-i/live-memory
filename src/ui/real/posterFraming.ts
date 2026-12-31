@@ -26,3 +26,16 @@ export function dominantPosterRatio(ratios:readonly number[],fallback=2/3){
   const group=groups[0][1].sort((a,b)=>a-b);
   return Math.min(0.82,Math.max(0.59,group[Math.floor(group.length/2)]));
 }
+
+/** Conservative symmetric plain-white top/bottom bars. The preview alone is
+ * cropped, using an already-decoded image sample. White artwork touching only
+ * one edge, low-texture art, or irregular padding is left alone. */
+export function symmetricWhiteBars(pixels:ArrayLike<number>,size:number){
+  if(size<48||pixels.length!==size*size*4)return 0;
+  const row=(y:number)=>{let white=0;for(let x=0;x<size;x++){const i=(y*size+x)*4;if(pixels[i+3]>=250&&Math.min(pixels[i],pixels[i+1],pixels[i+2])>=246&&Math.max(pixels[i],pixels[i+1],pixels[i+2])-Math.min(pixels[i],pixels[i+1],pixels[i+2])<=7)white++;}return white/size;};
+  let top=0,bottom=0;while(top<size*.25&&row(top)>=.98)top++;while(bottom<size*.25&&row(size-1-bottom)>=.98)bottom++;
+  const bar=Math.min(top,bottom);
+  if(bar<Math.ceil(size*.035)||Math.max(top,bottom)>size*.24||Math.abs(top-bottom)>size*.035)return 0;
+  if([Math.ceil(size*.38),Math.floor(size*.50),Math.floor(size*.62)].filter(y=>row(y)<.75).length<2)return 0;
+  return Math.max(0,bar-1)/size;
+}

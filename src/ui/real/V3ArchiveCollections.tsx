@@ -4,6 +4,7 @@ import {CalendarDays,MapPin,Music2,Ticket,ArrowUpRight,MoreHorizontal} from "luc
 import type {EventRecord,WorkspacePreferences} from "../../domain";
 import {categoryLabels,primaryMedia,statusLabels,effectiveStatus} from "../../domain";
 import {useCachedMediaSrc} from "../../mediaCache";
+import {displayConcertTitle} from "../../core/application/eventTitle";
 import {AdaptivePoster} from "./AdaptivePoster";
 import {groupByCity,groupByArtist,summarizeRecordedPrices,formatTicketPriceTitle,groupCalendarDays} from "./collectionMetrics";
 import {groupConcertThemes} from "../../core/application/concertThemes";
@@ -148,7 +149,7 @@ function Wallet({records,onOpen,onOpenMenu,onEdit,onShare,presentation=false,wal
       </DisplayMenu>
     </div>,toolbarHost)}
     {compact?<div className="v3-wallet-compact-list">{records.map(record=><button type="button" key={record.id} data-v3-record-id={record.id} className="v3-wallet-compact-row" style={{"--ticket-a":record.colors[0]} as CSSProperties} onClick={()=>{if(!presentation)onOpen(record.id)}}>
-      <strong>{record.title}</strong>
+      <strong>{displayConcertTitle(record.title,record.city)}</strong>
       <span className="v3-wallet-row-time">{[record.date,record.time].filter(Boolean).join(" · ")}</span>
       <span className="v3-wallet-row-place">{[record.city,record.venue,record.seat].filter(Boolean).join(" · ")}</span>
       <span className="v3-wallet-row-price">{record.price!=null?`¥${record.price.toLocaleString("zh-CN")}`:""}{!presentation&&<span aria-hidden="true"> ›</span>}</span>
@@ -164,7 +165,7 @@ function Wallet({records,onOpen,onOpenMenu,onEdit,onShare,presentation=false,wal
           <span className="v3-wallet-pass-pill">{categoryLabels[record.category]} · {statusLabels[effectiveStatus(record)]}</span>
         </div>
         <div className="v3-collection-wallet-info v3-wallet-pass-body">
-          <h3>{record.title}</h3>
+          <h3>{displayConcertTitle(record.title,record.city)}</h3>
           <p className="v3-card-artist">{record.artists.join(" · ")||"艺人待补"}</p>
           <div className="v3-wallet-pass-meta">
             <span><CalendarDays size={12}/>{record.date||"日期待补"}</span>
@@ -194,7 +195,7 @@ function Stubs({records,onOpen,onOpenMenu,onEdit,onShare}:Omit<Props,"mode">){
         <div className="v3-collection-stub-cover"><FullBleedCover record={record}/></div>
         <div className="v3-collection-stub-main">
           <span className="v3-card-badge">{categoryLabels[record.category]} · {statusLabels[effectiveStatus(record)]}</span>
-          <h3><button type="button" className="v3-stub-open" onClick={event=>{event.stopPropagation();onOpen(record.id);}}>{record.title}</button></h3>
+          <h3><button type="button" className="v3-stub-open" onClick={event=>{event.stopPropagation();onOpen(record.id);}}>{displayConcertTitle(record.title,record.city)}</button></h3>
           {record.artists.length>0&&<p className="v3-card-artist">{record.artists.join(" · ")}</p>}
           <dl>
             <div><dt>日期</dt><dd>{[record.date,record.time].filter(Boolean).join(" ")||"待补"}</dd></div>
@@ -331,7 +332,7 @@ function Calendar({records,onOpen}:Pick<Props,"records"|"onOpen">){
             <small>{record.time||"日"}</small></span>
           <span className="v3-calendar-poster"><Artwork record={record}/></span>
           <span className="v3-collection-agenda-copy">
-            <strong>{record.title}</strong>
+            <strong>{displayConcertTitle(record.title,record.city)}</strong>
             <small>{[record.city,record.venue].filter(Boolean).join(" · ")||"地点待补"}</small>
           </span>
           <ArrowUpRight size={18}/>
@@ -369,7 +370,7 @@ function Places({records,onOpen}:Pick<Props,"records"|"onOpen">){
         <header><MapPin size={16}/><h3>{city}</h3><strong>{items.length} 场</strong></header>
         <p>{new Set(items.map(r=>r.venue.trim()).filter(Boolean)).size} 个场馆 · 最近 {items[0]?.date||"日期待补"}</p>
         <div className="v3-city-shows">{(expanded.has(city)?items:items.slice(0,3)).map(record=><button type="button" key={record.id} data-v3-record-id={record.id} onClick={()=>onOpen(record.id)}>
-          <strong>{record.title}</strong><small><time dateTime={record.date}>{record.date}</time>{record.venue&&" · "+record.venue}</small></button>)}</div>
+          <strong>{displayConcertTitle(record.title,record.city)}</strong><small><time dateTime={record.date}>{record.date}</time>{record.venue&&" · "+record.venue}</small></button>)}</div>
         {items.length>3&&<button type="button" className="v3-city-toggle" aria-expanded={expanded.has(city)} onClick={()=>toggle(city)}>{expanded.has(city)?"收起场次":"展开其余 "+(items.length-3)+" 场"}</button>}
       </article>)}
     </div>
@@ -444,7 +445,7 @@ function Itinerary({records,onOpen}:Pick<Props,"records"|"onOpen">){
         style={{"--ticket-a":record.colors[0]} as CSSProperties}
         onClick={()=>onOpen(record.id)}>
         <div className="v3-itinerary-date"><small>{dated?record.date.slice(0,7):"日期待定"}</small><b>{dated?record.date.slice(8):"—"}</b>{days!==null&&<span>{days>0?"还有 "+days+" 天":days===0?"今天":"日期已过"}</span>}</div>
-        <Artwork record={record}/><div className="v3-itinerary-copy"><strong>{record.title}</strong><small>{record.artists.join(" · ")}</small><span><MapPin size={14}/>{[record.city,record.venue].filter(Boolean).join(" · ")||"地点待定"}</span><small>{[record.time,record.seat].filter(Boolean).join(" · ")}</small></div><span className="v3-itinerary-price">{record.price!=null?"¥"+record.price.toLocaleString("zh-CN"):""}</span>
+        <Artwork record={record}/><div className="v3-itinerary-copy"><strong>{displayConcertTitle(record.title,record.city)}</strong><small>{record.artists.join(" · ")}</small><span><MapPin size={14}/>{[record.city,record.venue].filter(Boolean).join(" · ")||"地点待定"}</span><small>{[record.time,record.seat].filter(Boolean).join(" · ")}</small></div><span className="v3-itinerary-price">{record.price!=null?"¥"+record.price.toLocaleString("zh-CN"):""}</span>
       </button>
     })}</div>
   </section>;
