@@ -1,23 +1,23 @@
-import {useState,type CSSProperties} from "react";
-import {posterDisplayMode,symmetricWhiteBars} from "./posterFraming";
+import {useState,useEffect,useRef,type CSSProperties} from "react";
+import {posterPreviewBounds,posterCoverGeometry,type PreviewBounds} from "./posterFraming";
 
 // Sample decoded pixels only, without a second image request or a record edit.
 // Cross-origin images that prohibit canvas reads retain the saved palette.
 const posterTintCache=new Map<string,string|null>();
 const maxPosterTintEntries=192;
-const barCache=new Map<string,number>();
-function whiteBars(image:HTMLImageElement){
+const barCache=new Map<string,PreviewBounds>();
+function artworkBounds(image:HTMLImageElement){
   const src=image.currentSrc||image.src;
   if(barCache.has(src))return barCache.get(src)!;
-  let trim=0;
+  let bounds:PreviewBounds={left:0,top:0,right:1,bottom:1};
   try{
     const canvas=document.createElement("canvas");canvas.width=64;canvas.height=64;
     const ctx=canvas.getContext("2d",{willReadFrequently:true});
-    if(ctx){ctx.drawImage(image,0,0,64,64);trim=symmetricWhiteBars(ctx.getImageData(0,0,64,64).data,64);}
+    if(ctx){ctx.drawImage(image,0,0,64,64);bounds=posterPreviewBounds(ctx.getImageData(0,0,64,64).data,64);}
   }catch{/* unavailable canvas: retain original */}
-  barCache.set(src,trim);
+  barCache.set(src,bounds);
   if(barCache.size>192)barCache.delete(barCache.keys().next().value!);
-  return trim;
+  return bounds;
 }
 function tintCard(image:HTMLImageElement){
   const card=image.closest<HTMLElement>(".v3-real-poster-card,.v3-collection-showcase-grid>article");
@@ -56,9 +56,7 @@ function tintCard(image:HTMLImageElement){
   }
 }
 
-/** Fit common posters edge-to-edge. A very unusual aspect ratio retains its
- * complete primary image over a blurred extension: no empty strips, no huge cut.
- */
+/** Cover every preview without distorting or changing the original. */
 export function AdaptivePoster({src,alt,frameRatio=2/3,className="",priority=false,onNaturalRatio}:{
   src?:string;
   alt:string;
@@ -67,32 +65,38 @@ export function AdaptivePoster({src,alt,frameRatio=2/3,className="",priority=fal
   priority?:boolean;
   onNaturalRatio?:(ratio:number)=>void;
 }){
-  const [geometry,setGeometry]=useState<{ratio:number;trim:number;src?:string}|null>(null);
+  const [geometry,setGeometry]=useState<{ratio:number;bounds:PreviewBounds;src?:string;frame:number}|null>(null);
+  const [failed,setFailed]=useState<string|null>(null);
   const measured=geometry?.src===src?geometry:null;
-  const naturalRatio=measured?measured.ratio/(1-2*measured.trim):null;
-  const mode=naturalRatio===null?"cover":posterDisplayMode(naturalRatio,frameRatio);
-  const cropped=measured&&measured.trim>0&&mode==="cover";
-  const width=cropped?Math.max(1,naturalRatio!/frameRatio):1;
-  const imageStyle:CSSProperties|undefined=cropped?{
-    left:"50%",top:"50%",right:"auto",bottom:"auto",width:width*100+"%",
-    height:width*frameRatio/measured!.ratio*100+"%",objectFit:"fill",transform:"translate(-50%,-50%)"
+  const frameRef=useRef<HTMLSpanElement>(null);
+  const hasBars=!!measured&&(measured.bounds.left>0||measured.bounds.top>0||measured.bounds.right<1||measured.bounds.bottom<1);
+  useEffect(()=>{
+    if(!hasBars||!frameRef.current||typeof ResizeObserver==="undefined")return;
+    const observer=new ResizeObserver(entries=>{const size=entries[0]?.contentRect;if(!size||!size.width||!size.height)return;const ratio=size.width/size.height;setGeometry(old=>old&&old.src===src&&Math.abs(old.frame-ratio)>.0001?{...old,frame:ratio}:old);});
+    observer.observe(frameRef.current);return ()=>observer.disconnect();
+  },[hasBars,src]);
+  const crop=hasBars&&measured&&posterCoverGeometry(measured.ratio,measured.frame||frameRatio,measured.bounds);
+  const imageStyle:CSSProperties|undefined=crop?{
+    left:crop.left*100+"%",top:crop.top*100+"%",right:"auto",bottom:"auto",width:crop.width*100+"%",
+    height:crop.height*100+"%",objectFit:"fill"
   }:undefined;
   const style={"--v3-adaptive-frame-ratio":String(frameRatio)} as CSSProperties;
-  return <span className={`v3-adaptive-poster ${className} ${mode==="backdrop"?"is-extreme":""}`}
+  return <span ref={frameRef} className={`v3-adaptive-poster ${className}`}
     style={style}>
-    {src?<>
-      {mode==="backdrop"&&<img className="v3-adaptive-poster-backdrop" src={src} alt=""
-        aria-hidden="true" loading="lazy"/>}
+    {src&&failed!==src?<>
       <img className="v3-adaptive-poster-image" src={src} alt={alt} style={imageStyle}
         loading={priority?"eager":"lazy"} decoding="async"
+        onError={()=>setFailed(src||"")}
         onLoad={event=>{
           const image=event.currentTarget;
           if(image.naturalWidth>0&&image.naturalHeight>0){
             tintCard(image);
             const ratio=image.naturalWidth/image.naturalHeight;
-            const trim=whiteBars(image);
-            setGeometry({ratio,trim,src});
-            onNaturalRatio?.(ratio/(1-2*trim));
+            const bounds=artworkBounds(image);
+            const frame=image.parentElement;
+            const actualFrame=frame&&frame.clientWidth>0&&frame.clientHeight>0?frame.clientWidth/frame.clientHeight:frameRatio;
+            setGeometry({ratio,bounds,src,frame:actualFrame});
+            onNaturalRatio?.(ratio*(bounds.right-bounds.left)/(bounds.bottom-bounds.top));
           }
         }}/>
     </>:<span className="v3-adaptive-poster-empty">暂无海报</span>}

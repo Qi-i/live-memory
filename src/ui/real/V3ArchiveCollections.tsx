@@ -42,7 +42,7 @@ function FullBleedCover({record}:{record:EventRecord}){
   const asset=primaryMedia(record, ["poster"]);
   const src=useCachedMediaSrc(asset);
   return <div className="v3-fullbleed-poster">
-    {src?<img src={src} alt={record.title+"海报"} loading="lazy" decoding="async"/>
+    {src?<AdaptivePoster src={src} alt={record.title+"海报"} frameRatio={2/3} className="v3-fullbleed-adaptive"/>
       :<span className="v3-fullbleed-fallback">{record.title.slice(0,4)}</span>}
   </div>;
 }

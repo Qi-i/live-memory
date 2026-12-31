@@ -8,7 +8,7 @@ const dir=await mkdtemp(path.join(tmpdir(),'concert-media-fixture-'));
 try{
   const out=path.join(dir,'test.mjs');
   await build({entryPoints:['src/core/application/concertMediaRepair.ts'],outfile:out,platform:'node',format:'esm',bundle:true,define:{'import.meta.env':'{}'}});
-  const {repairMediaDraft,previewConcertMediaRepair,applyConcertMediaRepair}=await import(pathToFileURL(out));
+  const {repairMediaDraft,previewConcertMediaRepair,applyConcertMediaRepair,parseConcertMediaRepair}=await import(pathToFileURL(out));
   const poster={id:'old',recordId:'r',kind:'poster',src:'',storagePath:'owner/v3/r/old/abc.jpg',createdAt:'2024-01-01',updatedAt:'2024-01-01'};
   const seat={id:'seat',recordId:'r',kind:'ticket',src:'',storagePath:'owner/v3/r/seat/def.jpg',createdAt:'2024-01-01',updatedAt:'2024-01-01'};
   const row={id:'r',schemaVersion:2,title:'演出-深圳站',date:'2026-11-01',time:'19:00',city:'深圳市',venue:'体育场',category:'concert',status:'watched',recordState:'normal',artists:[],lineup:[],companions:[],tags:[],setlist:[],sourceChannel:'damai',recordState:'normal',favorite:false,colors:['#000','#fff'],price:300,media:[poster,seat],createdAt:'2024-01-01',updatedAt:'2024-01-01'};
@@ -25,5 +25,21 @@ try{
   const done={...row,title:'演出',media:[{...poster,storagePath:'owner/v3/r/old/'+asset.sha256+'.jpg'},seat]};
   received=await previewConcertMediaRepair({list:async()=>[done]},async()=>[{record:done,serverRevision:'2'}],[patch],()=>{});
   assert.equal(received.approvals.length,0);
+  const datePatch={recordId:row.id,expected:{title:row.title,date:row.date,city:row.city,venue:row.venue},date:'2026-11-05',dateSource:'https://example.com/announcement',assets:[]};
+  assert.equal((await parseConcertMediaRepair(JSON.stringify({schema:'live-memory-media-repair-v1',patches:[datePatch]})))[0].date,'2026-11-05');
+  await assert.rejects(()=>parseConcertMediaRepair(JSON.stringify({schema:'live-memory-media-repair-v1',patches:[{...datePatch,date:'2026-02-31'}]})));
+  await assert.rejects(()=>parseConcertMediaRepair(JSON.stringify({schema:'live-memory-media-repair-v1',patches:[{...datePatch,dateSource:''}]})));
+  const combo={...datePatch,title:'演出',assets:[{...asset,kind:'seatMap',replaceExisting:false}]};
+  const comboDraft=repairMediaDraft(row,combo);assert.equal(comboDraft.date,datePatch.date);assert.equal(comboDraft.title,'演出');assert.equal(comboDraft.time,row.time);assert.equal(comboDraft.media[0],poster);assert.equal(comboDraft.media[1],seat);assert.equal(comboDraft.media[2].kind,'seatMap');
+  assert.throws(()=>repairMediaDraft({...row,date:'2026-11-02'},combo));
+  const comboDone={...comboDraft,media:[poster,seat,{...comboDraft.media[2],src:'',storagePath:'owner/v3/r/new/'+asset.sha256+'.jpg'}]};
+  assert.equal((await previewConcertMediaRepair({list:async()=>[comboDone]},async()=>[{record:comboDone,serverRevision:'2'}],[combo],()=>{})).approvals.length,0);
+  const changedDate=repairMediaDraft(row,datePatch);assert.equal(changedDate.date,datePatch.date);assert.equal(changedDate.time,row.time);assert.equal(changedDate.price,row.price);assert.deepEqual(changedDate.media,row.media);
+  const duplicate={...row,id:'other',date:datePatch.date};
+  assert.equal((await previewConcertMediaRepair({list:async()=>[row,duplicate]},async()=>[...cloud,{record:duplicate,serverRevision:'1'}],[datePatch],()=>{})).approvals.length,0);
+  assert.equal((await previewConcertMediaRepair({list:async()=>[changedDate]},async()=>[{record:changedDate,serverRevision:'2'}],[datePatch],()=>{})).approvals.length,0);
+  const datePlan=await previewConcertMediaRepair({list:async()=>[row]},async()=>cloud,[datePatch],()=>{});
+  let metadataCalls=0;const dateResult=await applyConcertMediaRepair({list:async()=>[row],applyRemoteIfUnchanged:async()=>({acceptedIds:['r']})},async()=>cloud,async(next,previous,assetsChanged)=>{metadataCalls++;assert.equal(assetsChanged,false);assert.equal(previous.serverRevision,'1');return {record:next,serverRevision:'2'};},async()=>true,datePlan,()=>{});
+  assert.equal(metadataCalls,1);assert.equal(dateResult.updated,1);
   console.log('media repair fixture: identity, fields, retained ticket, poster tombstone, revision reject and retry passed');
 }finally{await rm(dir,{recursive:true,force:true});}

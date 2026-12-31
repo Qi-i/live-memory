@@ -432,12 +432,12 @@ try {
     if(imported.length!==4 || !newPoster?.media?.[0]?.src?.startsWith("data:image/png;base64,")){
       throw Error("V3 batch import must persist a complete original poster without V2 writes");
     }
-    // Real browser geometry test: even a square source is letterboxed in a
-    // consistent portrait frame, never cropped or stretched.
+    // Real browser geometry test: even a square source is proportionally covered in a
+    // consistent portrait frame, without shrinking the preview.
     await page.getByRole("button",{name:"档案",exact:true}).first().click();
     // The square imported sample is an extreme aspect ratio. Wait for the
     // intrinsic-image onLoad decision before inspecting its display policy.
-    const extremeFrame=page.locator(".v3-real-poster-image.is-extreme").first();
+    const extremeFrame=page.locator(".v3-real-poster-image").first();
     await extremeFrame.waitFor({state:"visible"});
     const realPoster=extremeFrame.locator("img.v3-adaptive-poster-image");
     await realPoster.waitFor({state:"visible"});
@@ -447,8 +447,8 @@ try {
       return {objectFit:getComputedStyle(image).objectFit,
         ratio:rect?rect.width/rect.height:0};
     });
-    if(fit.objectFit!=="contain"||fit.ratio<.58||fit.ratio>.84)
-      throw Error("V3 original poster cropped or card aspect ratio drifted: "+JSON.stringify(fit));
+    if(fit.objectFit!=="cover"&&fit.objectFit!=="fill"||fit.ratio<.58||fit.ratio>.84)
+      throw Error("V3 poster cover or card aspect ratio drifted: "+JSON.stringify(fit));
   }
   if(width===390){
     // Exercise actual user-file -> byte-verification -> single IndexedDB

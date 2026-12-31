@@ -5,16 +5,23 @@ import {recordContentEqual,recordRevision} from "../sync/revision";
 import type {RecordRepository} from "../ports/RecordRepository";
 import {RemoteRevisionChanged,type CloudRecordEnvelope} from "../ports/CloudRecordAdapter";
 export type ConcertAsset={kind:"poster"|"seatMap";dataUrl:string;mime:string;sha256:string;sourceUrl:string;sourcePage:string;replaceExisting?:boolean;};
-export type ConcertMediaPatch={recordId:string;expected:{title:string;date:string;city:string;venue:string};title?:string;assets:ConcertAsset[];};
+export type ConcertMediaPatch={recordId:string;expected:{title:string;date:string;city:string;venue:string};title?:string;date?:string;dateSource?:string;assets:ConcertAsset[];};
 type PatchApproval={patch:ConcertMediaPatch;serverRevision:string;localDigest:string;title:string;date:string;};
 export type MediaRepairPlan={approvals:PatchApproval[];skipped:number;};
 const trustedUrl=(value:unknown)=>typeof value==="string"&&value.length<=4096&&/^https:\/\/[^\s<>"']+$/.test(value);
-const expectedMatch=(row:EventRecord,patch:ConcertMediaPatch)=>!row.deletedAt&&row.id===patch.recordId&&(["date","city","venue"] as const).every(k=>row[k]===patch.expected[k])&&(row.title===patch.expected.title||row.title===displayConcertTitle(patch.expected.title,patch.expected.city));
+const validDate=(value:unknown):value is string=>{
+  if(typeof value!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+  const date=Date.parse(value+"T00:00:00Z");return Number.isFinite(date)&&new Date(date).toISOString().slice(0,10)===value;
+};
+const dateConflict=(row:EventRecord,patch:ConcertMediaPatch,rows:readonly EventRecord[])=>!!patch.date&&patch.date!==row.date&&rows.some(other=>
+  other.id!==row.id&&!other.deletedAt&&other.date===patch.date&&other.city===row.city&&other.venue===row.venue&&
+  displayConcertTitle(other.title,other.city)===displayConcertTitle(row.title,row.city));
+const expectedMatch=(row:EventRecord,patch:ConcertMediaPatch)=>!row.deletedAt&&row.id===patch.recordId&&(["city","venue"] as const).every(k=>row[k]===patch.expected[k])&&(row.date===patch.expected.date||row.date===patch.date)&&(row.title===patch.expected.title||row.title===displayConcertTitle(patch.expected.title,patch.expected.city));
 function hasExactAsset(row:EventRecord,asset:ConcertAsset){
   return row.media.some(m=>m.kind===asset.kind&&m.recordId===row.id&&m.storagePath?.includes("/v3/")&&new RegExp("/"+asset.sha256+"\\.(?:jpg|jpeg|png|webp)$").test(m.storagePath));
 }
 function remainingPatch(row:EventRecord,patch:ConcertMediaPatch):ConcertMediaPatch {
-  return {...patch,title:patch.title===row.title?undefined:patch.title,assets:patch.assets.filter(a=>!hasExactAsset(row,a))};
+  return {...patch,title:patch.title===row.title?undefined:patch.title,date:patch.date===row.date?undefined:patch.date,dateSource:patch.date===row.date?undefined:patch.dateSource,expected:{...patch.expected,date:patch.date===row.date?row.date:patch.expected.date},assets:patch.assets.filter(a=>!hasExactAsset(row,a))};
 }
 function assetEligible(row:EventRecord,asset:ConcertAsset){
  const current=row.media.filter(m=>m.kind===asset.kind);
@@ -29,7 +36,10 @@ export async function parseConcertMediaRepair(raw:string):Promise<ConcertMediaPa
    if(!p||typeof p.recordId!=="string"||!p.recordId||ids.has(p.recordId)||!p.expected||
       !["title","date","city","venue"].every(k=>typeof p.expected[k]==="string")||!Array.isArray(p.assets)||p.assets.length>2||
       (p.title!==undefined&&(typeof p.title!=="string"||p.title!==displayConcertTitle(p.expected.title,p.expected.city)||p.title===p.expected.title))||
-      (!p.assets.length&&p.title===undefined))throw Error("档案匹配信息不合规");ids.add(p.recordId);
+      (!validDate(p.expected.date))||
+      (p.date!==undefined&&(!validDate(p.date)||p.date===p.expected.date||!trustedUrl(p.dateSource)))||
+      (p.date===undefined&&p.dateSource!==undefined)||
+      (!p.assets.length&&p.title===undefined&&p.date===undefined))throw Error("档案匹配信息不合规");ids.add(p.recordId);
    const kinds=new Set();
    for(const a of p.assets){
      if(!a||!["poster","seatMap"].includes(a.kind)||kinds.has(a.kind)||!["image/png","image/jpeg","image/webp"].includes(a.mime)||
@@ -58,7 +68,7 @@ export function repairMediaDraft(row:EventRecord,patch:ConcertMediaPatch):EventR
  const kept=row.media.filter(m=>!removed.includes(m));
  const appended:MediaAsset[]=patch.assets.map(a=>({id:createId("media"),recordId:row.id,kind:a.kind,
   src:a.dataUrl,mimeType:a.mime,size:atob(a.dataUrl.split(",",2)[1]).length,source:"local",createdAt:ts,updatedAt:ts}));
- return {...row,title:patch.title??row.title,media:[...kept,...appended],mediaTombstones:[...(row.mediaTombstones??[]),...removed.map(m=>({id:m.id,storagePath:m.storagePath,deletedAt:ts}))],updatedAt:ts};
+ return {...row,title:patch.title??row.title,date:patch.date??row.date,media:[...kept,...appended],mediaTombstones:[...(row.mediaTombstones??[]),...removed.map(m=>({id:m.id,storagePath:m.storagePath,deletedAt:ts}))],updatedAt:ts};
 }
 export async function previewConcertMediaRepair(local:Pick<RecordRepository,"list">,read:()=>Promise<CloudRecordEnvelope[]>,patches:ConcertMediaPatch[],guard:()=>void):Promise<MediaRepairPlan>{
  guard();const snapshot=await local.list(),cloud=new Map((await read()).map(r=>[r.record.id,r]));guard();
@@ -66,23 +76,24 @@ export async function previewConcertMediaRepair(local:Pick<RecordRepository,"lis
  for(const patch of patches){const before=cloud.get(patch.recordId),here=localById.get(patch.recordId);
  if(!before||!here||!recordContentEqual(here,before.record,true)){skipped++;continue;}
  const remaining=remainingPatch(before.record,patch);
- if(!eligible(before.record,remaining)||(!remaining.assets.length&&remaining.title===undefined)){skipped++;continue;}
+ if(!eligible(before.record,remaining)||dateConflict(before.record,remaining,[...snapshot,...[...cloud.values()].map(row=>row.record)])||(!remaining.assets.length&&remaining.title===undefined&&remaining.date===undefined)){skipped++;continue;}
  approvals.push({patch:remaining,serverRevision:before.serverRevision,localDigest:await recordRevision(here),title:before.record.title,date:before.record.date});}
  guard();return {approvals,skipped};
 }
-export async function applyConcertMediaRepair(local:Pick<RecordRepository,"list"|"applyRemoteIfUnchanged">,read:()=>Promise<CloudRecordEnvelope[]>,commit:(next:EventRecord,expected:string)=>Promise<CloudRecordEnvelope>,acknowledge:(record:EventRecord)=>Promise<boolean>,plan:MediaRepairPlan,guard:()=>void){
+export async function applyConcertMediaRepair(local:Pick<RecordRepository,"list"|"applyRemoteIfUnchanged">,read:()=>Promise<CloudRecordEnvelope[]>,commit:(next:EventRecord,previous:CloudRecordEnvelope,assetsChanged:boolean)=>Promise<CloudRecordEnvelope>,acknowledge:(record:EventRecord)=>Promise<boolean>,plan:MediaRepairPlan,guard:()=>void){
  guard();const cloud=new Map((await read()).map(r=>[r.record.id,r]));const result={updated:0,skipped:0,localPending:0,uncertain:0,notAttempted:0};
  for(const [index,approval] of plan.approvals.entries()){
- guard();const patch=approval.patch,before=cloud.get(patch.recordId),snapshot=await local.list(),here=snapshot.find(r=>r.id===patch.recordId);
- if(!before||before.serverRevision!==approval.serverRevision||!here||!eligible(before.record,patch)||await recordRevision(here)!==approval.localDigest||!recordContentEqual(here,before.record,true)){result.skipped++;continue;}
+ guard();const patch=approval.patch,snapshot=await local.list(),here=snapshot.find(r=>r.id===patch.recordId);
+ const currentCloud=patch.date?new Map((await read()).map(r=>[r.record.id,r])):cloud;guard();const before=currentCloud.get(patch.recordId);
+ if(!before||before.serverRevision!==approval.serverRevision||!here||!eligible(before.record,patch)||dateConflict(before.record,patch,[...snapshot,...[...currentCloud.values()].map(row=>row.record)])||await recordRevision(here)!==approval.localDigest||!recordContentEqual(here,before.record,true)){result.skipped++;continue;}
  // Stage through the existing authenticated transport. The adapter verifies
  // immutable source bytes before CAS. Existing media not replaced remains.
  const next=repairMediaDraft(before.record,patch);let accepted:CloudRecordEnvelope;
- try{accepted=await commit(next,before.serverRevision);}catch(err){
+ try{accepted=await commit(next,before,patch.assets.length>0);}catch(err){
  if(err instanceof RemoteRevisionChanged){result.skipped++;continue;}
  guard();result.uncertain=1;result.notAttempted=plan.approvals.length-index-1;break;}
  result.updated++;guard();
- try{const applied=await local.applyRemoteIfUnchanged(snapshot,[accepted.record],{includeMedia:true});if(!applied.acceptedIds.includes(patch.recordId)||!await acknowledge(accepted.record))result.localPending++;}
+ try{const applied=await local.applyRemoteIfUnchanged(snapshot,[patch.assets.length?accepted.record:{...accepted.record,media:here.media}],{includeMedia:true});if(!applied.acceptedIds.includes(patch.recordId)||!await acknowledge(accepted.record))result.localPending++;}
  catch{guard();result.localPending++;}
  }
  return result;

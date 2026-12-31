@@ -51,7 +51,8 @@ const {dominantPosterRatio,posterDisplayMode,visibleCropFraction}=framingEnv.exp
 assert.ok(Math.abs(dominantPosterRatio([.67,.66,.75,.65,.66])-.66)<.01,
   "Majority source shape must decide frame, not the tallest outlier");
 assert.equal(posterDisplayMode(.64,.67),"cover");
-assert.equal(posterDisplayMode(.42,.67),"backdrop");
+assert.equal(posterDisplayMode(.42,.67),"cover");
+assert.equal(posterDisplayMode(.1,.67),"cover");
 assert.ok(visibleCropFraction(.64,.67)<.24);
 assert.ok(visibleCropFraction(.42,.67)>.24);
 assert.match(workspace,/type Page = "档案" \| "统计" \| "城市" \| "数据"/);
@@ -141,8 +142,8 @@ assert.match(workspace,/v3-archive-display-menu/);
 assert.match(hero,/posters\.slice\(0,5\)/);
 assert.doesNotMatch(hero,/scrollBy|上一组海报|下一组海报/);
 assert.match(css,/\.v3-real-featured-gallery\s*\{[^}]*grid-template-columns:repeat\(5/);
-assert.match(adaptive,/\.v3-adaptive-poster\.is-extreme > img\.v3-adaptive-poster-image\s*\{[^}]*object-fit:contain/);
+assert.doesNotMatch(adaptive,/\.v3-adaptive-poster\.is-extreme[^}]*object-fit:contain/);
 assert.match(adaptive,/\.v3-adaptive-poster > img\.v3-adaptive-poster-image\s*\{[^}]*object-fit:cover/);
-assert.match(adaptive,/\.v3-adaptive-poster > img\.v3-adaptive-poster-backdrop/);
+assert.doesNotMatch(adaptive,/\.v3-adaptive-poster > img\.v3-adaptive-poster-backdrop/);
 assert.doesNotMatch(workspace,/--v3-real-poster-ratio/);
 console.log("V3 majority-ratio, bounded crop, continuous scroll, inline edit, archived layouts passed.");

@@ -342,7 +342,7 @@ export class V3SyncRuntime {
     await parseConcertMediaRepair(JSON.stringify({schema:"live-memory-media-repair-v1",patches:plan.approvals.map(a=>a.patch)}));
     const baseline=await this.ledger.snapshot();
     return applyConcertMediaRepair(this.local,()=>this.remote.listMetadataOnly(),
-      (next,expected)=>this.remote.compareAndSwap(next,expected),
+      (next,previous,assetsChanged)=>assetsChanged?this.remote.compareAndSwap(next,previous.serverRevision):this.remote.compareAndSwapQiHubMetadata(next,previous),
       async record=>!(await this.ledger.commitIfUnchanged(baseline,[{id:record.id,revision:await recordRevision(record)}])).deferredIds.length,
       plan,guard);
   }

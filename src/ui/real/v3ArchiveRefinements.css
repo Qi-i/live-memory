@@ -170,7 +170,7 @@
 .v3-real-rich-detail>header .v3-detail-event-status{font-size:12px;letter-spacing:0;color:var(--v3-accent,#356b58)}
 .v3-real-rich-detail .v3-real-modal-body{grid-template-columns:minmax(180px,.65fr) minmax(0,1fr);align-items:start;gap:20px}
 .v3-real-rich-detail .v3-real-modal-art{min-height:0;align-self:start;background:#f3f5f0;border-radius:9px;overflow:hidden}
-.v3-real-rich-detail .v3-real-modal-art img{width:100%;height:auto;max-height:440px;object-fit:contain}
+.v3-real-rich-detail .v3-real-modal-art > img{width:100%;height:auto;max-height:440px;object-fit:contain}
 .v3-detail-information{display:grid;gap:12px;min-width:0}
 .v3-detail-ticket{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1fr);gap:12px;padding:14px;background:var(--v3-accent-tint,#e6f0e9);border-radius:9px}
 .v3-detail-ticket>div{display:grid;gap:6px;min-width:0}
@@ -192,7 +192,7 @@
   .v3-real-rich-detail .v3-real-modal-body {grid-template-columns:minmax(0,1fr);}
   .v3-real-rich-detail{padding:12px;gap:12px}
   .v3-detail-ticket{padding:10px}
-  .v3-real-rich-detail .v3-real-modal-art img {max-height:45dvh;}
+  .v3-real-rich-detail .v3-real-modal-art > img {max-height:45dvh;}
   .v3-real-media-grid {grid-template-columns:repeat(3,minmax(0,1fr));}
 }
 

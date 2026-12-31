@@ -194,7 +194,7 @@ function RecordDetail({record,onClose,onEdit,onDuplicate,onTrash,onShare,onZoom,
           disabled={!primaryMedia(record)}
           onClick={()=>{const art=primaryMedia(record);if(art)onZoom(art);}}
           aria-label={primaryMedia(record)?"放大主海报":"此记录没有可放大的主海报"}>
-          {src?<img src={src} alt={record.title+"海报"}/>:<span>此记录暂无可用海报</span>}
+          <AdaptivePoster src={src} alt={record.title+"海报"} frameRatio={2/3}/>
         </button>
         <div className="v3-detail-information">
           <div className="v3-detail-ticket">
