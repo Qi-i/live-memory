@@ -41,3 +41,14 @@ assert.match(settings, /只补齐缺失档案，不覆盖已有记录/);
 assert.match(read("src/TicketWatchPage.tsx"), /不自动查公告、推送或下单/);
 assert.match(read("src/shareStudio.tsx"), /在分享图中显示座位和票价/);
 console.log("Semantic status and contextual copy verified; 10 theme contrast pairs, minimum " + min.toFixed(2) + ":1.");
+
+const material = read("src/ui/real/archiveReadingRoom.css");
+assert.match(material, /--paper-gradient:radial-gradient[\s\S]*linear-gradient/);
+assert.equal([...material.matchAll(/--paper-gradient:radial-gradient/g)].length, 2, "Light and dark archive surfaces both use restrained multi-tone material");
+assert.match(material, /background-color:var\(--paper\);background-image:var\(--paper-gradient\);background-attachment:scroll/);
+assert.match(material, /\.v3-real-poster-grid \.v3-real-poster-card \{[^}]*backdrop-filter:none;-webkit-backdrop-filter:none/);
+assert.match(material, /@media\(min-width:900px\)\{& \.v3-global-toolbar \{backdrop-filter:blur\(6px\)/);
+assert.match(material, /@media\(prefers-reduced-transparency:reduce\),\(forced-colors:active\)\{& \.v3-global-toolbar \{[^}]*backdrop-filter:none/);
+assert.match(material, /--album-gap:clamp\(8px,\.8vw,14px\)/);
+assert.match(material, /grid-template-columns:repeat\(var\(--archive-columns,4\),minmax\(0,1fr\)\)/);
+console.log("Scoped light/dark material, toolbar-only glass and dense archive grid verified.");

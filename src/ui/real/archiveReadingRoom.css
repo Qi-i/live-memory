@@ -6,14 +6,16 @@
   --paper:#f7f7f3; --paper-ink:#1e2827; --paper-muted:#56605d;
   --paper-rule:#d1d5ce; --paper-well:#e8ebe5; --paper-raised:#fff;
   --paper-brand:#195546; --paper-on-brand:#fff;
-  --folio-gutter:clamp(12px,2.1vw,40px); --album-gap:clamp(10px,1.05vw,18px);
+  --folio-gutter:clamp(10px,1.65vw,30px); --album-gap:clamp(8px,.8vw,14px);
+  --paper-gradient:radial-gradient(ellipse at 4% 0%,#f4e8e0 0%,transparent 42%),radial-gradient(ellipse at 96% 5%,#e2e8f5 0%,transparent 47%),linear-gradient(145deg,#f8f7f2 0%,#e9f0ed 62%,#efecf5 100%);
+  --paper-toolbar:linear-gradient(125deg,rgba(255,255,255,.79),rgba(246,251,249,.66));
   --v3-card-bg:var(--paper-raised); --v3-muted:var(--paper-muted); --v3-ink:var(--paper-ink);
-  background:var(--paper); color:var(--paper-ink);
+  background-color:var(--paper);background-image:var(--paper-gradient);background-attachment:scroll;color:var(--paper-ink);
   padding-inline:var(--folio-gutter); padding-top:0;
 
   & .v3-global-toolbar {
-    padding:10px 0; min-height:55px; border:0; border-bottom:1px solid var(--paper-rule);
-    border-radius:0; background:var(--paper);box-shadow:none;backdrop-filter:none;
+    padding:7px 9px; min-height:50px; border:1px solid var(--paper-rule);
+    border-radius:10px; background:var(--paper-toolbar);box-shadow:0 2px 8px color-mix(in srgb,var(--paper-ink) 7%,transparent);backdrop-filter:none;-webkit-backdrop-filter:none;
   }
   & .v3-top-navigation .v3-sidebar-navigation {background:none;border:0;border-radius:0;gap:2px}
   & .v3-top-navigation .v3-sidebar-navigation button {border:0;border-radius:4px;box-shadow:none;color:var(--paper-muted)}
@@ -44,7 +46,7 @@
   & .v3-real-topbar-actions>button.v3-real-action-primary,
   & .v3-real-topbar-actions>button.v3-real-action-primary:not(:disabled):hover {background:var(--paper-brand);color:var(--paper-on-brand);border:1px solid transparent;box-shadow:none}
   & .v3-real-topbar-actions>button.v3-real-action-primary:hover {text-decoration:underline}
-  & .v3-workspace-content {padding:0 0 20px;gap:14px}
+  & .v3-workspace-content {padding:0 0 18px;gap:10px}
   & .v3-real-panel.v3-archive-empty {display:grid;justify-items:start;gap:8px;padding:24px 0;border:0;border-block:1px solid var(--paper-rule);border-radius:0;background:none;box-shadow:none;backdrop-filter:none}
   & .v3-archive-empty h2 {margin:0;color:var(--paper-ink);font-size:19px}
   & .v3-archive-empty p {margin:0;color:var(--paper-muted);font-size:13px}
@@ -71,9 +73,9 @@
   & #v3-real-archive-controls .v3-poster-size-narrow {display:none}
   & :is(.v3-real-gallery-panel,.v3-real-index-panel,.v3-wallet-deck) {padding:0;background:transparent;box-shadow:none;border:0;backdrop-filter:none;border-radius:0}
   & .v3-real-poster-grid[data-display-tint] {grid-template-columns:repeat(var(--archive-columns,4),minmax(0,1fr));gap:calc(var(--album-gap) + 5px) var(--album-gap)}
-  & .v3-real-poster-grid .v3-real-poster-card {border:1px solid var(--paper-rule);border-radius:7px;box-shadow:none;background:var(--paper-raised);transition:border-color .15s}
+  & .v3-real-poster-grid .v3-real-poster-card {border:1px solid var(--paper-rule);border-radius:7px;box-shadow:none;background:var(--paper-raised);backdrop-filter:none;-webkit-backdrop-filter:none;transition:border-color .15s}
   & .v3-real-poster-grid .v3-real-poster-card:hover {box-shadow:none;border-color:var(--paper-muted);transform:none}
-  & .v3-real-poster-grid .v3-real-poster-card .v3-real-poster-meta {padding:10px 11px 12px;gap:3px;text-align:start;background:var(--paper-raised)}
+  & .v3-real-poster-grid .v3-real-poster-card .v3-real-poster-meta {padding:7px 8px 8px;gap:3px;text-align:start;background:var(--paper-raised)}
   & [data-display-tint=true] .v3-real-poster-card .v3-real-poster-meta {background:color-mix(in srgb,var(--v3-cover-tint,var(--poster-a,var(--paper-brand))) 7%,var(--paper-raised))}
   & .v3-real-poster-grid .v3-real-poster-meta strong {order:-2;color:var(--paper-ink);font-size:calc(15px * var(--caption-scale,1));line-height:1.43}
   & .v3-real-poster-grid .v3-real-poster-meta small {color:var(--paper-muted);font-size:calc(12px * var(--caption-scale,1));line-height:1.4}
@@ -101,9 +103,12 @@
   & .v3-wallet-compact-row:last-child {border-bottom:0}
   & .v3-wallet-compact-row:hover {background:var(--paper-well)}
   & .v3-wallet-layout-controls :is(button,select):focus-visible {outline:2px solid var(--paper-brand);outline-offset:3px}
+  /* One modest navigation glass layer, never one filter per scrolling card. */
+  @media(min-width:900px){& .v3-global-toolbar {backdrop-filter:blur(6px) saturate(1.12);-webkit-backdrop-filter:blur(6px) saturate(1.12)}}
+  @media(prefers-reduced-transparency:reduce),(forced-colors:active){& .v3-global-toolbar {background:var(--paper-raised);backdrop-filter:none;-webkit-backdrop-filter:none}}
   @media(min-width:1320px){& #v3-real-archive-controls .v3-view-library button svg {display:none}}
   @media(max-width:800px){
-    & .v3-global-toolbar {padding:8px 0 6px}
+    & .v3-global-toolbar {padding:7px 6px;backdrop-filter:none;-webkit-backdrop-filter:none}
     & .v3-real-topbar-actions {display:flex;justify-content:flex-start;gap:3px;flex-wrap:wrap}
     & .v3-real-topbar-actions>:is(button,a:where(.ticket-watch-entry)),& .v3-real-more-tools>summary {min-height:36px;padding:4px 7px;font-size:12px}
     & .v3-real-topbar-stats {display:flex;align-items:center}
@@ -131,8 +136,10 @@
 :root[data-appearance=dark] .v3-workspace-shell[data-archive-page][data-ui-system=v3][data-v3-navigation=top] {
   --paper:#151b1a;--paper-raised:#202826;--paper-well:#2b3733;--paper-rule:#43504a;
   --paper-ink:#eff2eb;--paper-muted:#b3c1b9;--paper-brand:#a9dbc2;--paper-on-brand:#132d23;
+  --paper-gradient:radial-gradient(ellipse at 4% 0%,#333038 0%,transparent 42%),radial-gradient(ellipse at 96% 5%,#202d42 0%,transparent 47%),linear-gradient(145deg,#151b1a 0%,#1d302e 62%,#242331 100%);
+  --paper-toolbar:linear-gradient(125deg,rgba(34,43,40,.86),rgba(28,44,47,.73));
   --v3-ink:var(--paper-ink);--v3-muted:var(--paper-muted);--v3-card-bg:var(--paper-raised);
-  background:var(--paper);
+  background-color:var(--paper);background-image:var(--paper-gradient);background-attachment:scroll;
 }
 
 /* Put collection settings on the action rail. Only the active peer views
