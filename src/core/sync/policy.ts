@@ -1,7 +1,7 @@
 /**
  * Explicit three-way decisions. Only different changes since a shared
- * acknowledged revision prove concurrent edits. The authenticated Web
- * caller may opt into a cautious elapsed-time rule for choosing a version.
+ * acknowledged revision prove concurrent edits. Clock values are diagnostic
+ * only and must never select a winning version.
  */
 export type RecordSyncAction =
   | "unchanged"
@@ -88,8 +88,6 @@ export function decideRecordSync({
 
   // Missing history is not proof of concurrent edits and never allows
   // guessing that a local version should be uploaded.
-  const gap=trustedEditGap(editClock)??0;
-  if(!base&&gap>EDIT_GAP_US)return {action:"pull",needsUserReview:false,reason:"cloud-edit-clearly-newer-no-baseline"};
   if (!base) return { action: "unbased-divergence", needsUserReview: true, reason: "baseline-migration-required" };
 
   const changedHere = local !== base;
@@ -101,8 +99,6 @@ export function decideRecordSync({
     return { action: "pull", needsUserReview: false, reason: "remote-only-change" };
   }
   if (changedHere && changedThere) {
-    if(gap>EDIT_GAP_US)return {action:"pull",needsUserReview:false,reason:"cloud-edit-clearly-newer"};
-    if(gap< -EDIT_GAP_US)return {action:"push",needsUserReview:false,reason:"local-edit-clearly-newer"};
     return { action: "conflict", needsUserReview: true, reason: "independent-changes-since-common-base" };
   }
   // Defensive fallback: equality is handled first.

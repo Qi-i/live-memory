@@ -376,11 +376,12 @@ newerCloud.prepareIncoming=async row=>{
   if(row.id===old13[12].id)throw Error("V3_OFFLINE_MEDIA_UNAVAILABLE");
   return row;
 };
-assert.equal((await audit.auditSyncReadOnly(oldBrowser,newerCloud,emptyHistory,now)).actions.pull,13);
+assert.equal((await audit.auditSyncReadOnly(oldBrowser,newerCloud,emptyHistory,now)).actions["unbased-divergence"],13);
 const recovered=await sync.synchronizeRecords(oldBrowser,newerCloud,emptyHistory,{webClock:now});
-assert.equal(recovered.downloadedIds.length,12);
-assert.deepEqual(recovered.mediaDeferredIds,[old13[12].id]);
-assert.deepEqual((await oldBrowser.list()).find(r=>r.id===old13[0].id),newer13[0]);
+assert.equal(recovered.downloadedIds.length,0);
+assert.equal(recovered.reviews.length,13);
+assert.equal(recovered.mediaDeferredIds,undefined);
+assert.deepEqual((await oldBrowser.list()).find(r=>r.id===old13[0].id),old13[0]);
 assert.deepEqual((await oldBrowser.list()).find(r=>r.id===old13[12].id),old13[12]);
 assert.equal(emptyHistory.read(old13[12].id),undefined);
 
@@ -388,39 +389,40 @@ function decision(local,remote,base){
   return policy.decideRecordSync({localRevision:"local",remoteRevision:"remote",acknowledgedRevision:base,
     editClock:{local,remote,now}}).action;
 }
-assert.equal(decision(at,later),"pull");
-assert.equal(decision("2026-12-17T11:50:00.000000Z","2026-12-17T12:07:32.801496Z"),"pull");
-assert.equal(decision("2026-12-17T11:50:00.000000Z","2026-12-17T12:07:32.801496+00:00"),"pull");
-assert.equal(decision("2026-12-17T19:50:00.000000+08:00","2026-12-17T04:07:32.801496-08:00"),"pull");
+assert.equal(decision(at,later),"unbased-divergence");
+assert.equal(decision("2026-12-17T11:50:00.000000Z","2026-12-17T12:07:32.801496Z"),"unbased-divergence");
+assert.equal(decision("2026-12-17T11:50:00.000000Z","2026-12-17T12:07:32.801496+00:00"),"unbased-divergence");
+assert.equal(decision("2026-12-17T19:50:00.000000+08:00","2026-12-17T04:07:32.801496-08:00"),"unbased-divergence");
 assert.equal(decision("2026-12-17T20:07:33+08:00","2026-12-17T04:07:32.801496-08:00"),"unbased-divergence");
 assert.equal(decision(at,"2026-02-30T20:08:00+08:00"),"unbased-divergence");
 assert.equal(decision(later,at),"unbased-divergence");
 assert.equal(decision(at,"2026-12-18T12:05:00Z","base"),"conflict");
-assert.equal(decision(at,"2026-12-18T12:05:00.001Z","base"),"pull");
-assert.equal(decision(later,at,"base"),"push");
+assert.equal(decision(at,"2026-12-18T12:05:00.001Z","base"),"conflict");
+assert.equal(decision(later,at,"base"),"conflict");
 assert.equal(decision(at,"2026-12-18T14:00:00Z","base"),"conflict");
 assert.equal(decision(at,"2026-02-30T12:08:00Z"),"unbased-divergence");
 assert.equal(decision(undefined,later,"local"),"pull");
 assert.equal(decision(later,undefined,"remote"),"push");
 const raceLocal=new MemoryRepo([old13[0]]),raceCloud=new MemoryCloud([newer13[0]]),raceBase=new MemoryBaselines();
 raceCloud.provider="secure-account";
+raceBase.data.set(old13[0].id,await revisions.recordRevision(old13[0]));
 raceCloud.prepareIncoming=async row=>{raceLocal.rows[0]={...old13[0],title:"Draft while downloading"};return row};
 const editedWhileDownloading=await sync.synchronizeRecords(raceLocal,raceCloud,raceBase,{webClock:now});
 assert.equal(editedWhileDownloading.downloadedIds.length,0);
 assert.equal((await raceLocal.list())[0].title,"Draft while downloading");
-assert.equal(raceBase.read(old13[0].id),undefined);
+assert.equal(raceBase.read(old13[0].id),await revisions.recordRevision(old13[0]));
 const stored={id:"stored-poster",kind:"poster",recordId:dated.id,src:"signed",storagePath:"private/original",width:300};
 const mediaOnlyLocal=new MemoryRepo([{...dated,media:[stored]}]);
 const mediaOnlyRemote=new MemoryCloud([{...dated,updatedAt:later,media:[{...stored,width:640}]}]);
 mediaOnlyRemote.provider="secure-account";
 const mediaOnlyBase=new MemoryBaselines();
-assert.equal((await audit.auditSyncReadOnly(mediaOnlyLocal,mediaOnlyRemote,mediaOnlyBase,now)).actions.pull,1);
-assert.equal((await sync.synchronizeRecords(mediaOnlyLocal,mediaOnlyRemote,mediaOnlyBase,{webClock:now})).downloadedIds.length,1);
+assert.equal((await audit.auditSyncReadOnly(mediaOnlyLocal,mediaOnlyRemote,mediaOnlyBase,now)).actions["unbased-divergence"],1);
+assert.equal((await sync.synchronizeRecords(mediaOnlyLocal,mediaOnlyRemote,mediaOnlyBase,{webClock:now})).reviews.length,1);
 const pendingMedia=new MemoryRepo([{...dated,media:[{...stored,src:"data:image/png;base64,abc",storagePath:undefined}]}]);
 const pendingResult=await sync.synchronizeRecords(pendingMedia,mediaOnlyRemote,new MemoryBaselines(),{webClock:now});
 assert.equal(pendingResult.downloadedIds.length,0);
 assert.equal(pendingResult.reviews[0].action,"unbased-divergence");
-console.log("Authenticated Web priority: thirteen clear cloud updates, media retry, strict five-minute boundary, unknown/fake dates, baseline priority and mid-flight draft preservation.");
+console.log("Authenticated Web sync: thirteen unbased differences remain conflicts; known history and in-flight draft protection; clock parses are diagnostic only.");
 
 const instructions=await moduleFrom("../src/core/application/importInstructionNote.ts");
 const cleanup=await moduleFrom("../src/core/application/cleanImportInstructions.ts",{
@@ -518,7 +520,7 @@ assert.equal(audit.describeRecordSyncStatus({download:13}).label,"待同步");
 // browser during the original-download step. A later server delete occurring
 // during the same step must not be resurrected from the first read either.
 const prior={...first,id:"mobile-attachment",venue:"old",updatedAt:"2026-12-10T00:00:00Z"};
-const added={...prior,id:prior.id,venue:"new",updatedAt:"2026-12-17T00:07:00Z",media:[{
+const added={...prior,id:prior.id,venue:"old",updatedAt:"2026-12-17T00:07:00Z",media:[{
   id:"attachment",recordId:prior.id,kind:"poster",src:"",storagePath:"fixture/event/poster",
   createdAt:"2026-12-17T00:05:00Z",updatedAt:"2026-12-17T00:05:00Z"}]};
 for(const side of ["concurrent-local","server-tombstone","server-absence"]){

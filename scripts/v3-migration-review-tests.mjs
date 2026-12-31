@@ -186,10 +186,10 @@ modelCloud.provider="secure-account";
 const inspectAccount=(l,c)=>review.exports.reviewMigrationReadOnly(l,c,noHistory,undefined,deltaNow);
 const aud=await load("../src/core/application/auditSyncReadOnly.ts",{"../sync/revision":revision.exports,"../sync/policy":policy.exports});
 const inspect=await inspectAccount(modelLocal,modelCloud);
-assert.deepEqual([inspect.items[0].action,inspect.items[0].reason],["pull","cloud-edit-clearly-newer-no-baseline"]);
-assert.equal((await aud.exports.auditSyncReadOnly(modelLocal,modelCloud,noHistory,deltaNow)).actions.pull,1);
+assert.deepEqual([inspect.items[0].action,inspect.items[0].reason],["unbased-divergence","baseline-migration-required"]);
+assert.equal((await aud.exports.auditSyncReadOnly(modelLocal,modelCloud,noHistory,deltaNow)).actions["unbased-divergence"],1);
 const transferred=await sync.exports.synchronizeRecords({...modelLocal,applyRemoteIfUnchanged:async(_before,incoming)=>({acceptedIds:incoming.map(i=>i.id),deferredIds:[]})},modelCloud,{...noHistory,acknowledge(){}},{webClock:deltaNow});
-assert.deepEqual(transferred.downloadedIds,["fixture"]);
+assert.deepEqual(transferred.downloadedIds,[]);assert.equal(transferred.reviews.length,1);
 const untouched={...orig,title:"尚未确认的编辑",media:[{...image,storagePath:"",src:"data:image/png;base64,LOCAL"}]};
 const withDraft=await inspectAccount({...modelLocal,list:async()=>[untouched]},modelCloud);
 assert.deepEqual([withDraft.items[0].action,withDraft.items[0].evidence],["unbased-divergence","media"]);
@@ -198,7 +198,7 @@ const near=await inspectAccount(modelLocal,{...modelCloud,list:async()=>[{record
 assert.deepEqual([near.items[0].action,near.items[0].evidence],["unbased-divergence","near"]);
 const beyond=await review.exports.reviewMigrationReadOnly(...fixture(all,[]),undefined,deltaNow,100);
 assert.equal(beyond.items.length,25);assert.equal(beyond.items[0].id,all[100].id);assert.equal(beyond.truncated,false);
-console.log("Account inbox regression: metadata same original pulls; mixed unsent photo & title survives; five-minute boundary and items beyond first hundred visible.");
+console.log("Account inbox regression: changed media title remains conflicting; mixed unsent photo & title survives; five-minute boundary and items beyond first hundred visible.");
 
 // Phone adds a first/new verified poster while updating the venue in a stale
 // browser with no common baseline. Other missing concerts may have any status.
@@ -217,22 +217,22 @@ stale.applyRemoteIfUnchanged=async(before,incoming)=>{
   for(const r of incoming)replica=[...replica.filter(local=>local.id!==r.id),r];
   return {acceptedIds:incoming.map(r=>r.id),deferredIds:[]};};
 const initialAudit=await aud.exports.auditSyncReadOnly(stale,phone,history,deltaNow);
-assert.deepEqual([initialAudit.actions.pull,initialAudit.actions["pull-new"],initialAudit.unresolved],[1,13,0]);
-assert.equal((await inspectAccount(stale,phone)).items.find(i=>i.id===orig.id).action,"pull");
+assert.deepEqual([initialAudit.actions.pull,initialAudit.actions["pull-new"],initialAudit.unresolved],[0,13,1]);
+assert.equal((await inspectAccount(stale,phone)).items.find(i=>i.id===orig.id).action,"unbased-divergence");
 const checked=await sync.exports.synchronizeRecords(stale,phone,history,{webClock:deltaNow,newRecordPolicy:"both"});
-assert.deepEqual([checked.downloadedIds.length,checked.reviews.length,uploaded,verified],[14,0,0,1]);
-assert.equal(replica.find(r=>r.id===orig.id).venue,mobile.venue);
+assert.deepEqual([checked.downloadedIds.length,checked.reviews.length,uploaded,verified],[13,1,0,0]);
+assert.equal(replica.find(r=>r.id===orig.id).venue,orig.venue);
 assert.ok(replica.find(r=>r.id==="phone-12").deletedAt,"trash is never restored as an active event");
-assert.equal((await aud.exports.auditSyncReadOnly(stale,phone,history,deltaNow)).actions.unchanged,14);
+assert.equal((await aud.exports.auditSyncReadOnly(stale,phone,history,deltaNow)).actions.unchanged,13);
 
 async function additionDecision(here,there){
   const [l,c]=fixture([here],[there]);c.provider="secure-account";
   return (await inspectAccount(l,c)).items[0]?.action;
 }
-assert.equal(await additionDecision({...orig,media:[]},{...mobile,media:[addedPoster]}),"pull");
+assert.equal(await additionDecision({...orig,media:[]},{...mobile,media:[addedPoster]}),"unbased-divergence");
 // Android native_memory_media_upload sets both asset timestamps AND parent
 // updatedAt to precisely the same UTC instant, after verifying original bytes.
-assert.equal(await additionDecision(orig,{...mobile,updatedAt:addedPoster.createdAt}),"pull");
+assert.equal(await additionDecision(orig,{...mobile,updatedAt:addedPoster.createdAt}),"unbased-divergence");
 for(const stamp of [orig.updatedAt,"2026-12-25T00:00:00Z","2026-02-31T00:00:00Z","",undefined]){
   assert.equal(await additionDecision(orig,{...mobile,media:[image,{...addedPoster,createdAt:stamp}]}),"unbased-divergence");
 }
@@ -242,7 +242,7 @@ assert.equal(await additionDecision(orig,{...mobile,media:[addedPoster]}),"unbas
 assert.equal(await additionDecision(orig,{...mobile,media:[image,{...addedPoster,recordId:"other"}]}),"unbased-divergence");
 assert.equal(await additionDecision(orig,{...mobile,media:[image,{...addedPoster,storagePath:""}]}),"unbased-divergence");
 assert.equal(await additionDecision(orig,{...mobile,mediaTombstones:[{id:"unrelated",deletedAt:fresh.updatedAt}]}),"unbased-divergence");
-console.log("Stale venue + later cloud poster + 13 phone-only rows including trash: zero uploads, all 14 reconciled; ambiguous originals retained.");
+console.log("Stale venue + later cloud poster + 13 phone-only rows including trash: zero uploads, 13 safely reconciled; venue conflict kept; ambiguous originals retained.");
 
 // An equal-time, missing-baseline Android seat chart and richer technical
 // metadata form a strict superset. Same human-readable title is never identity.

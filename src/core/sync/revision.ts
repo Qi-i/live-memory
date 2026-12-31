@@ -206,6 +206,14 @@ export async function safeReconcileRecord(local:EventRecord,remote:EventRecord,i
     if(!includeMedia||await safePrivateReferences(local)&&await safePrivateReferences(remote))return {kind:"equivalent"};
     return;
   }
+  if(!base&&!local.deletedAt&&!remote.deletedAt&&includeMedia&&
+    stableSerialize(comparableMetadata(local))===stableSerialize(comparableMetadata(remote))&&
+    await safePrivateReferences(local)&&await safePrivateReferences(remote)){
+    // Same verified immutable reference plus missing image facts is not a
+    // competing user edit. Reject changes to known facts/role/title or tombs.
+    const clean=(r:EventRecord)=>({...r,media:r.media.map(m=>m.storagePath?{...m,src:""}:m)});
+    if(isCloudMediaEnrichment(clean(local),clean(remote)))return {kind:"equivalent"};
+  }
   if(!base||local.deletedAt||remote.deletedAt)return;
   // Keep original canonical digest compatible with already stored baselines.
   const aa=canonicalRecord(local,includeMedia) as Record<string,unknown>;
