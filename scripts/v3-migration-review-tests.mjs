@@ -195,10 +195,11 @@ const withDraft=await inspectAccount({...modelLocal,list:async()=>[untouched]},m
 assert.deepEqual([withDraft.items[0].action,withDraft.items[0].evidence],["unbased-divergence","media"]);
 const nearCloud={...fresh,title:"另一设备编辑",updatedAt:"2026-12-10T00:05:00Z"};
 const near=await inspectAccount(modelLocal,{...modelCloud,list:async()=>[{record:nearCloud,serverRevision:"1"}]});
-assert.deepEqual([near.items[0].action,near.items[0].evidence],["unbased-divergence","near"]);
+assert.deepEqual([near.items[0].action,near.items[0].evidence],["unbased-divergence","media"]);
+assert.ok(near.items[0].differingFields.includes("title")&&near.items[0].differingFields.includes("media"));
 const beyond=await review.exports.reviewMigrationReadOnly(...fixture(all,[]),undefined,deltaNow,100);
 assert.equal(beyond.items.length,25);assert.equal(beyond.items[0].id,all[100].id);assert.equal(beyond.truncated,false);
-console.log("Account inbox regression: changed media title remains conflicting; mixed unsent photo & title survives; five-minute boundary and items beyond first hundred visible.");
+console.log("Account inbox regression: changed media title remains conflicting; mixed unsent photo & title survives; actual mixed fields and items beyond first hundred visible.");
 
 // Phone adds a first/new verified poster while updating the venue in a stale
 // browser with no common baseline. Other missing concerts may have any status.
