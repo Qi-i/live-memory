@@ -104,7 +104,14 @@ try {
   const targetDigest=createHash("sha256").update(targetBytes).digest("hex");
   const remoteAsset={...record,id:"r2",recordId:"r2",
     storagePath:record.storagePath.replace(checksum,targetDigest),
-    src:"https://signed.example.test/private-image"};
+    src:`https://signed.example.test/storage/v1/object/sign/private/${record.storagePath.replace(checksum,targetDigest)}?token=synthetic`};
+  let unauthorizedFetches=0;
+  globalThis.fetch=async()=>{unauthorizedFetches++;return new Response(new Blob([targetBytes],{type:"image/png"}));};
+  assert.equal(await cache.resolveMediaSource({...remoteAsset,src:"https://qi-i.github.io/live-memory/assets/legacy-image.jpg"}),"",
+    "A legacy pathname is not a legitimate signed V3 transport");
+  assert.equal(await cache.resolveMediaSource({...remoteAsset,src:remoteAsset.src.replace(targetDigest,checksum)}),"",
+    "A signed transport for another immutable hash is rejected");
+  assert.equal(unauthorizedFetches,0,"Unverified private transport must not reach fetch");
   globalThis.fetch=async()=>new Response(new Blob([Buffer.from("CORRUPT")],
     {type:"image/png"}));
   await cache.resolveMediaSource(remoteAsset);
