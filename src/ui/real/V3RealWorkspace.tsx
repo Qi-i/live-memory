@@ -997,7 +997,7 @@ export function V3RealWorkspace() {
       const pending=describeSyncRun(result);
       setSyncIssue(pending);
       setBlockedMedia(result.mediaDeferredIds??[]);
-      setNotice(`上传 ${result.uploadedIds.length} 条，下载 ${result.downloadedIds.length} 条。${pending?.detail??""}${repair?`演出资料已核验 ${repair.done} 条${repair.conflicts?`，${repair.conflicts} 条有实际版本差异`:""}${repair.pending?`，${repair.pending} 条待同步`:""}。`:""}`);
+      setNotice(`上传 ${result.uploadedIds.length} 条，下载 ${result.downloadedIds.length} 条。${pending?.detail??""}${repair?`演出资料已核验 ${repair.done} 条${repair.conflicts?`，${repair.conflicts} 条有实际版本差异`:""}${repair.pending?`，${repair.pending} 条待同步`:""}${repair.diagnostic?`（${({payload:"传输校验",preview:"资料校验",apply:"写入核验","local-mismatch":"本地版本核验"})[repair.diagnostic]}未通过）`:""}。`:""}`);
       setSyncRevision(n=>n+1);
       setReload(n=>n+1);
       return true;
@@ -1043,7 +1043,7 @@ export function V3RealWorkspace() {
           if(accountRuntime.current!==scoped||currentStorageScope()!==scoped.scope)return;
           // Publish the committed records without resetting an editor opened meanwhile.
           setSnapshot({scope:scoped.scope,records:fresh,error:"",busy:false});
-          setNotice(`已自动同步：上传 ${result.uploadedIds.length} 条，下载 ${result.downloadedIds.length} 条。${repair?`演出资料已核验 ${repair.done} 条${repair.conflicts?`，${repair.conflicts} 条有实际版本差异`:""}${repair.pending?`，${repair.pending} 条待同步`:""}。`:""}`);
+          setNotice(`已自动同步：上传 ${result.uploadedIds.length} 条，下载 ${result.downloadedIds.length} 条。${repair?`演出资料已核验 ${repair.done} 条${repair.conflicts?`，${repair.conflicts} 条有实际版本差异`:""}${repair.pending?`，${repair.pending} 条待同步`:""}${repair.diagnostic?`（${({payload:"传输校验",preview:"资料校验",apply:"写入核验","local-mismatch":"本地版本核验"})[repair.diagnostic]}未通过）`:""}。`:""}`);
         }
       }catch(error){
         if(accountRuntime.current===scoped&&currentStorageScope()===scoped.scope)setSyncIssue(syncStatusUnavailable(error));

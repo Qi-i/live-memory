@@ -3,7 +3,7 @@ import type {MediaRepairPlan} from "./concertMediaRepair";
 type QueuedPlan=MediaRepairPlan&{scope:string;epoch:number};
 type QueueRpc=(args:{p_action:string;p_expected_user:string;p_id?:string;p_lease?:string;p_part?:number})=>Promise<unknown>;
 type Descriptor={id:string;lease:string;sha256:string;bytes:number;chunks:number;revisions:Record<string,string>;leaseMs:number};
-export type QueueReceipt={state:"ready"|"complete"|"attention";done:number;conflicts:number;pending:number};
+export type QueueReceipt={state:"ready"|"complete"|"attention";done:number;conflicts:number;pending:number;diagnostic?:"payload"|"preview"|"apply"|"local-mismatch"};
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isInt=(v:unknown,min:number,max:number):v is number=>typeof v==="number"&&Number.isInteger(v)&&v>=min&&v<=max;
 function checkedDescriptor(x:unknown):Descriptor{
@@ -25,6 +25,8 @@ export async function runQueuedConcertRepair(owner:string,rpc:QueueRpc,guard:()=
  const d=checkedDescriptor(claimed),deadline=started+d.leaseMs-1500;
  const check=()=>{guard();if(performance.now()>=deadline)throw Error("REPAIR_LEASE_EXPIRED");};
  const command=(p_action:string,p_part?:number)=>rpc({p_action,p_expected_user:owner,p_id:d.id,p_lease:d.lease,...(p_part===undefined?{}:{p_part})});
+ let phase:NonNullable<QueueReceipt["diagnostic"]>="payload";
+ let diagnostic:QueueReceipt["diagnostic"];
  try{
    check();const bytes=new Uint8Array(d.bytes);let offset=0;
    for(let i=0;i<d.chunks;i++){
@@ -37,20 +39,21 @@ export async function runQueuedConcertRepair(owner:string,rpc:QueueRpc,guard:()=
    const hash=[...new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))].map(x=>x.toString(16).padStart(2,"0")).join("");
    check();if(hash!==d.sha256||offset!==d.bytes)throw Error("REPAIR_PAYLOAD_HASH");
    const raw=new TextDecoder("utf-8",{fatal:true}).decode(bytes);
-   const plan=await preview(raw);check();
+   phase="preview";const plan=await preview(raw);check();
    // A staged repair cannot overwrite a newer revision, even if its visible
    // title/date happen to match. Readback distinguishes already-correct items.
    const eligible=plan.approvals.filter(x=>Object.prototype.hasOwnProperty.call(d.revisions,x.patch.recordId)&&d.revisions[x.patch.recordId]===x.serverRevision);
-   if(eligible.length)await apply({...plan,approvals:eligible},check);
+   phase="apply";if(eligible.length)await apply({...plan,approvals:eligible},check);
+   else diagnostic="local-mismatch";
  }catch(error){
    // A lost CAS reply is never repeated within this lease. The authoritative
    // finish read reconciles committed fields, then allows only bounded retries.
-   check();
+   check();diagnostic=phase;
  }
  check();
  const receipt=await command("finish") as QueueReceipt;guard();
  if(!receipt||!["ready","complete","attention"].includes(receipt.state)||!isInt(receipt.done,0,80)||!isInt(receipt.conflicts,0,80)||!isInt(receipt.pending,0,80)||
     receipt.done+receipt.conflicts+receipt.pending!==Object.keys(d.revisions).length||
     (receipt.state==="complete"&&(receipt.conflicts!==0||receipt.pending!==0)))throw Error("REPAIR_RECEIPT");
- return receipt;
+ return diagnostic&&receipt.pending?{...receipt,diagnostic}:receipt;
 }

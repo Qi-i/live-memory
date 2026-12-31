@@ -29,11 +29,15 @@ let result=await run(owner,x.rpc,()=>{},async text=>{assert.equal(text,raw);retu
 assert.deepEqual(result,receipt);assert.equal(applied,1);assert.deepEqual(x.calls,["claim","chunk","finish"]);
 x=mock({claim:null});assert.equal(await run(owner,x.rpc,()=>{},async()=>{throw Error("preview unexpected")},async()=>{}),null);
 x=mock({chunk:Buffer.alloc(bytes.length,89).toString("base64"),finish:{state:"ready",done:0,conflicts:0,pending:2}});
-await run(owner,x.rpc,()=>{},async()=>{throw Error("invalid data reached preview")},async()=>{assert.fail("invalid bytes reached apply")});
+result=await run(owner,x.rpc,()=>{},async()=>{throw Error("invalid data reached preview")},async()=>{assert.fail("invalid bytes reached apply")});assert.equal(result.diagnostic,"payload");
 assert.deepEqual(x.calls,["claim","chunk","finish"]);
 x=mock({finish:{state:"ready",done:1,conflicts:0,pending:1}});applied=0;
 result=await run(owner,x.rpc,()=>{},async()=>plan,async()=>{applied++;throw Error("lost CAS reply")});
-assert.equal(applied,1);assert.equal(result.done,1);assert.deepEqual(x.calls,["claim","chunk","finish"]);
+assert.equal(applied,1);assert.equal(result.done,1);assert.equal(result.diagnostic,"apply");assert.deepEqual(x.calls,["claim","chunk","finish"]);
+x=mock({finish:{state:"ready",done:0,conflicts:0,pending:2}});
+result=await run(owner,x.rpc,()=>{},async()=>{throw Error("private payload text must not escape")},async()=>assert.fail());assert.equal(result.diagnostic,"preview");assert.ok(!JSON.stringify(result).includes("private payload text"));
+x=mock({finish:{state:"ready",done:0,conflicts:0,pending:2}});
+result=await run(owner,x.rpc,()=>{},async()=>({...plan,approvals:[]}),async()=>assert.fail());assert.equal(result.diagnostic,"local-mismatch");
 let switched=false;x=mock();await assert.rejects(run(owner,async a=>{const v=await x.rpc(a);if(a.p_action==="chunk")switched=true;return v},()=>{if(switched)throw Error("owner switched")},async()=>plan,async()=>assert.fail()),/owner switched/);
 assert.deepEqual(x.calls,["claim","chunk"]);
 x=mock({claim:{...desc,leaseMs:100}});await assert.rejects(run(owner,x.rpc,()=>{},async()=>plan,async()=>assert.fail()),/REPAIR_DESCRIPTOR/);

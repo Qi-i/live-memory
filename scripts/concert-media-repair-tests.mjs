@@ -9,6 +9,15 @@ try{
   const out=path.join(dir,'test.mjs');
   await build({entryPoints:['src/core/application/concertMediaRepair.ts'],outfile:out,platform:'node',format:'esm',bundle:true,define:{'import.meta.env':'{}'}});
   const {repairMediaDraft,previewConcertMediaRepair,applyConcertMediaRepair,parseConcertMediaRepair}=await import(pathToFileURL(out));
+  // Synthetic multi-dash title: preserve punctuation inside the event name.
+  const multiName='某某巡演—「纪元」世界巡回演唱会';
+  const publicFixture={recordId:'synthetic-multidash',expected:{title:multiName+'-测试市站',date:'2026-11-01',city:'测试市',venue:'体育场'},title:multiName,assets:[]};
+  const many=Array.from({length:20},(_,i)=>({...publicFixture,recordId:'synthetic-'+i}));
+  assert.equal((await parseConcertMediaRepair(JSON.stringify({schema:'live-memory-media-repair-v1',patches:many}))).length,20);
+  await assert.rejects(()=>parseConcertMediaRepair(JSON.stringify({schema:'live-memory-media-repair-v1',patches:[{...publicFixture,expected:{...publicFixture.expected,city:'其他市'}}]})));
+  await assert.rejects(()=>parseConcertMediaRepair(JSON.stringify({schema:'live-memory-media-repair-v1',patches:[{...publicFixture,title:'某某巡演'}]})));
+  const regexCity={...publicFixture,expected:{...publicFixture.expected,title:multiName+'-A+B站',city:'A+B'}};
+  assert.equal((await parseConcertMediaRepair(JSON.stringify({schema:'live-memory-media-repair-v1',patches:[regexCity]})))[0].title,multiName);
   const poster={id:'old',recordId:'r',kind:'poster',src:'',storagePath:'owner/v3/r/old/abc.jpg',createdAt:'2024-01-01',updatedAt:'2024-01-01'};
   const seat={id:'seat',recordId:'r',kind:'ticket',src:'',storagePath:'owner/v3/r/seat/def.jpg',createdAt:'2024-01-01',updatedAt:'2024-01-01'};
   const row={id:'r',schemaVersion:2,title:'演出-深圳站',date:'2026-11-01',time:'19:00',city:'深圳市',venue:'体育场',category:'concert',status:'watched',recordState:'normal',artists:[],lineup:[],companions:[],tags:[],setlist:[],sourceChannel:'damai',recordState:'normal',favorite:false,colors:['#000','#fff'],price:300,media:[poster,seat],createdAt:'2024-01-01',updatedAt:'2024-01-01'};
