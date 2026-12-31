@@ -135,7 +135,11 @@ export async function runQueuedConcertRepair(owner:string,rpc:QueueRpc,guard:()=
  return locks.request("lm-repair:"+owner,{ifAvailable:true},async lock=>{
    if(!lock)return null;
    let storage:Storage|undefined;
-   try{storage=sessionStorage;}catch{}
+   try{
+     storage=sessionStorage;
+     // A newly authenticated session must not retain a former session\'s metadata.
+     for(let i=storage.length-1;i>=0;i--){const k=storage.key(i);if(k&&k.startsWith("lm-repair-resume-v1:")&&k!==key)storage.removeItem(k);}
+   }catch{storage=undefined;}
    return run(storage);
  });
 }
