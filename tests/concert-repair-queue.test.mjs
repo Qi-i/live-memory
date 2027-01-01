@@ -169,5 +169,28 @@ test("one-shot repair queue: exact staging, strict owner grants, leases, partial
  await as(owner);assert.deepEqual(await consume(),noop);
  await db.exec("reset role");
  assert.equal((await db.query("select v3_revision from public.live_memory_v3_secure_records where id='r1'")).rows[0].v3_revision,15);
+ // Unexpected failure after the canonical CAS must roll back the entire operation,
+ // including the record write, task status, attempts, and private chunk cleanup.
+ await db.query("select live_memory_private.purge_expired_concert_repairs()");
+ const failingId="20000000-0000-4000-8000-000000000011";
+ await stageTime(failingId,[racePatch]);await db.query("select live_memory_private.seal_concert_repair($1)",[failingId]);
+ await db.exec(`create function live_memory_private.fixture_fail_complete() returns trigger language plpgsql as $$ begin
+   if new.id='${failingId}' and new.state='complete' then raise exception 'FIXTURE_FAILURE_AFTER_CAS'; end if;
+   return new; end $$;
+   create trigger fixture_fail_complete before update on live_memory_private.concert_repair_tasks
+   for each row execute function live_memory_private.fixture_fail_complete();`);
+ await as(owner);await assert.rejects(consume(),/FIXTURE_FAILURE_AFTER_CAS/);
+ await db.exec("reset role");
+ const afterFailure=(await db.query("select payload,v3_revision from public.live_memory_v3_secure_records where id='r1'")).rows[0];
+ assert.equal(afterFailure.v3_revision,15);assert.equal(afterFailure.payload.time,"19:30");
+ assert.deepEqual((await db.query("select state,attempts from live_memory_private.concert_repair_tasks where id=$1",[failingId])).rows[0],{state:"ready",attempts:0});
+ assert.equal((await db.query("select count(*)::int n from live_memory_private.concert_repair_chunks where task_id=$1",[failingId])).rows[0].n,1);
+ await db.exec("drop trigger fixture_fail_complete on live_memory_private.concert_repair_tasks");
+ await as(owner);assert.deepEqual(await consume(),complete);
+ await db.exec("reset role");
+ const afterSuccess=(await db.query("select payload,v3_revision from public.live_memory_v3_secure_records where id='r1'")).rows[0];
+ const {updatedAt:afterSuccessUpdated,...afterSuccessStable}=afterSuccess.payload;
+ const {updatedAt:afterFailureUpdated,...afterFailureStable}=afterFailure.payload;
+ assert.equal(afterSuccess.v3_revision,16);assert.deepEqual(afterSuccessStable,{...afterFailureStable,time:"19:45"});
  }finally{await db.close();}
 });
