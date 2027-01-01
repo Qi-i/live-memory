@@ -120,5 +120,54 @@ test("one-shot repair queue: exact staging, strict owner grants, leases, partial
  assert.deepEqual(await q("finish",owner,timeId,confirmLease.lease),{state:"complete",done:1,conflicts:0,pending:0});
  await db.exec("reset role");
  assert.deepEqual((await db.query("select payload,v3_revision from public.live_memory_v3_secure_records where id='r1'")).rows[0],{payload:{...activeRow,time:"19:15"},v3_revision:13});
+ // A genuine owner session may consume one sealed time task on a native sync.
+ const nativeSql=await readFile(new URL("../supabase/migrations/032_owner_sealed_time_consumer.sql",import.meta.url),"utf8");
+ await db.exec("create function public.live_memory_v3_mode_account() returns text language sql stable as $$ select 'v3'::text $$;");
+ await db.exec(nativeSql);
+ const consume=async(expectedUser=owner)=>(await db.query("select public.live_memory_apply_sealed_time_repair_v1($1) as x",[expectedUser])).rows[0].x;
+ const noop={state:"noop",done:0,conflicts:0,pending:0},complete={state:"complete",done:1,conflicts:0,pending:0},attention={state:"attention",done:0,conflicts:1,pending:0};
+ const nativeId="20000000-0000-4000-8000-000000000007";
+ const nativePatch={...timePatch,expected:{...timePatch.expected,time:"19:15"},time:"19:30"};
+ await stageTime(nativeId,[nativePatch]);
+ await db.query("select live_memory_private.seal_concert_repair($1)",[nativeId]);
+ await db.exec("set role anon");
+ await assert.rejects(consume(),/permission denied/);
+ await as(other);await assert.rejects(consume(owner),/REPAIR_AUTH_REQUIRED/);
+ assert.deepEqual(await consume(other),noop);
+ await as(owner);const nativeResults=await Promise.all([consume(),consume()]);
+ assert.equal(nativeResults.filter(x=>x.state==="complete").length,1);
+ assert.equal(nativeResults.filter(x=>x.state==="noop").length,1);
+ assert.deepEqual(await consume(),noop);
+ await db.exec("reset role");
+ const nativeRow=(await db.query("select payload,v3_revision from public.live_memory_v3_secure_records where id='r1'")).rows[0];
+ assert.equal(nativeRow.v3_revision,14);
+ const {updatedAt,...unchanged}=nativeRow.payload;
+ assert.match(updatedAt,/Z$/);assert.deepEqual(unchanged,{...activeRow,time:"19:30"});
+ assert.equal((await db.query("select count(*)::int n from live_memory_private.concert_repair_chunks where task_id=$1",[nativeId])).rows[0].n,0);
+ // Ordinary media/title work is not consumed, even with a valid owner.
+ const ordinaryId="20000000-0000-4000-8000-000000000008";
+ await stageTime(ordinaryId,[{recordId:"r1",expected:{...expected,title:"Tour"},title:"Tour2",assets:[]}]);
+ await db.query("select live_memory_private.seal_concert_repair($1)",[ordinaryId]);
+ await as(owner);assert.deepEqual(await consume(),noop);
+ await db.exec("reset role");assert.equal((await db.query("select state from live_memory_private.concert_repair_tasks where id=$1",[ordinaryId])).rows[0].state,"ready");
+ await db.query("delete from live_memory_private.concert_repair_tasks where id=$1",[ordinaryId]);
+ // The canonical CAS can race after staging; the sealed revision must win or report attention.
+ const raceId="20000000-0000-4000-8000-000000000009";
+ const racePatch={...nativePatch,expected:{...nativePatch.expected,time:"19:30"},time:"19:45"};
+ await stageTime(raceId,[racePatch]);await db.query("select live_memory_private.seal_concert_repair($1)",[raceId]);
+ await as(owner);
+ await db.query("select * from public.live_memory_v3_cas_secure_account($1,$2,$3,$4)",["r1",{...nativeRow.payload,price:789},14,owner]);
+ assert.deepEqual(await consume(),attention);
+ await db.exec("reset role");
+ assert.deepEqual((await db.query("select payload,v3_revision from public.live_memory_v3_secure_records where id='r1'")).rows[0],{payload:{...nativeRow.payload,price:789},v3_revision:15});
+ // A still-live Web lease is never stolen, and an expired task never runs.
+ const leaseId="20000000-0000-4000-8000-000000000010";
+ await stageTime(leaseId,[racePatch]);await db.query("select live_memory_private.seal_concert_repair($1)",[leaseId]);
+ await as(owner);const lease=await q("claim");assert.equal(lease.id,leaseId);assert.deepEqual(await consume(),noop);
+ await db.exec("reset role");
+ await db.query("update live_memory_private.concert_repair_tasks set created_at=now()-interval '2 hours',expires_at=now()-interval '1 second' where id=$1",[leaseId]);
+ await as(owner);assert.deepEqual(await consume(),noop);
+ await db.exec("reset role");
+ assert.equal((await db.query("select v3_revision from public.live_memory_v3_secure_records where id='r1'")).rows[0].v3_revision,15);
  }finally{await db.close();}
 });
