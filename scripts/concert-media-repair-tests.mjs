@@ -34,6 +34,27 @@ try{
   const done={...row,title:'演出',media:[{...poster,storagePath:'owner/v3/r/old/'+asset.sha256+'.jpg'},seat]};
   received=await previewConcertMediaRepair({list:async()=>[done]},async()=>[{record:done,serverRevision:'2'}],[patch],()=>{});
   assert.equal(received.approvals.length,0);
+  const timePatch={recordId:row.id,expected:{title:row.title,date:row.date,city:row.city,venue:row.venue,time:"19:00"},time:"19:15",timeSource:"https://example.com/organizer",assets:[]};
+  const toManifest=(...patches)=>JSON.stringify({schema:"live-memory-media-repair-v1",patches});
+  assert.deepEqual((await parseConcertMediaRepair(toManifest(timePatch)))[0],timePatch);
+  for(const p of [{...timePatch,time:"24:00"},{...timePatch,time:"19:00"},{...timePatch,timeSource:"http://example.com"},{...timePatch,expected:{...timePatch.expected,time:undefined}},{...timePatch,date:"2026-11-02"},{...timePatch,assets:[asset]}]) {
+    await assert.rejects(()=>parseConcertMediaRepair(toManifest(p)));
+  }
+  await assert.rejects(()=>parseConcertMediaRepair(toManifest(timePatch,{...timePatch,recordId:"another"})));
+  const exact=repairMediaDraft(row,timePatch);
+  const {updatedAt:exactUpdated,...exactPayload}=exact;
+  const {updatedAt:oldUpdated,...oldPayload}=row;
+  assert.deepEqual(exactPayload,{...oldPayload,time:"19:15"});
+  assert.notEqual(exactUpdated,oldUpdated);
+  assert.throws(()=>repairMediaDraft({...row,time:"19:05"},timePatch));
+  assert.equal((await previewConcertMediaRepair({list:async()=>[exact]},async()=>[{record:exact,serverRevision:"2"}],[timePatch],()=>{})).approvals.length,0);
+  const chosen=await previewConcertMediaRepair({list:async()=>[localSynced]},async()=>cloud,[timePatch],()=>{});
+  assert.equal(chosen.approvals.length,1);
+  let timeWrites=0;
+  const amended=await applyConcertMediaRepair({list:async()=>[localSynced],applyRemoteIfUnchanged:async(s,records)=>{assert.deepEqual(s,[localSynced]);assert.equal(records[0].time,"19:15");assert.deepEqual(records[0].media,localSynced.media);return {acceptedIds:[row.id]}}},async()=>cloud,async (draft,prev,assetsChanged)=>{timeWrites++;assert.deepEqual(draft.media,row.media);assert.equal(draft.status,row.status);assert.equal(prev.serverRevision,"1");assert.equal(assetsChanged,false);return {record:draft,serverRevision:"2"}},async()=>true,chosen,()=>{});
+  assert.equal(timeWrites,1);assert.equal(amended.updated,1);
+  const conflict=await previewConcertMediaRepair({list:async()=>[{...localSynced,time:"19:05"}]},async()=>cloud,[timePatch],()=>{});
+  assert.equal(conflict.approvals.length,0);
   const datePatch={recordId:row.id,expected:{title:row.title,date:row.date,city:row.city,venue:row.venue},date:'2026-11-05',dateSource:'https://example.com/announcement',assets:[]};
   assert.equal((await parseConcertMediaRepair(JSON.stringify({schema:'live-memory-media-repair-v1',patches:[datePatch]})))[0].date,'2026-11-05');
   await assert.rejects(()=>parseConcertMediaRepair(JSON.stringify({schema:'live-memory-media-repair-v1',patches:[{...datePatch,date:'2026-02-31'}]})));

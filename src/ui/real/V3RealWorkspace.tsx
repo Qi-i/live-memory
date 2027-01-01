@@ -976,6 +976,14 @@ export function V3RealWorkspace() {
     }finally{setRestoreBusy(false);}
   };
 
+  // A queued, already authorized repair has its own owner/revision/media fence.
+  // Failures unrelated to the selected record in bulk sync must not starve it.
+  const runScopedQueuedRepair=async(scoped:NonNullable<typeof accountRuntime.current>)=>{
+    if(accountRuntime.current!==scoped||currentStorageScope()!==scoped.scope||
+      !navigator.onLine||document.hidden)return null;
+    return scoped.runtime.runQueuedConcertRepair();
+  };
+
   const safeSync=async()=>{
     if(!canEditAccount||!runtimeReady||syncBusy||syncInFlight.current)return false;
     const scoped=accountRuntime.current;
@@ -984,6 +992,7 @@ export function V3RealWorkspace() {
     ++statusGeneration.current;
     setSyncBusy(true);
     let phase:SyncPhase="account";
+    let repairStarted=false;
     try{
       // The explicit Sync click already approves transfer of one-sided records.
       // Use the runtime's fenced snapshot instead of a separate full audit.
@@ -991,7 +1000,8 @@ export function V3RealWorkspace() {
         v2AutoSyncDisabled:true, initialTransferApproved:true, onPhase:value=>{phase=value;},
       });
       if(accountRuntime.current!==scoped||currentStorageScope()!==scoped.scope)throw Error("V3_ACCOUNT_SESSION_CHANGED");
-      const repair=await scoped.runtime.runQueuedConcertRepair().catch(()=>null);
+      repairStarted=true;
+      const repair=await runScopedQueuedRepair(scoped).catch(()=>null);
       if(accountRuntime.current!==scoped||currentStorageScope()!==scoped.scope)throw Error("V3_ACCOUNT_SESSION_CHANGED");
       setTransferApproval(null);
       const pending=describeSyncRun(result);
@@ -1004,8 +1014,11 @@ export function V3RealWorkspace() {
     }catch(error){
       if(accountRuntime.current!==scoped||currentStorageScope()!==scoped.scope)return false;
       const status=syncStatusUnavailable(error,phase);
+      const repair=repairStarted?null:await runScopedQueuedRepair(scoped).catch(()=>null);
+      if(accountRuntime.current!==scoped||currentStorageScope()!==scoped.scope)return false;
       setSyncIssue(status);
-      setNotice(status.detail);
+      if(repair?.done)setSyncRevision(n=>n+1);
+      setNotice(status.detail+(repair?.done?` 演出资料已核验 ${repair.done} 条。`:""));
       setReload(n=>n+1);
       return false;
     }finally{syncInFlight.current=false;setSyncBusy(false);}
@@ -1025,12 +1038,13 @@ export function V3RealWorkspace() {
       syncInFlight.current=true;
       ++statusGeneration.current;
       lastAutoSyncAt.current=Date.now();
+      let repairStarted=false;
       try{
         const result=await scoped.runtime.synchronize({
           v2AutoSyncDisabled:true,initialTransferApproved:false,ongoingAutoSync:true,
         });
-        const repair=active&&accountRuntime.current===scoped&&currentStorageScope()===scoped.scope
-          ?await scoped.runtime.runQueuedConcertRepair().catch(()=>null):null;
+        repairStarted=true;
+        const repair=await runScopedQueuedRepair(scoped).catch(()=>null);
         // Cancelling the next scheduled check does not cancel an already accepted write.
         if(accountRuntime.current===scoped&&currentStorageScope()===scoped.scope){
           setSyncIssue(describeSyncRun(result));
@@ -1046,7 +1060,11 @@ export function V3RealWorkspace() {
           setNotice(`已自动同步：上传 ${result.uploadedIds.length} 条，下载 ${result.downloadedIds.length} 条。${repair?`演出资料已核验 ${repair.done} 条${repair.conflicts?`，${repair.conflicts} 条有实际版本差异`:""}${repair.pending?`，${repair.pending} 条待同步`:""}${repair.diagnostic?`（${({payload:"传输校验",preview:"资料校验",apply:"写入核验","local-mismatch":"本地版本核验"})[repair.diagnostic]}未通过）`:""}。`:""}`);
         }
       }catch(error){
-        if(accountRuntime.current===scoped&&currentStorageScope()===scoped.scope)setSyncIssue(syncStatusUnavailable(error));
+        const repair=repairStarted?null:await runScopedQueuedRepair(scoped).catch(()=>null);
+        if(accountRuntime.current===scoped&&currentStorageScope()===scoped.scope){
+          setSyncIssue(syncStatusUnavailable(error));
+          if(repair?.done){setSyncRevision(n=>n+1);setReload(n=>n+1);setNotice(`演出资料已核验 ${repair.done} 条。`);}
+        }
       }finally{running=false;syncInFlight.current=false;}
     };
     const online=()=>{lastAutoSyncAt.current=0;void check();};

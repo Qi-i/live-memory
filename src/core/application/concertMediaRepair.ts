@@ -5,7 +5,7 @@ import {recordContentEqual,recordRevision} from "../sync/revision";
 import type {RecordRepository} from "../ports/RecordRepository";
 import {RemoteRevisionChanged,type CloudRecordEnvelope} from "../ports/CloudRecordAdapter";
 export type ConcertAsset={kind:"poster"|"seatMap";dataUrl:string;mime:string;sha256:string;sourceUrl:string;sourcePage:string;replaceExisting?:boolean;};
-export type ConcertMediaPatch={recordId:string;expected:{title:string;date:string;city:string;venue:string};title?:string;date?:string;dateSource?:string;assets:ConcertAsset[];};
+export type ConcertMediaPatch={recordId:string;expected:{title:string;date:string;city:string;venue:string;time?:string};title?:string;date?:string;dateSource?:string;time?:string;timeSource?:string;assets:ConcertAsset[];};
 type PatchApproval={patch:ConcertMediaPatch;serverRevision:string;localDigest:string;title:string;date:string;};
 export type MediaRepairPlan={approvals:PatchApproval[];skipped:number;};
 const trustedUrl=(value:unknown)=>typeof value==="string"&&value.length<=4096&&/^https:\/\/[^\s<>"']+$/.test(value);
@@ -13,14 +13,16 @@ const validDate=(value:unknown):value is string=>{
   if(typeof value!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
   const date=Date.parse(value+"T00:00:00Z");return Number.isFinite(date)&&new Date(date).toISOString().slice(0,10)===value;
 };
+const validTime=(value:unknown):value is string=>typeof value==="string"&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 const dateConflict=(row:EventRecord,patch:ConcertMediaPatch,rows:readonly EventRecord[])=>!!patch.date&&patch.date!==row.date&&rows.some(other=>
   other.id!==row.id&&!other.deletedAt&&other.date===patch.date&&other.city===row.city&&other.venue===row.venue&&
   displayConcertTitle(other.title,other.city)===displayConcertTitle(row.title,row.city));
-const expectedMatch=(row:EventRecord,patch:ConcertMediaPatch)=>!row.deletedAt&&row.id===patch.recordId&&(["city","venue"] as const).every(k=>row[k]===patch.expected[k])&&(row.date===patch.expected.date||row.date===patch.date)&&(row.title===patch.expected.title||row.title===displayConcertTitle(patch.expected.title,patch.expected.city));
+const expectedMatch=(row:EventRecord,patch:ConcertMediaPatch)=>!row.deletedAt&&row.id===patch.recordId&&(["city","venue"] as const).every(k=>row[k]===patch.expected[k])&&(row.date===patch.expected.date||row.date===patch.date)&&(patch.time!==undefined?row.title===patch.expected.title:row.title===patch.expected.title||row.title===displayConcertTitle(patch.expected.title,patch.expected.city))&&(patch.time===undefined||row.time===patch.expected.time||row.time===patch.time);
 function hasExactAsset(row:EventRecord,asset:ConcertAsset){
   return row.media.some(m=>m.kind===asset.kind&&m.recordId===row.id&&m.storagePath?.includes("/v3/")&&new RegExp("/"+asset.sha256+"\\.(?:jpg|jpeg|png|webp)$").test(m.storagePath));
 }
 function remainingPatch(row:EventRecord,patch:ConcertMediaPatch):ConcertMediaPatch {
+  if(patch.time!==undefined&&patch.time===row.time) return {...patch,time:undefined,timeSource:undefined,expected:{...patch.expected,time:undefined}};
   return {...patch,title:patch.title===row.title?undefined:patch.title,date:patch.date===row.date?undefined:patch.date,dateSource:patch.date===row.date?undefined:patch.dateSource,expected:{...patch.expected,date:patch.date===row.date?row.date:patch.expected.date},assets:patch.assets.filter(a=>!hasExactAsset(row,a))};
 }
 function assetEligible(row:EventRecord,asset:ConcertAsset){
@@ -39,7 +41,9 @@ export async function parseConcertMediaRepair(raw:string):Promise<ConcertMediaPa
       (!validDate(p.expected.date))||
       (p.date!==undefined&&(!validDate(p.date)||p.date===p.expected.date||!trustedUrl(p.dateSource)))||
       (p.date===undefined&&p.dateSource!==undefined)||
-      (!p.assets.length&&p.title===undefined&&p.date===undefined))throw Error("档案匹配信息不合规");ids.add(p.recordId);
+      (p.time!==undefined&&(!validTime(p.time)||!validTime(p.expected.time)||p.time===p.expected.time||!trustedUrl(p.timeSource)||value.patches.length!==1||p.title!==undefined||p.date!==undefined||p.assets.length!==0))||
+      (p.time===undefined&&(p.timeSource!==undefined||p.expected.time!==undefined))||
+      (!p.assets.length&&p.title===undefined&&p.date===undefined&&p.time===undefined))throw Error("档案匹配信息不合规");ids.add(p.recordId);
    const kinds=new Set();
    for(const a of p.assets){
      if(!a||!["poster","seatMap"].includes(a.kind)||kinds.has(a.kind)||!["image/png","image/jpeg","image/webp"].includes(a.mime)||
@@ -64,6 +68,8 @@ function eligible(row:EventRecord,patch:ConcertMediaPatch){
 export function repairMediaDraft(row:EventRecord,patch:ConcertMediaPatch):EventRecord{
  if(!eligible(row,patch))throw Error("档案已变化，或已存在座位图");
  const ts=new Date().toISOString();
+ // A time-only task must not rewrite any media, tombstones or event status.
+ if(patch.time!==undefined) return {...row,time:patch.time,updatedAt:ts};
  const removed=row.media.filter(m=>patch.assets.some(a=>a.kind===m.kind&&a.replaceExisting===true));
  const kept=row.media.filter(m=>!removed.includes(m));
  const appended:MediaAsset[]=patch.assets.map(a=>({id:createId("media"),recordId:row.id,kind:a.kind,
@@ -76,7 +82,7 @@ export async function previewConcertMediaRepair(local:Pick<RecordRepository,"lis
  for(const patch of patches){const before=cloud.get(patch.recordId),here=localById.get(patch.recordId);
  if(!before||!here||!recordContentEqual(here,before.record,true)){skipped++;continue;}
  const remaining=remainingPatch(before.record,patch);
- if(!eligible(before.record,remaining)||dateConflict(before.record,remaining,[...snapshot,...[...cloud.values()].map(row=>row.record)])||(!remaining.assets.length&&remaining.title===undefined&&remaining.date===undefined)){skipped++;continue;}
+ if(!eligible(before.record,remaining)||dateConflict(before.record,remaining,[...snapshot,...[...cloud.values()].map(row=>row.record)])||(!remaining.assets.length&&remaining.title===undefined&&remaining.date===undefined&&remaining.time===undefined)){skipped++;continue;}
  approvals.push({patch:remaining,serverRevision:before.serverRevision,localDigest:await recordRevision(here),title:before.record.title,date:before.record.date});}
  guard();return {approvals,skipped};
 }
