@@ -8,6 +8,9 @@ const owner="10000000-0000-4000-8000-000000000001",other="10000000-0000-4000-800
  id="20000000-0000-4000-8000-000000000001",bad="20000000-0000-4000-8000-000000000002";
 const hash=b=>createHash("sha256").update(b).digest("hex");
 const migration=await readFile(new URL("../supabase/migrations/030_concert_repair_queue.sql",import.meta.url),"utf8");
+const timeMigration=await readFile(new URL("../supabase/migrations/031_concert_repair_time.sql",import.meta.url),"utf8");
+const guardSource=await readFile(new URL("../supabase/migrations/025_v3_authenticated_full_media_archive.sql",import.meta.url),"utf8");
+const canonicalCas=await readFile(new URL("../supabase/migrations/027_v3_legacy_cdn_media_reference_compat.sql",import.meta.url),"utf8");
 test("one-shot repair queue: exact staging, strict owner grants, leases, partial readback, no source writes",async()=>{
  const db=new PGlite();
  try{
@@ -28,6 +31,7 @@ test("one-shot repair queue: exact staging, strict owner grants, leases, partial
  const data=Buffer.from(JSON.stringify({schema:"live-memory-media-repair-v1",patches}),"utf8");
  await db.query("insert into public.live_memory_v3_secure_records values ($1,'r1',$2,4,null),($1,'r2',$3,7,null)",[owner,row1,row2]);
  await db.exec(migration);
+ await db.exec(timeMigration);
  async function stage(task,sha){await db.query("insert into live_memory_private.concert_repair_tasks(id,owner_id,sha256,byte_count,chunk_count,approval_ref,expires_at) values($1,$2,$3,$4,1,'synthetic-confirmation',now()+interval '12 hours')",[task,owner,sha,data.length]);await db.query("insert into live_memory_private.concert_repair_chunks values($1,0,$2)",[task,new Uint8Array(data)]);}
  await stage(bad,"f".repeat(64));await assert.rejects(db.query("select live_memory_private.seal_concert_repair($1)",[bad]),/REPAIR_PAYLOAD_HASH/);
  await db.query("delete from live_memory_private.concert_repair_tasks where id=$1",[bad]);
@@ -75,5 +79,46 @@ test("one-shot repair queue: exact staging, strict owner grants, leases, partial
  await db.exec("reset role");assert.equal((await db.query("select live_memory_private.purge_expired_concert_repairs() n")).rows[0].n,1);
  assert.equal((await db.query("select state from live_memory_private.concert_repair_tasks where id=$1",[neverOpen])).rows[0].state,"expired");
 
+ // Time-only extension: exact old time, scoped lease, and authoritative readback.
+ const timeId="20000000-0000-4000-8000-000000000006";
+ const activeRow={...row1,title:"Tour",time:"19:00",status:"planned"};
+ await db.query("update public.live_memory_v3_secure_records set payload=$1,v3_revision=12 where user_id=$2 and id='r1'",[activeRow,owner]);
+ const timePatch={recordId:"r1",expected:{...expected,title:"Tour",time:"19:00"},time:"19:15",timeSource:"https://example.test/organizer",assets:[]};
+ async function stageTime(task,patches){
+   const bytes=Buffer.from(JSON.stringify({schema:"live-memory-media-repair-v1",patches}),"utf8");
+   await db.query("insert into live_memory_private.concert_repair_tasks(id,owner_id,sha256,byte_count,chunk_count,approval_ref,expires_at) values($1,$2,$3,$4,1,'synthetic-time-authorization',now()+interval '12 hours')",[task,owner,hash(bytes),bytes.length]);
+   await db.query("insert into live_memory_private.concert_repair_chunks values($1,0,$2)",[task,new Uint8Array(bytes)]);
+ }
+ for(const [patches,error] of [
+  [[{...timePatch,time:"24:00"}],/REPAIR_PATCH_SCHEMA/],
+  [[{...timePatch,expected:{...timePatch.expected,time:"18:00"}}],/REPAIR_OWNER_RECORD_CHANGED/],
+  [[{...timePatch,date:"2027-01-02",dateSource:"https://example.test/organizer"}],/REPAIR_PATCH_SCHEMA/],
+  [[timePatch,{...timePatch,recordId:"r2"}],/REPAIR_PATCH_SCHEMA/],
+ ]){
+  await stageTime(timeId,patches);
+  await assert.rejects(db.query("select live_memory_private.seal_concert_repair($1)",[timeId]),error);
+  await db.query("delete from live_memory_private.concert_repair_tasks where id=$1",[timeId]);
+ }
+ await stageTime(timeId,[timePatch]);
+ await db.query("select live_memory_private.seal_concert_repair($1)",[timeId]);
+ const armed=(await db.query("select payload,v3_revision from public.live_memory_v3_secure_records where id='r1'")).rows[0];
+ assert.deepEqual(armed,{payload:activeRow,v3_revision:12});
+ await db.exec("alter table public.live_memory_v3_secure_records add column updated_at timestamptz not null default now(); grant usage on schema storage to authenticated; grant select on storage.objects to authenticated;");
+ await db.exec(guardSource.slice(guardSource.indexOf("alter table public.live_memory_v3_secure_records enable row level security"),guardSource.indexOf("create or replace function public.live_memory_v3_cas_secure_account(")));
+ await db.exec(canonicalCas);
+ const cas=async(expectedUser,revision,id="r1")=>(await db.query("select id,payload,v3_revision from public.live_memory_v3_cas_secure_account($1,$2,$3,$4)",[id,{...activeRow,time:"19:15"},revision,expectedUser])).rows;
+ await assert.rejects(db.query("update public.live_memory_v3_secure_records set payload=$1 where id='r1'",[{...activeRow,time:"19:15"}]),/V3_SECURE_DIRECT_WRITE_FENCED/);
+ await as(other);assert.equal(await q("claim",other),null);await assert.rejects(cas(owner,12),/V3_SECURE_ACCOUNT_CHANGED/);
+ await as(owner);const timeLease=await q("claim");assert.equal(timeLease.id,timeId);assert.deepEqual(timeLease.revisions,{r1:"12"});
+ const stillPending=await q("finish",owner,timeId,timeLease.lease);assert.deepEqual(stillPending,{state:"ready",done:0,conflicts:0,pending:1});
+ await db.exec("reset role");
+ await db.query("update live_memory_private.concert_repair_tasks set retry_after=now()-interval '1 second' where id=$1",[timeId]);
+ await as(owner);const confirmLease=await q("claim");assert.equal(confirmLease.id,timeId);
+ await assert.rejects(cas(owner,11),/V3_SECURE_REVISION_CONFLICT/);
+ await assert.rejects(cas(owner,12,"r2"),/V3_SECURE_INVALID_PAYLOAD/);
+ const casResult=await cas(owner,12);assert.deepEqual(casResult,[{id:"r1",payload:{...activeRow,time:"19:15"},v3_revision:13}]);
+ assert.deepEqual(await q("finish",owner,timeId,confirmLease.lease),{state:"complete",done:1,conflicts:0,pending:0});
+ await db.exec("reset role");
+ assert.deepEqual((await db.query("select payload,v3_revision from public.live_memory_v3_secure_records where id='r1'")).rows[0],{payload:{...activeRow,time:"19:15"},v3_revision:13});
  }finally{await db.close();}
 });
