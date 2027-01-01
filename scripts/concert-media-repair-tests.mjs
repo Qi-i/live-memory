@@ -37,7 +37,7 @@ try{
   const timePatch={recordId:row.id,expected:{title:row.title,date:row.date,city:row.city,venue:row.venue,time:"19:00"},time:"19:15",timeSource:"https://example.com/organizer",assets:[]};
   const toManifest=(...patches)=>JSON.stringify({schema:"live-memory-media-repair-v1",patches});
   assert.deepEqual((await parseConcertMediaRepair(toManifest(timePatch)))[0],timePatch);
-  for(const p of [{...timePatch,time:"24:00"},{...timePatch,time:"19:00"},{...timePatch,timeSource:"http://example.com"},{...timePatch,expected:{...timePatch.expected,time:undefined}},{...timePatch,date:"2026-11-02"},{...timePatch,assets:[asset]}]) {
+  for(const p of [{...timePatch,time:"24:00"},{...timePatch,time:"19:15+08:00"},{...timePatch,time:"19:00"},{...timePatch,timeSource:"http://example.com"},{...timePatch,expected:{...timePatch.expected,time:undefined}},{...timePatch,date:"2026-11-02"},{...timePatch,assets:[asset]}]) {
     await assert.rejects(()=>parseConcertMediaRepair(toManifest(p)));
   }
   await assert.rejects(()=>parseConcertMediaRepair(toManifest(timePatch,{...timePatch,recordId:"another"})));
